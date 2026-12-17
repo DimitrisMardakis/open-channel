@@ -1,5 +1,7 @@
 package dev.openchannel.radio;
 
+import dev.openchannel.block.PanelAim;
+import dev.openchannel.block.AntennaMast;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.Feeder;
@@ -43,6 +45,7 @@ public final class AntennaStore extends SavedData {
     private static final String TAG_LANDLINE = "landline";
     private static final String TAG_RUN = "run";
     private static final String TAG_DUPLEXER = "duplexer";
+    private static final String TAG_PANELS = "panels";
 
     public static final SavedData.Factory<AntennaStore> FACTORY =
             new SavedData.Factory<>(AntennaStore::new, AntennaStore::load, null);
@@ -53,7 +56,7 @@ public final class AntennaStore extends SavedData {
 
     private record Entry(UUID id, BlockPos at, String name, AntennaMode mode, @Nullable UUID owner,
                          int mastBlocks, Feeder feeder, @Nullable Antenna.Cabled cabled, boolean duplexed,
-                         Set<Frequency> frequencies, boolean everything) {}
+                         List<AntennaMast.MountedPanel> panels, Set<Frequency> frequencies, boolean everything) {}
 
     public AntennaStore() {}
 
@@ -79,7 +82,8 @@ public final class AntennaStore extends SavedData {
                     Feeder.byId(one.getString(TAG_FEEDER)),
                     one.hasUUID(TAG_SITE) ? new Antenna.Cabled(one.getUUID(TAG_SITE),
                             Feeder.byId(one.getString(TAG_LANDLINE)), one.getInt(TAG_RUN)) : null,
-                    one.getBoolean(TAG_DUPLEXER), frequencies, one.getBoolean(TAG_EVERYTHING));
+                    one.getBoolean(TAG_DUPLEXER), AntennaMast.unpacked(one.getIntArray(TAG_PANELS)), frequencies,
+                    one.getBoolean(TAG_EVERYTHING));
             if (store.byPos.put(at, entry) == null) store.countIn(at);
         }
         return store;
@@ -108,6 +112,7 @@ public final class AntennaStore extends SavedData {
             one.putIntArray(TAG_FREQUENCIES, frequencies);
             one.putBoolean(TAG_EVERYTHING, entry.everything());
             one.putBoolean(TAG_DUPLEXER, entry.duplexed());
+            if (!entry.panels().isEmpty()) one.putIntArray(TAG_PANELS, AntennaMast.packed(entry.panels()));
             list.add(one);
         }
         tag.put(TAG_ANTENNAS, list);
@@ -117,10 +122,16 @@ public final class AntennaStore extends SavedData {
     public void remember(BlockPos at, String name, AntennaMode mode, @Nullable UUID owner, int mastBlocks,
                          Feeder feeder, @Nullable Antenna.Cabled cabled, boolean duplexed,
                          Set<Frequency> frequencies, boolean everything) {
+        remember(at, name, mode, owner, mastBlocks, feeder, cabled, duplexed, List.of(), frequencies, everything);
+    }
+
+    public void remember(BlockPos at, String name, AntennaMode mode, @Nullable UUID owner, int mastBlocks,
+                         Feeder feeder, @Nullable Antenna.Cabled cabled, boolean duplexed,
+                         List<AntennaMast.MountedPanel> panels, Set<Frequency> frequencies, boolean everything) {
         Entry was = byPos.get(at);
         UUID id = was != null ? was.id() : UUID.randomUUID();
         Entry now = new Entry(id, at.immutable(), name, mode, owner, mastBlocks, feeder, cabled, duplexed,
-                Set.copyOf(frequencies), everything);
+                List.copyOf(panels), Set.copyOf(frequencies), everything);
         if (!now.equals(was)) {
             if (byPos.put(now.at(), now) == null) countIn(now.at());
             revision++;
@@ -144,9 +155,10 @@ public final class AntennaStore extends SavedData {
             Standing really = standing.at(entry.at());
             if (really == null) {
                 gone.add(entry.at());
-            } else if (really.mastBlocks() != entry.mastBlocks() || really.feeder() != entry.feeder()) {
+            } else if (really.mastBlocks() != entry.mastBlocks() || really.feeder() != entry.feeder()
+                    || !really.panels().equals(entry.panels())) {
                 remember(entry.at(), entry.name(), entry.mode(), entry.owner(), really.mastBlocks(),
-                        really.feeder(), entry.cabled(), entry.duplexed(), entry.frequencies(),
+                        really.feeder(), entry.cabled(), entry.duplexed(), really.panels(), entry.frequencies(),
                         entry.everything());
             }
         }
@@ -156,7 +168,11 @@ public final class AntennaStore extends SavedData {
         }
     }
 
-    public record Standing(int mastBlocks, Feeder feeder) {}
+    public record Standing(int mastBlocks, Feeder feeder, List<AntennaMast.MountedPanel> panels) {
+        public Standing(int mastBlocks, Feeder feeder) {
+            this(mastBlocks, feeder, List.of());
+        }
+    }
 
     @FunctionalInterface
     public interface MastHeights {
@@ -175,9 +191,47 @@ public final class AntennaStore extends SavedData {
             if (top == null) continue;
             out.add(new Antenna(entry.id(), level.dimension(), entry.name(), entry.mode(), foot, top,
                     entry.mastBlocks(), entry.frequencies(), entry.everything(), entry.feeder(),
-                    entry.cabled(), entry.duplexed()));
+                    entry.cabled(), entry.duplexed(), panelsOf(entry, level, anchor, foot, top)));
         }
         return withinCapacity(level, out);
+    }
+
+    private static List<Antenna.Panel> panelsOf(Entry entry, ServerLevel level, BlockAnchor anchor, Vec3 foot,
+                                                Vec3 top) {
+        if (entry.panels().isEmpty()) return List.of();
+        Vec3 northOfFoot = anchor.worldPosition(level, entry.at().north());
+        if (northOfFoot == null) return List.of();
+        Vec3 up = top.subtract(foot);
+        up = up.lengthSqr() < 1e-9 ? new Vec3(0, 1, 0) : up.normalize();
+        Vec3 north = northOfFoot.subtract(foot);
+        north = north.subtract(up.scale(north.dot(up)));
+        north = north.lengthSqr() < 1e-9 ? new Vec3(0, 0, -1) : north.normalize();
+        List<Antenna.Panel> out = new ArrayList<>(entry.panels().size());
+        for (AntennaMast.MountedPanel panel : entry.panels()) {
+            out.add(Antenna.Panel.of(north, up, PanelAim.bearingOf(panel), PanelAim.tiltOf(panel)));
+        }
+        return out;
+    }
+
+    @Nullable
+    public Vec3 tipOf(ServerLevel level, BlockPos controller) {
+        Entry entry = byPos.get(controller);
+        return entry == null ? null : BlockAnchors.current().worldPosition(level, controller.above(entry.mastBlocks()));
+    }
+
+    @Nullable
+    public Vec3 tipOf(ServerLevel level, UUID id) {
+        for (Entry entry : byPos.values()) {
+            if (entry.id().equals(id)) return tipOf(level, entry.at());
+        }
+        return null;
+    }
+
+    public String nameOf(UUID id) {
+        for (Entry entry : byPos.values()) {
+            if (entry.id().equals(id)) return entry.name();
+        }
+        return "";
     }
 
     private static List<Antenna> withinCapacity(ServerLevel level, List<Antenna> all) {
@@ -238,6 +292,18 @@ public final class AntennaStore extends SavedData {
 
     private void countOut(BlockPos at) {
         perChunk.computeIfPresent(chunkOf(at), (key, was) -> was <= 1 ? null : was - 1);
+    }
+
+    public int wiredTo(UUID siteId) {
+        int count = 0;
+        for (Entry entry : byPos.values()) {
+            if (entry.cabled() != null && entry.cabled().siteId().equals(siteId)) count++;
+        }
+        return count;
+    }
+
+    public void siteChanged() {
+        revision++;
     }
 
     public long revision() {

@@ -4,6 +4,7 @@ import dev.openchannel.OpenChannel;
 import dev.openchannel.block.AntennaBlock;
 import dev.openchannel.block.AntennaBlockEntity;
 import dev.openchannel.block.DuplexerBlock;
+import dev.openchannel.block.PanelBlock;
 import dev.openchannel.block.MastBlock;
 import dev.openchannel.block.RackBlock;
 import dev.openchannel.block.LandlineBlock;
@@ -101,6 +102,14 @@ public final class ModBlocks {
                     .sound(SoundType.METAL)
                     .requiresCorrectToolForDrops());
 
+    public static final DeferredBlock<PanelBlock> SECTOR_PANEL = BLOCKS.registerBlock("sector_panel",
+            PanelBlock::new,
+            BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_LIGHT_GRAY)
+                    .strength(1.0f)
+                    .sound(SoundType.METAL)
+                    .noOcclusion());
+
     public static final DeferredBlock<LandlineBlock> LANDLINE = BLOCKS.registerBlock("landline",
             properties -> new LandlineBlock(properties, Feeder.THIN),
             landlineProperties());
@@ -136,6 +145,9 @@ public final class ModBlocks {
 
     public static final DeferredItem<BlockItem> DUPLEXER_ITEM =
             ITEMS.registerSimpleBlockItem("duplexer", DUPLEXER, new Item.Properties());
+
+    public static final DeferredItem<BlockItem> SECTOR_PANEL_ITEM =
+            ITEMS.registerSimpleBlockItem("sector_panel", SECTOR_PANEL, new Item.Properties());
 
     public static final DeferredItem<BlockItem> LANDLINE_ITEM =
             ITEMS.registerSimpleBlockItem("landline", LANDLINE, new Item.Properties());

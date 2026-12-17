@@ -1,5 +1,7 @@
 package dev.openchannel.radio;
 
+import net.minecraft.world.phys.Vec3;
+import dev.openchannel.block.PanelAim;
 import dev.openchannel.block.AntennaBlockEntity;
 import dev.openchannel.block.AntennaMast;
 import dev.openchannel.config.OpenChannelConfig;
@@ -76,7 +78,8 @@ public final class AntennaWindow {
         SignalModel signal = OpenChannelConfig.signalModel();
         if (antenna == null) {
             return new AntennaView(at, "", dev.openchannel.signal.AntennaMode.OFF, 0, Feeder.NONE, 0, 0, 0,
-                    List.of(), false, "", false, false, false, false, AntennaView.Structure.GONE, List.of());
+                    List.of(), false, "", false, false, false, false, AntennaView.Structure.GONE, -1, 0, false, 0, List.of(),
+                    List.of());
         }
         ServerLevel level = player.serverLevel();
         AntennaMast.Measure mast = AntennaMast.measure(level, at);
@@ -87,24 +90,90 @@ public final class AntennaWindow {
         List<AntennaView.Neighbour> neighbours = new ArrayList<>();
         UUID id = AntennaStore.of(level).idAt(at);
         Relay built = RadioNetwork.snapshot().relays().get(level.dimension());
+        Antenna self = null;
         if (id != null && built != null) {
-            for (Relay.Neighbour one : built.neighbours(id)) {
+            for (Relay.Neighbour one : built.inReach(id)) {
                 if (neighbours.size() >= AntennaView.MAX_NEIGHBOURS) break;
                 neighbours.add(new AntennaView.Neighbour(one.id(), one.name(), one.mode(), one.mastBlocks(),
                         one.distanceBlocks(), one.quality()));
             }
+            for (Antenna one : built.antennas()) {
+                if (one.id().equals(id)) self = one;
+            }
+            if (self != null && !self.panels().isEmpty()) {
+                couldBeAimedAt(self, built.antennas(), signal, java.util.Set.copyOf(antenna.aims()), neighbours);
+            }
         }
+        List<AntennaView.Aim> aims = self == null ? List.of() : aimsOf(level, at, self, antenna, signal);
 
         double feedline = antenna.feeder().lossDb(antenna.mastBlocks());
         double gain = Antenna.gainOf(antenna.mastBlocks()) - feedline
                 - (antenna.cabled() == null ? 0.0 : antenna.cabled().lossDb())
                 - (antenna.duplexed() ? Antenna.DUPLEXER_DB : 0.0);
-        boolean canRelay = antenna.duplexed() || antenna.cabled() != null;
-        double reach = Math.pow(10, (signal.transmitPowerDb() + 2 * gain - signal.clearMarginDb()) / 20);
+        int siteRacks = -1, siteWired = 0;
+        if (antenna.cabled() != null) {
+            siteRacks = dev.openchannel.block.MainframeBlock.capacityAt(level,
+                    dev.openchannel.block.MainframeBlock.positionOf(antenna.cabled().siteId()));
+            siteWired = AntennaStore.of(level).wiredTo(antenna.cabled().siteId());
+        }
+        boolean onSite = antenna.cabled() != null && (self != null ? self.cabled() != null : siteWired <= siteRacks);
+        boolean canRelay = antenna.duplexed() || onSite;
+        double reach = self != null ? self.fullQualityBlocks(signal)
+                : Math.pow(10, (signal.transmitPowerDb() + 2 * Math.min(gain, signal.mostGainPerEndDb())
+                        - signal.clearMarginDb()) / 20);
         return new AntennaView(at, antenna.antennaName(), antenna.mode(), antenna.mastBlocks(), antenna.feeder(),
                 gain, feedline, reach,
                 List.copyOf(new java.util.TreeSet<>(antenna.frequencies())), antenna.passesEverything(),
                 antenna.key(), antenna.locked(), antenna.owner() != null,
-                antenna.mayChange(player.getUUID()), canRelay, structure, neighbours);
+                antenna.mayChange(player.getUUID()), canRelay, structure, siteRacks, siteWired, onSite, mast.panels().size(), aims, neighbours);
+    }
+
+    private static void couldBeAimedAt(Antenna self, List<Antenna> all, SignalModel signal, java.util.Set<UUID> aimAt,
+                                       List<AntennaView.Neighbour> neighbours) {
+        java.util.Set<UUID> listed = new java.util.HashSet<>();
+        for (AntennaView.Neighbour one : neighbours) listed.add(one.id());
+        double peak = self.peakGainDb(signal);
+        List<AntennaView.Neighbour> more = new ArrayList<>();
+        for (Antenna other : all) {
+            if (other.id().equals(self.id()) || listed.contains(other.id())) continue;
+            double margin = signal.marginDb(self.tip(), other.tip(), -(peak + other.gainDb(self.tip(), signal)));
+            if (signal.quality(margin) <= 0f && !aimAt.contains(other.id())) continue;
+            more.add(new AntennaView.Neighbour(other.id(), other.name(), other.mode(), other.mastBlocks(),
+                    self.tip().distanceTo(other.tip()), -1f));
+        }
+        more.sort(java.util.Comparator.comparingDouble(AntennaView.Neighbour::distanceBlocks));
+        for (AntennaView.Neighbour one : more) {
+            if (neighbours.size() >= AntennaView.MAX_NEIGHBOURS) break;
+            neighbours.add(one);
+        }
+    }
+
+    private static List<AntennaView.Aim> aimsOf(ServerLevel level, BlockPos at, Antenna self,
+                                                AntennaBlockEntity antenna, SignalModel signal) {
+        List<AntennaView.Aim> out = new ArrayList<>();
+        List<dev.openchannel.block.AntennaMast.MountedPanel> mounted = antenna.panels();
+        for (PanelAim.Assigned one : PanelAim.assigned(level, at, antenna)) {
+            int swing = 0, tilt = 0, face = -1, height = 0;
+            boolean reachable = false;
+            double lined = self.gainDb(one.at(), signal);
+            if (one.panel() >= 0 && one.panel() < mounted.size()) {
+                dev.openchannel.block.AntennaMast.MountedPanel panel = mounted.get(one.panel());
+                PanelAim.Advice advice = PanelAim.advise(panel, one.bearing(), one.elevation());
+                swing = advice.swingUses();
+                tilt = advice.tiltUses();
+                reachable = advice.reachable();
+                face = panel.facing().get2DDataValue();
+                height = panel.height();
+                if (one.panel() < self.panels().size()) {
+                    List<Antenna.Panel> ideal = new ArrayList<>(self.panels());
+                    ideal.set(one.panel(), new Antenna.Panel(one.at().subtract(self.tip())));
+                    lined = self.withPanels(ideal).gainDb(one.at(), signal);
+                }
+            }
+            out.add(new AntennaView.Aim(one.target(), one.name(), one.bearing(), one.elevation(),
+                    self.gainDb(one.at(), signal), lined, swing, tilt, reachable,
+                    PanelAim.faceFor(one.bearing()).get2DDataValue(), face, height));
+        }
+        return out;
     }
 }

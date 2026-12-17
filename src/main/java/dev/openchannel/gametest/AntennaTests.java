@@ -146,7 +146,7 @@ public final class AntennaTests {
         float whole = across(two, relay);
         check(helper, near(whole, 0.98, 0.005), "two masts, one hop between them, costs exactly one hop: " + whole);
 
-        List<Antenna> one = List.of(mast(0, 24, F));
+        List<Antenna> one = List.of(mast(0, 24, F).withDuplexer());
         Relay single = relay(one);
         Vec3 beside = new Vec3(2, 64, 0);
         Vec3 away = new Vec3(300, 64, 0);
@@ -326,7 +326,7 @@ public final class AntennaTests {
     private static Antenna moded(Antenna antenna, AntennaMode mode) {
         return new Antenna(antenna.id(), antenna.dimension(), antenna.name(), mode, antenna.controller(),
                 antenna.tip(), antenna.mastBlocks(), antenna.frequencies(), antenna.passesEverything(),
-                antenna.feeder(), antenna.cabled(), antenna.duplexed());
+                antenna.feeder(), antenna.cabled(), antenna.duplexed(), antenna.panels());
     }
 
     @GameTest(template = "empty")
@@ -575,7 +575,7 @@ public final class AntennaTests {
         return new Antenna(antenna.id(), antenna.dimension(), antenna.name(), antenna.mode(),
                 antenna.controller().add(east, 0, 0),
                 antenna.tip().add(east, 0, 0), antenna.mastBlocks(), antenna.frequencies(),
-                antenna.passesEverything(), antenna.feeder(), antenna.cabled(), antenna.duplexed());
+                antenna.passesEverything(), antenna.feeder(), antenna.cabled(), antenna.duplexed(), antenna.panels());
     }
 
     @Nullable
@@ -714,7 +714,7 @@ public final class AntennaTests {
         });
     }
 
-    public static final double MOST_A_HOP_MAY_REACH = 15_000;
+    public static final double MOST_A_HOP_MAY_REACH = SignalModel.MOST_A_HOP_MAY_REACH;
 
     @GameTest(template = "empty")
     public static void noMastAnyoneCanBuildOutreachesTheWorld(GameTestHelper helper) {

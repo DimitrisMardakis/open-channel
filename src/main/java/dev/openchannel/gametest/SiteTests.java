@@ -3,6 +3,7 @@ package dev.openchannel.gametest;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.AntennaMode;
 import dev.openchannel.signal.Feeder;
 import dev.openchannel.signal.PathLosses;
 import dev.openchannel.signal.Relay;
@@ -244,5 +245,123 @@ public final class SiteTests {
 
     private static void check(GameTestHelper helper, boolean ok, String what) {
         if (!ok) helper.fail(what);
+    }
+
+    private static Antenna playtestMast(double x, AntennaMode mode, @Nullable UUID site) {
+        Antenna mast = new Antenna(UUID.randomUUID(), Level.OVERWORLD, "", mode, new Vec3(x, 64, 0),
+                new Vec3(x, 86, 0), 22, Set.of(F), true, Feeder.SHIELDED, null, false, List.of());
+        return site == null ? mast : mast.cabledTo(site, Feeder.SHIELDED, 2);
+    }
+
+    private static float heard(List<Antenna> masts, double talker, double listener) {
+        UUID alice = UUID.randomUUID(), bob = UUID.randomUUID();
+        dev.openchannel.radio.RadioNetwork.RadioDevice hers = new dev.openchannel.radio.RadioNetwork.RadioDevice(
+                UUID.randomUUID(), alice, Level.OVERWORLD, new Vec3(talker, 64, 2), F, true, true);
+        dev.openchannel.radio.RadioNetwork.RadioDevice his = new dev.openchannel.radio.RadioNetwork.RadioDevice(
+                UUID.randomUUID(), bob, Level.OVERWORLD, new Vec3(listener, 64, 2), F, true, true);
+        Relay relay = new Relay(masts, Level.OVERWORLD, MODEL, PathLosses.NONE, Relay.Settings.DEFAULTS);
+        var links = dev.openchannel.radio.RadioNetwork.Snapshot.of(List.of(hers, his), List.of(), MODEL)
+                .withRelays(java.util.Map.of(Level.OVERWORLD, relay)).linksOf(alice);
+        return links.isEmpty() ? 0f : links.getFirst().quality();
+    }
+
+    @GameTest(template = "empty")
+    public static void twoSplitSitesCarryAVoiceBothWays(GameTestHelper helper) {
+        UUID one = UUID.randomUUID(), two = UUID.randomUUID();
+        List<Antenna> masts = List.of(
+                playtestMast(0, AntennaMode.LISTENING, one), playtestMast(2, AntennaMode.TRANSMITTING, one),
+                playtestMast(1130, AntennaMode.LISTENING, two), playtestMast(1132, AntennaMode.TRANSMITTING, two));
+        float there = heard(masts, 0, 1130), back = heard(masts, 1130, 0);
+        check(helper, there > 0.5f, "dev1 to dev2 through two split sites: " + there);
+        check(helper, back > 0.5f, "and dev2 to dev1: " + back);
+
+        List<Antenna> unwired = List.of(
+                playtestMast(0, AntennaMode.LISTENING, null), playtestMast(2, AntennaMode.TRANSMITTING, null),
+                playtestMast(1130, AntennaMode.LISTENING, null), playtestMast(1132, AntennaMode.TRANSMITTING, null));
+        check(helper, heard(unwired, 0, 1130) == 0f, "with no mainframe the pairs are four lone aerials, and carry nothing");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aLoneBareMastPassesNothingOnAndADuplexedOneDoes(GameTestHelper helper) {
+        List<Antenna> bare = List.of(playtestMast(0, AntennaMode.RELAYING, null),
+                playtestMast(1130, AntennaMode.RELAYING, null));
+        check(helper, heard(bare, 0, 1130) == 0f, "one bare aerial cannot hear and talk at once");
+        List<Antenna> duplexed = List.of(playtestMast(0, AntennaMode.RELAYING, null).withDuplexer(),
+                playtestMast(1130, AntennaMode.ENDPOINT, null));
+        check(helper, heard(duplexed, 0, 1130) > 0f, "with a duplexer it can: " + heard(duplexed, 0, 1130));
+        helper.succeed();
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void addingARackRebuildsTheNetwork(GameTestHelper helper) {
+        BlockPos cabinet = new BlockPos(1, 1, 0), touching = new BlockPos(1, 1, 1);
+        helper.setBlock(touching, ModBlocks.ANTENNA.get());
+        helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
+        helper.runAfterDelay(3, () -> {
+            AntennaStore store = AntennaStore.of(helper.getLevel());
+            long before = store.revision();
+            check(helper, !onSite(helper, touching), "no rack, no room");
+            racks(helper, cabinet, 1);
+            helper.runAfterDelay(3, () -> {
+                check(helper, onSite(helper, touching), "a rack and it is in");
+                check(helper, store.revision() != before,
+                        "and the network is told, or the relay it has built goes on leaving the antenna out");
+                long withRack = store.revision();
+                helper.setBlock(cabinet.above(), Blocks.AIR);
+                helper.runAfterDelay(3, () -> {
+                    check(helper, store.revision() != withRack, "taking the rack away is news too");
+                    helper.succeed();
+                });
+            });
+        });
+    }
+
+    @GameTest(template = "empty")
+    public static void theWindowListsEveryAntennaInReachWhateverItsMode(GameTestHelper helper) {
+        Antenna listening = playtestMast(0, AntennaMode.LISTENING, null);
+        Antenna transmitting = playtestMast(1130, AntennaMode.TRANSMITTING, null);
+        Antenna off = playtestMast(1140, AntennaMode.OFF, null);
+        Antenna faraway = playtestMast(40_000, AntennaMode.RELAYING, null);
+        Relay relay = new Relay(List.of(listening, transmitting, off, faraway), Level.OVERWORLD, MODEL,
+                PathLosses.NONE, Relay.Settings.DEFAULTS);
+        List<Relay.Neighbour> seen = relay.inReach(listening.id());
+        check(helper, seen.size() == 2, "a listening aerial lists both in reach, and not the one 40 km off: " + seen.size());
+        float one = relay.inReach(listening.id()).stream().filter(n -> n.id().equals(transmitting.id()))
+                .findFirst().map(Relay.Neighbour::quality).orElse(0f);
+        float other = relay.inReach(transmitting.id()).stream().filter(n -> n.id().equals(listening.id()))
+                .findFirst().map(Relay.Neighbour::quality).orElse(0f);
+        check(helper, one > 0f && one == other, "and each sees the other the same: " + one + " / " + other);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aListenAntennaHandsOnlyToRadiosBesideItWhateverItsPanel(GameTestHelper helper) {
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID();
+        Antenna ar = playtestMast(0, AntennaMode.LISTENING, a)
+                .withPanels(List.of(Antenna.Panel.upright(90, 0)));
+        Antenna at = playtestMast(2, AntennaMode.TRANSMITTING, null);
+        List<Antenna> masts = List.of(ar, at,
+                playtestMast(1130, AntennaMode.LISTENING, b), playtestMast(1132, AntennaMode.TRANSMITTING, b));
+        check(helper, heard(masts, 0, 1130) == 0f,
+                "with site A's transmit aerial left off, A reaches nobody at B, panel or not: " + heard(masts, 0, 1130));
+        check(helper, heard(masts, 1130, 0) > 0.5f, "while B still reaches A: " + heard(masts, 1130, 0));
+        check(helper, heard(masts, 1130, 200) > 0f, "and a radio a couple of hundred blocks from A hears it too");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void anAerialThatCannotTalkServesOnlyTheRadiosBesideIt(GameTestHelper helper) {
+        for (AntennaMode mode : List.of(AntennaMode.ENDPOINT, AntennaMode.RELAYING)) {
+            List<Antenna> bare = List.of(playtestMast(0, AntennaMode.RELAYING, null).withDuplexer(),
+                    playtestMast(1130, mode, null));
+            check(helper, heard(bare, 0, 1130) > 0f, mode + ": beside a bare aerial, the radio hears what it hears");
+            check(helper, heard(bare, 0, 1700) == 0f,
+                    mode + ": but 570 blocks past it, nothing, since a bare aerial cannot talk after it has listened");
+            List<Antenna> duplexed = List.of(playtestMast(0, AntennaMode.RELAYING, null).withDuplexer(),
+                    playtestMast(1130, mode, null).withDuplexer());
+            check(helper, heard(duplexed, 0, 1700) > 0f, mode + ": with a duplexer it can: " + heard(duplexed, 0, 1700));
+        }
+        helper.succeed();
     }
 }

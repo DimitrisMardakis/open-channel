@@ -6,6 +6,7 @@ import net.minecraft.world.phys.Vec3;
 public record SignalModel(double transmitPowerDb, double clearMarginDb, double obstructionRangeDb) {
     public static final double DEFAULT_CLEAR_MARGIN_DB = 12.0;
     public static final double DEFAULT_OBSTRUCTION_RANGE_DB = 40.0;
+    public static final double MOST_A_HOP_MAY_REACH = 15_000;
 
     public SignalModel {
         clearMarginDb = Math.max(0.0, clearMarginDb);
@@ -22,6 +23,10 @@ public record SignalModel(double transmitPowerDb, double clearMarginDb, double o
 
     public static SignalModel forRange(double rangeBlocks, double clearMarginDb, double obstructionRangeDb) {
         return new SignalModel(pathLossDb(rangeBlocks), clearMarginDb, obstructionRangeDb);
+    }
+
+    public double mostGainPerEndDb() {
+        return (pathLossDb(MOST_A_HOP_MAY_REACH) - transmitPowerDb + clearMarginDb) / 2.0;
     }
 
     public static double pathLossDb(double distanceBlocks) {

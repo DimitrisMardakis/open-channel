@@ -126,7 +126,7 @@ public final class PathLossCache implements LinkLosses {
             for (Antenna mast : relay.antennas()) {
                 if (!mast.mode().givesToRadio() && !mast.mode().takesFromRadio()) continue;
                 if (snapshot.signal().quality(snapshot.signal()
-                        .marginDb(radio.position(), mast.tip(), -(mast.gainDb() + radio.gainDb()))) <= 0f) continue;
+                        .marginDb(radio.position(), mast.tip(), -(mast.gainDb(radio.position(), snapshot.signal()) + radio.gainDb()))) <= 0f) continue;
                 reachable.add(mast);
             }
             if (reachable.size() > settings.mastsPerRadio()) {

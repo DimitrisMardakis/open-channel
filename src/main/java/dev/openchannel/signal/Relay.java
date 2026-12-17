@@ -67,6 +67,11 @@ public final class Relay {
         }
     }
 
+    private double handOffGainDb(Antenna a, Vec3 receiver) {
+        boolean mayTalk = a.mode() != AntennaMode.LISTENING && (a.duplexed() || a.cabled() != null);
+        return mayTalk ? a.gainDb(receiver, signal) : 0.0;
+    }
+
     private float keptThrough(Antenna a) {
         return (float) (1.0 - (a.duplexed() ? settings.duplexedHopLoss() : settings.hopLoss()));
     }
@@ -77,7 +82,7 @@ public final class Relay {
 
     private float hop(Antenna a, Antenna b) {
         Vec3 from = a.tip(), to = b.tip();
-        double gain = a.gainDb() + b.gainDb();
+        double gain = a.gainDb(to, signal) + b.gainDb(from, signal);
         if (signal.quality(signal.marginDb(from, to, -gain)) <= 0f) return 0f;
         return signal.quality(from, to, losses.lossDb(dimension, a, b), gain);
     }
@@ -90,6 +95,18 @@ public final class Relay {
             if (!then.id().equals(is.id())) return false;
             if (then.controller().distanceToSqr(is.controller()) > slack) return false;
             if (then.tip().distanceToSqr(is.tip()) > slack) return false;
+            if (!sameAim(then, is)) return false;
+            if (!java.util.Objects.equals(then.cabled(), is.cabled())) return false;
+        }
+        return true;
+    }
+
+    private static final double HALF_A_CLICK_COS = Math.cos(Math.toRadians(PanelPattern.STEP_DEGREES / 2));
+
+    private static boolean sameAim(Antenna then, Antenna is) {
+        if (then.panels().size() != is.panels().size()) return false;
+        for (int k = 0; k < then.panels().size(); k++) {
+            if (then.panels().get(k).boresight().dot(is.panels().get(k).boresight()) < HALF_A_CLICK_COS) return false;
         }
         return true;
     }
@@ -129,7 +146,7 @@ public final class Relay {
             if (!carries[i] || !antennas.get(i).mode().takesFromRadio()) continue;
             Antenna a = antennas.get(i);
             for (Vec3 from : transmitters) {
-                float q = signal.quality(from, a.tip(), entryLoss.applyAsDouble(a), a.gainDb());
+                float q = signal.quality(from, a.tip(), entryLoss.applyAsDouble(a), a.gainDb(from, signal));
                 if (q > reach[i]) reach[i] = q;
             }
         }
@@ -204,7 +221,8 @@ public final class Relay {
         for (int i = 0; i < n; i++) {
             if (reach[i] <= 0f || !antennas.get(i).mode().givesToRadio()) continue;
             Antenna a = antennas.get(i);
-            float whole = reach[i] * signal.quality(a.tip(), receiver, exitLoss.applyAsDouble(a), a.gainDb());
+            float whole = reach[i] * signal.quality(a.tip(), receiver, exitLoss.applyAsDouble(a),
+                    handOffGainDb(a, receiver));
             if (whole > best) {
                 best = whole;
                 last = i;
@@ -244,6 +262,27 @@ public final class Relay {
         return out;
     }
 
+    public List<Neighbour> inReach(UUID id) {
+        int self = -1;
+        for (int i = 0; i < antennas.size(); i++) {
+            if (antennas.get(i).id().equals(id)) self = i;
+        }
+        if (self < 0) return List.of();
+        Antenna a = antennas.get(self);
+        List<Neighbour> out = new ArrayList<>();
+        for (int j = 0; j < antennas.size(); j++) {
+            if (j == self) continue;
+            Antenna other = antennas.get(j);
+            if (!other.dimension().equals(a.dimension())) continue;
+            float q = a.sharesSiteWith(other) ? downTheWire(a, other) : hop(a, other);
+            if (q <= 0f) continue;
+            out.add(new Neighbour(other.id(), other.name(), other.mode(), other.mastBlocks(),
+                    a.tip().distanceTo(other.tip()), q));
+        }
+        out.sort(Comparator.comparingDouble(Neighbour::quality).reversed());
+        return out;
+    }
+
     public record Neighbour(UUID id, String name, AntennaMode mode, int mastBlocks, double distanceBlocks,
                             float quality) {}
 
@@ -262,7 +301,7 @@ public final class Relay {
             Antenna a = antennas.get(i);
             if (!a.mode().givesToRadio()) continue;
             Vec3 tip = a.tip();
-            float last = signal.quality(tip, receiver, exitLoss.applyAsDouble(a), a.gainDb());
+            float last = signal.quality(tip, receiver, exitLoss.applyAsDouble(a), handOffGainDb(a, receiver));
             float whole = reach[i] * last;
             if (whole > best) best = whole;
         }

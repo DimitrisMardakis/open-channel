@@ -45,6 +45,8 @@ public final class ModNetwork {
                         AntennaPayloads.SetLocked::handle)
                 .playToServer(AntennaPayloads.CheckStructure.TYPE, AntennaPayloads.CheckStructure.STREAM_CODEC,
                         AntennaPayloads.CheckStructure::handle)
+                .playToServer(AntennaPayloads.SetAim.TYPE, AntennaPayloads.SetAim.STREAM_CODEC,
+                        AntennaPayloads.SetAim::handle)
                 .playToServer(AntennaPayloads.CloseWindow.TYPE, AntennaPayloads.CloseWindow.STREAM_CODEC,
                         AntennaPayloads.CloseWindow::handle)
                 .playToClient(SignalPayload.TYPE, SignalPayload.STREAM_CODEC, SignalPayload::handle)

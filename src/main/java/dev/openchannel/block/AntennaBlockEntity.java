@@ -17,6 +17,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Set;
 import java.util.LinkedHashSet;
 import java.util.TreeSet;
@@ -31,6 +32,9 @@ public class AntennaBlockEntity extends BlockEntity {
     private static final String TAG_LANDLINE = "landline";
     private static final String TAG_RUN = "run";
     private static final String TAG_DUPLEXER = "duplexer";
+    private static final String TAG_PANELS = "panels";
+    private static final String TAG_AIM = "aim_at";
+    private static final String TAG_AIMS = "aims";
     private static final String TAG_NAME = "name";
     private static final String TAG_MODE = "mode";
     private static final String TAG_OWNER = "owner";
@@ -47,6 +51,8 @@ public class AntennaBlockEntity extends BlockEntity {
     @Nullable
     private Antenna.Cabled cabled;
     private boolean duplexed;
+    private List<AntennaMast.MountedPanel> panels = List.of();
+    private final List<UUID> aims = new java.util.ArrayList<>();
     private String name = "";
     private AntennaMode mode = AntennaMode.RELAYING;
     @Nullable
@@ -82,6 +88,29 @@ public class AntennaBlockEntity extends BlockEntity {
 
     public boolean duplexed() {
         return duplexed;
+    }
+
+    public List<AntennaMast.MountedPanel> panels() {
+        return panels;
+    }
+
+    public List<UUID> aims() {
+        return List.copyOf(aims);
+    }
+
+    public void toggleAim(@Nullable UUID target) {
+        if (target == null) {
+            if (aims.isEmpty()) return;
+            aims.clear();
+        } else if (!aims.remove(target)) {
+            if (aims.size() >= panels.size()) return;
+            aims.add(target);
+        }
+        setChanged();
+    }
+
+    private void keepAimsToPanels() {
+        while (aims.size() > panels.size()) aims.removeLast();
     }
 
     public String antennaName() {
@@ -166,11 +195,13 @@ public class AntennaBlockEntity extends BlockEntity {
         Antenna.Cabled wired = Landline.traceFrom(level, level.dimension(), worldPosition);
         boolean filters = DuplexerBlock.beside(level, worldPosition);
         if (now.counted() != mastBlocks || now.feeder() != feeder || !java.util.Objects.equals(wired, cabled)
-                || filters != duplexed) {
+                || filters != duplexed || !now.panels().equals(panels)) {
             mastBlocks = now.counted();
             feeder = now.feeder();
             cabled = wired;
             duplexed = filters;
+            panels = now.panels();
+            keepAimsToPanels();
             setChanged();
             level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
         }
@@ -183,11 +214,13 @@ public class AntennaBlockEntity extends BlockEntity {
         Antenna.Cabled wired = Landline.traceFrom(level, level.dimension(), worldPosition);
         boolean filters = DuplexerBlock.beside(level, worldPosition);
         if (now.counted() == mastBlocks && now.feeder() == feeder && java.util.Objects.equals(wired, cabled)
-                && filters == duplexed) return;
+                && filters == duplexed && now.panels().equals(panels)) return;
         mastBlocks = now.counted();
         feeder = now.feeder();
         cabled = wired;
         duplexed = filters;
+        panels = now.panels();
+        keepAimsToPanels();
         setChanged();
         level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
         write();
@@ -196,7 +229,7 @@ public class AntennaBlockEntity extends BlockEntity {
     private void write() {
         if (level instanceof ServerLevel server) {
             AntennaStore.of(server).remember(worldPosition, name, mode, owner, mastBlocks, feeder, cabled, duplexed,
-                    frequencies, everything);
+                    panels, frequencies, everything);
         }
     }
 
@@ -240,6 +273,12 @@ public class AntennaBlockEntity extends BlockEntity {
             tag.putInt(TAG_RUN, cabled.runBlocks());
         }
         tag.putBoolean(TAG_DUPLEXER, duplexed);
+        tag.putIntArray(TAG_PANELS, AntennaMast.packed(panels));
+        if (!aims.isEmpty()) {
+            net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
+            for (UUID one : aims) list.add(net.minecraft.nbt.NbtUtils.createUUID(one));
+            tag.put(TAG_AIMS, list);
+        }
         tag.putString(TAG_NAME, name);
         tag.putString(TAG_MODE, mode.name());
         tag.putString(TAG_KEY, key);
@@ -267,6 +306,12 @@ public class AntennaBlockEntity extends BlockEntity {
                         tag.getInt(TAG_RUN))
                 : null;
         duplexed = tag.getBoolean(TAG_DUPLEXER);
+        panels = AntennaMast.unpacked(tag.getIntArray(TAG_PANELS));
+        aims.clear();
+        for (net.minecraft.nbt.Tag one : tag.getList(TAG_AIMS, net.minecraft.nbt.Tag.TAG_INT_ARRAY)) {
+            aims.add(net.minecraft.nbt.NbtUtils.loadUUID(one));
+        }
+        if (aims.isEmpty() && tag.hasUUID(TAG_AIM)) aims.add(tag.getUUID(TAG_AIM));
         name = tag.getString(TAG_NAME);
         mode = AntennaMode.RELAYING;
         for (AntennaMode one : AntennaMode.values()) {

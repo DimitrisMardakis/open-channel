@@ -8,6 +8,8 @@ import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.List;
 import java.util.UUID;
 
@@ -15,7 +17,8 @@ public record AntennaView(BlockPos at, String name, AntennaMode mode, int mastBl
                           double gainDb, double feedlineDb,
                           double fullQualityBlocks, List<Frequency> frequencies, boolean passesEverything,
                           String key, boolean locked, boolean owned, boolean mayChange, boolean canRelay,
-                          Structure structure,
+                          Structure structure, int siteRacks, int siteWired, boolean onSite,
+                          int panels, List<Aim> aims,
                           List<Neighbour> neighbours) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
     public static final int MAX_NEIGHBOURS = 128;
     public static final int MAX_FREQUENCIES = 64;
@@ -30,6 +33,41 @@ public record AntennaView(BlockPos at, String name, AntennaMode mode, int mastBl
 
         public String translationKey() {
             return "structure.openchannel." + name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
+    public record Aim(UUID target, String name, double bearing, double elevation, double gainTowardDb,
+                      double peakGainDb, int swingUses, int tiltUses, boolean reachable, int betterFace,
+                      int panelFace, int panelHeight) {
+        public static final StreamCodec<ByteBuf, Aim> STREAM_CODEC = new StreamCodec<>() {
+            @Override
+            public Aim decode(ByteBuf buffer) {
+                return new Aim(UUIDUtil.STREAM_CODEC.decode(buffer), ByteBufCodecs.stringUtf8(64).decode(buffer),
+                        buffer.readDouble(), buffer.readDouble(), buffer.readDouble(), buffer.readDouble(),
+                        ByteBufCodecs.VAR_INT.decode(buffer), ByteBufCodecs.VAR_INT.decode(buffer),
+                        buffer.readBoolean(), ByteBufCodecs.VAR_INT.decode(buffer), buffer.readInt(),
+                        ByteBufCodecs.VAR_INT.decode(buffer));
+            }
+
+            @Override
+            public void encode(ByteBuf buffer, Aim aim) {
+                UUIDUtil.STREAM_CODEC.encode(buffer, aim.target());
+                ByteBufCodecs.stringUtf8(64).encode(buffer, aim.name());
+                buffer.writeDouble(aim.bearing());
+                buffer.writeDouble(aim.elevation());
+                buffer.writeDouble(aim.gainTowardDb());
+                buffer.writeDouble(aim.peakGainDb());
+                ByteBufCodecs.VAR_INT.encode(buffer, aim.swingUses());
+                ByteBufCodecs.VAR_INT.encode(buffer, aim.tiltUses());
+                buffer.writeBoolean(aim.reachable());
+                ByteBufCodecs.VAR_INT.encode(buffer, aim.betterFace());
+                buffer.writeInt(aim.panelFace());
+                ByteBufCodecs.VAR_INT.encode(buffer, aim.panelHeight());
+            }
+        };
+
+        public boolean linedUp() {
+            return reachable && swingUses == 0 && tiltUses == 0;
         }
     }
 
@@ -75,10 +113,16 @@ public record AntennaView(BlockPos at, String name, AntennaMode mode, int mastBl
             boolean mayChange = ByteBufCodecs.BOOL.decode(buffer);
             boolean canRelay = ByteBufCodecs.BOOL.decode(buffer);
             Structure structure = STRUCTURE_CODEC.decode(buffer);
+            int siteRacks = buffer.readInt();
+            int siteWired = ByteBufCodecs.VAR_INT.decode(buffer);
+            boolean onSite = buffer.readBoolean();
+            int panels = ByteBufCodecs.VAR_INT.decode(buffer);
+            List<Aim> aims = Aim.STREAM_CODEC.apply(ByteBufCodecs.list(64)).decode(buffer);
             List<Neighbour> neighbours = Neighbour.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_NEIGHBOURS))
                     .decode(buffer);
             return new AntennaView(at, name, mode, mast, feeder, gain, feedline, reach, frequencies, everything,
-                    key, locked, owned, mayChange, canRelay, structure, neighbours);
+                    key, locked, owned, mayChange, canRelay, structure, siteRacks, siteWired, onSite, panels,
+                    aims, neighbours);
         }
 
         @Override
@@ -99,6 +143,11 @@ public record AntennaView(BlockPos at, String name, AntennaMode mode, int mastBl
             ByteBufCodecs.BOOL.encode(buffer, view.mayChange());
             ByteBufCodecs.BOOL.encode(buffer, view.canRelay());
             STRUCTURE_CODEC.encode(buffer, view.structure());
+            buffer.writeInt(view.siteRacks());
+            ByteBufCodecs.VAR_INT.encode(buffer, view.siteWired());
+            buffer.writeBoolean(view.onSite());
+            ByteBufCodecs.VAR_INT.encode(buffer, view.panels());
+            Aim.STREAM_CODEC.apply(ByteBufCodecs.list(64)).encode(buffer, view.aims());
             Neighbour.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_NEIGHBOURS)).encode(buffer, view.neighbours());
         }
     };

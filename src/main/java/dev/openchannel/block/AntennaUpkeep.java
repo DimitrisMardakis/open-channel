@@ -19,7 +19,7 @@ public final class AntennaUpkeep {
             store.checkAgain(x, z, pos -> {
                 if (!(level.getBlockEntity(pos) instanceof AntennaBlockEntity)) return null;
                 AntennaMast.Measure mast = AntennaMast.measure(level, pos);
-                return new AntennaStore.Standing(mast.counted(), mast.feeder());
+                return new AntennaStore.Standing(mast.counted(), mast.feeder(), mast.panels());
             });
         });
     }

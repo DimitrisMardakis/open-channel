@@ -64,6 +64,9 @@ public final class Landline {
 
     public static void networkChangedAt(LevelAccessor level, BlockPos changed) {
         if (level.isClientSide()) return;
+        if (level instanceof net.minecraft.server.level.ServerLevel server) {
+            dev.openchannel.radio.AntennaStore.of(server).siteChanged();
+        }
         Set<BlockPos> seen = new HashSet<>();
         Deque<BlockPos> queue = new ArrayDeque<>();
         seen.add(changed);

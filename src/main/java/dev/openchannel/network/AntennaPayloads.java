@@ -11,6 +11,9 @@ import dev.openchannel.signal.AntennaMode;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.UUIDUtil;
+import java.util.UUID;
+import java.util.Optional;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -142,6 +145,24 @@ public final class AntennaPayloads {
                 return;
             }
             antenna.setLocked(payload.locked());
+            done(context, payload.at());
+        }
+    }
+
+    public record SetAim(BlockPos at, Optional<UUID> target) implements CustomPacketPayload {
+        public static final Type<SetAim> TYPE = new Type<>(OpenChannel.id("antenna_aim"));
+        public static final StreamCodec<ByteBuf, SetAim> STREAM_CODEC = StreamCodec.composite(
+                BlockPos.STREAM_CODEC, SetAim::at,
+                ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC), SetAim::target,
+                SetAim::new);
+
+        @Override
+        public Type<SetAim> type() { return TYPE; }
+
+        static void handle(SetAim payload, IPayloadContext context) {
+            AntennaBlockEntity antenna = editable(context, payload.at());
+            if (antenna == null) return;
+            antenna.toggleAim(payload.target().orElse(null));
             done(context, payload.at());
         }
     }

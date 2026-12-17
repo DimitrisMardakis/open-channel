@@ -42,7 +42,10 @@ public final class OpenChannelClient {
     public static void openAntennaWindow(dev.openchannel.radio.AntennaView view,
                                          net.neoforged.neoforge.network.handling.IPayloadContext context) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.screen instanceof AntennaScreen open) {
+        if (minecraft.screen instanceof FrequencyListScreen list) {
+            list.parent().update(view);
+            list.update(view);
+        } else if (minecraft.screen instanceof AntennaScreen open) {
             open.update(view);
         } else {
             minecraft.setScreen(new AntennaScreen(view));

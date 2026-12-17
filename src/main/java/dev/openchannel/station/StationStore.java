@@ -1,0 +1,157 @@
+package dev.openchannel.station;
+
+import dev.openchannel.radio.Frequency;
+import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.Feeder;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.saveddata.SavedData;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Predicate;
+
+public final class StationStore extends SavedData {
+    private static final String NAME = "openchannel_stations";
+    private static final String TAG_STATIONS = "stations";
+    private static final String TAG_ID = "id";
+    private static final String TAG_DIMENSION = "dimension";
+    private static final String TAG_POS = "pos";
+    private static final String TAG_NAME = "name";
+    private static final String TAG_FREQUENCY = "frequency";
+    private static final String TAG_SOURCE = "source";
+    private static final String TAG_ON = "on";
+    private static final String TAG_RUNNING = "running";
+    private static final String TAG_SINCE = "since";
+    private static final String TAG_HELD = "held";
+    private static final String TAG_MODE = "mode";
+    private static final String TAG_SITE = "site";
+    private static final String TAG_LANDLINE = "landline";
+    private static final String TAG_RUN = "run";
+
+    public static final SavedData.Factory<StationStore> FACTORY =
+            new SavedData.Factory<>(StationStore::new, StationStore::load, null);
+
+    private final Map<UUID, Station> byId = new HashMap<>();
+    private long revision;
+
+    public StationStore() {}
+
+    public static StationStore of(MinecraftServer server) {
+        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, NAME);
+    }
+
+    public static StationStore load(CompoundTag tag, @Nullable HolderLookup.Provider registries) {
+        StationStore store = new StationStore();
+        ListTag list = tag.getList(TAG_STATIONS, Tag.TAG_COMPOUND);
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag one = list.getCompound(i);
+            if (!one.hasUUID(TAG_ID)) continue;
+            int[] xyz = one.getIntArray(TAG_POS);
+            ResourceLocation dimension = ResourceLocation.tryParse(one.getString(TAG_DIMENSION));
+            if (xyz.length != 3 || dimension == null) continue;
+            Station station = new Station(one.getUUID(TAG_ID), ResourceKey.create(Registries.DIMENSION, dimension),
+                    new BlockPos(xyz[0], xyz[1], xyz[2]), one.getString(TAG_NAME),
+                    Frequency.ofHundredths(Math.max(0, one.getInt(TAG_FREQUENCY))), one.getString(TAG_SOURCE),
+                    one.getBoolean(TAG_ON), new Playback(one.getBoolean(TAG_RUNNING), one.getLong(TAG_SINCE),
+                            one.getLong(TAG_HELD)), PlayMode.byName(one.getString(TAG_MODE)), one.hasUUID(TAG_SITE) ? new Antenna.Cabled(one.getUUID(TAG_SITE),
+                            Feeder.byId(one.getString(TAG_LANDLINE)), one.getInt(TAG_RUN)) : null);
+            store.byId.put(station.id(), station);
+        }
+        return store;
+    }
+
+    @Override
+    public CompoundTag save(CompoundTag tag, @Nullable HolderLookup.Provider registries) {
+        ListTag list = new ListTag();
+        byId.values().stream().sorted(java.util.Comparator.comparing(Station::id)).forEach(station -> {
+            CompoundTag one = new CompoundTag();
+            one.putUUID(TAG_ID, station.id());
+            one.putString(TAG_DIMENSION, station.dimension().location().toString());
+            one.putIntArray(TAG_POS, new int[]{station.at().getX(), station.at().getY(), station.at().getZ()});
+            one.putString(TAG_NAME, station.name());
+            one.putInt(TAG_FREQUENCY, station.frequency().hundredths());
+            one.putString(TAG_SOURCE, station.source());
+            one.putBoolean(TAG_ON, station.on());
+            one.putBoolean(TAG_RUNNING, station.playback().running());
+            one.putLong(TAG_SINCE, station.playback().since());
+            one.putLong(TAG_HELD, station.playback().heldMillis());
+            one.putString(TAG_MODE, station.mode().name());
+            if (station.site() != null) {
+                one.putUUID(TAG_SITE, station.site().siteId());
+                one.putString(TAG_LANDLINE, station.site().cable().id());
+                one.putInt(TAG_RUN, station.site().runBlocks());
+            }
+            list.add(one);
+        });
+        tag.put(TAG_STATIONS, list);
+        return tag;
+    }
+
+    public void remember(Station station) {
+        Station was = byId.get(station.id());
+        if (station.equals(was)) return;
+        byId.put(station.id(), station);
+        revision++;
+        setDirty();
+    }
+
+    public void forget(UUID id) {
+        if (byId.remove(id) != null) {
+            revision++;
+            setDirty();
+        }
+    }
+
+    @Nullable
+    public Station get(UUID id) {
+        return byId.get(id);
+    }
+
+    public Collection<Station> all() {
+        return List.copyOf(byId.values());
+    }
+
+    public int wiredTo(UUID siteId) {
+        int count = 0;
+        for (Station station : byId.values()) {
+            if (station.site() != null && station.site().siteId().equals(siteId)) count++;
+        }
+        return count;
+    }
+
+    public List<Station> on(Frequency frequency) {
+        List<Station> out = new ArrayList<>();
+        for (Station station : byId.values()) {
+            if (station.playing() && station.frequency().equals(frequency)) out.add(station);
+        }
+        return out;
+    }
+
+    public void checkAgain(ResourceKey<Level> dimension, int chunkX, int chunkZ, Predicate<Station> stillThere) {
+        List<UUID> gone = new ArrayList<>();
+        for (Station station : byId.values()) {
+            if (!station.dimension().equals(dimension)) continue;
+            if (station.at().getX() >> 4 != chunkX || station.at().getZ() >> 4 != chunkZ) continue;
+            if (!stillThere.test(station)) gone.add(station.id());
+        }
+        gone.forEach(this::forget);
+    }
+
+    public long revision() {
+        return revision;
+    }
+}

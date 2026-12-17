@@ -26,6 +26,8 @@ import java.util.UUID;
 public class AntennaBlockEntity extends BlockEntity {
     private static final String TAG_FREQUENCIES = "frequencies";
     private static final String TAG_EVERYTHING = "everything";
+    private static final String TAG_BLOCKED = "blocked";
+    public static final int MOST_ENTRIES = 64;
     private static final String TAG_MAST = "mast";
     private static final String TAG_FEEDER = "feeder";
     private static final String TAG_SITE = "site";
@@ -45,6 +47,7 @@ public class AntennaBlockEntity extends BlockEntity {
     public static final int KEY_LIMIT = 32;
 
     private final Set<Frequency> frequencies = new TreeSet<>();
+    private final Set<Frequency> blocked = new TreeSet<>();
     private boolean everything = true;
     private int mastBlocks;
     private Feeder feeder = Feeder.NONE;
@@ -65,12 +68,82 @@ public class AntennaBlockEntity extends BlockEntity {
         super(ModBlocks.ANTENNA_BLOCK_ENTITY.get(), pos, state);
     }
 
+    @Nullable
+    private AntennaStore.SiteList siteList() {
+        if (cabled == null || !(level instanceof ServerLevel server)) return null;
+        return AntennaStore.of(server).siteList(cabled.siteId(), frequencies, blocked, everything);
+    }
+
+    public boolean sharesSiteList() {
+        return siteList() != null;
+    }
+
+    private Set<Frequency> allowedSet() {
+        AntennaStore.SiteList shared = siteList();
+        return shared == null ? frequencies : shared.allowed();
+    }
+
+    private Set<Frequency> blockedSet() {
+        AntennaStore.SiteList shared = siteList();
+        return shared == null ? blocked : shared.blocked();
+    }
+
+    private void listChanged() {
+        if (siteList() != null && level instanceof ServerLevel server) AntennaStore.of(server).siteListChanged();
+        changed();
+    }
+
+    private void leaveSite(@Nullable Antenna.Cabled wired) {
+        if (cabled == null || (wired != null && wired.siteId().equals(cabled.siteId()))) return;
+        AntennaStore.SiteList shared = siteList();
+        if (shared == null) return;
+        frequencies.clear();
+        frequencies.addAll(shared.allowed());
+        blocked.clear();
+        blocked.addAll(shared.blocked());
+        everything = shared.everything();
+    }
+
     public Set<Frequency> frequencies() {
-        return Set.copyOf(frequencies);
+        return Set.copyOf(allowedSet());
+    }
+
+    public Set<Frequency> blocked() {
+        return Set.copyOf(blockedSet());
+    }
+
+    public enum Put { DONE, ALREADY_LISTED, FULL }
+
+    public Put put(@Nullable Frequency replacing, Frequency now) {
+        Set<Frequency> allowed = allowedSet(), refused = blockedSet();
+        if (now.equals(replacing)) return Put.DONE;
+        if (allowed.contains(now) || refused.contains(now)) return Put.ALREADY_LISTED;
+        boolean listed = replacing != null && (allowed.contains(replacing) || refused.contains(replacing));
+        if (!listed && allowed.size() + refused.size() >= MOST_ENTRIES) return Put.FULL;
+        boolean block = listed && refused.remove(replacing);
+        if (listed) allowed.remove(replacing);
+        (block ? refused : allowed).add(now);
+        listChanged();
+        return Put.DONE;
+    }
+
+    public void removeEntry(Frequency frequency) {
+        Set<Frequency> allowed = allowedSet(), refused = blockedSet();
+        if (allowed.remove(frequency) | refused.remove(frequency)) listChanged();
+    }
+
+    public void setBlocked(Frequency frequency, boolean block) {
+        Set<Frequency> allowed = allowedSet(), refused = blockedSet();
+        Set<Frequency> from = block ? allowed : refused, to = block ? refused : allowed;
+        if (from.remove(frequency)) {
+            to.add(frequency);
+            listChanged();
+        }
     }
 
     public boolean passesEverything() {
-        return everything;
+        AntennaStore.SiteList shared = siteList();
+        return shared == null ? everything : shared.everything();
     }
 
     public int mastBlocks() {
@@ -177,16 +250,11 @@ public class AntennaBlockEntity extends BlockEntity {
         return added;
     }
 
-    public boolean toggle(Frequency frequency) {
-        boolean added = frequencies.add(frequency);
-        if (!added) frequencies.remove(frequency);
-        changed();
-        return added;
-    }
-
     public void setPassesEverything(boolean everything) {
-        this.everything = everything;
-        changed();
+        AntennaStore.SiteList shared = siteList();
+        if (shared != null) shared.setEverything(everything);
+        else this.everything = everything;
+        listChanged();
     }
 
     public void remeasure() {
@@ -198,6 +266,7 @@ public class AntennaBlockEntity extends BlockEntity {
                 || filters != duplexed || !now.panels().equals(panels)) {
             mastBlocks = now.counted();
             feeder = now.feeder();
+            leaveSite(wired);
             cabled = wired;
             duplexed = filters;
             panels = now.panels();
@@ -217,6 +286,7 @@ public class AntennaBlockEntity extends BlockEntity {
                 && filters == duplexed && now.panels().equals(panels)) return;
         mastBlocks = now.counted();
         feeder = now.feeder();
+        leaveSite(wired);
         cabled = wired;
         duplexed = filters;
         panels = now.panels();
@@ -229,7 +299,7 @@ public class AntennaBlockEntity extends BlockEntity {
     private void write() {
         if (level instanceof ServerLevel server) {
             AntennaStore.of(server).remember(worldPosition, name, mode, owner, mastBlocks, feeder, cabled, duplexed,
-                    panels, frequencies, everything);
+                    panels, frequencies, blocked, everything);
         }
     }
 
@@ -264,6 +334,7 @@ public class AntennaBlockEntity extends BlockEntity {
         int i = 0;
         for (Frequency frequency : frequencies) out[i++] = frequency.hundredths();
         tag.putIntArray(TAG_FREQUENCIES, out);
+        tag.putIntArray(TAG_BLOCKED, blocked.stream().mapToInt(Frequency::hundredths).toArray());
         tag.putBoolean(TAG_EVERYTHING, everything);
         tag.putInt(TAG_MAST, mastBlocks);
         tag.putString(TAG_FEEDER, feeder.id());
@@ -298,6 +369,11 @@ public class AntennaBlockEntity extends BlockEntity {
         for (int hundredths : tag.getIntArray(TAG_FREQUENCIES)) {
             if (hundredths >= 0) frequencies.add(Frequency.ofHundredths(hundredths));
         }
+        blocked.clear();
+        for (int hundredths : tag.getIntArray(TAG_BLOCKED)) {
+            if (hundredths >= 0) blocked.add(Frequency.ofHundredths(hundredths));
+        }
+        frequencies.removeAll(blocked);
         everything = !tag.contains(TAG_EVERYTHING) || tag.getBoolean(TAG_EVERYTHING);
         mastBlocks = Math.max(0, tag.getInt(TAG_MAST));
         feeder = Feeder.byId(tag.getString(TAG_FEEDER));

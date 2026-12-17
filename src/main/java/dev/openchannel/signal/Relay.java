@@ -150,6 +150,27 @@ public final class Relay {
                 if (q > reach[i]) reach[i] = q;
             }
         }
+        return spread(reach, byWire, carries, cameFrom);
+    }
+
+    public float[] reachFromSite(UUID siteId, Frequency frequency, double feedLossDb) {
+        int n = antennas.size();
+        float[] reach = new float[n];
+        boolean[] carries = new boolean[n];
+        boolean[] byWire = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            Antenna a = antennas.get(i);
+            carries[i] = a.passes(frequency);
+            if (!carries[i] || a.cabled() == null || !a.cabled().siteId().equals(siteId)) continue;
+            if (!a.mode().carriesOnward()) continue;
+            reach[i] = signal.quality(signal.transmitPowerDb() - feedLossDb - a.landlineDb());
+            byWire[i] = reach[i] > 0f;
+        }
+        return spread(reach, byWire, carries, null);
+    }
+
+    private float[] spread(float[] reach, boolean[] byWire, boolean[] carries, int @Nullable [] cameFrom) {
+        int n = antennas.size();
         settleWires(reach, byWire, carries, cameFrom);
 
         for (int hop = 0; hop < settings.maxHops(); hop++) {

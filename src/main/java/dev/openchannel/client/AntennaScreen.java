@@ -40,10 +40,8 @@ public class AntennaScreen extends Screen {
     private int top;
     @Nullable private EditBox nameBox;
     @Nullable private EditBox keyBox;
-    @Nullable private EditBox frequencyBox;
     private final java.util.List<Button> modeButtons = new java.util.ArrayList<>();
-    @Nullable private Button everythingButton;
-    @Nullable private Button addButton;
+    @Nullable private Button frequenciesButton;
     @Nullable private Button lockButton;
     private int scroll;
 
@@ -71,14 +69,7 @@ public class AntennaScreen extends Screen {
         for (int i = 0; i < modeButtons.size() && i < modes.length; i++) {
             modeButtons.get(i).active = may && view.mode() != modes[i];
         }
-        if (everythingButton != null) {
-            everythingButton.setMessage(Component.translatable(view.passesEverything()
-                    ? "screen.openchannel.antenna_passes_everything"
-                    : "screen.openchannel.antenna_passes_listed"));
-            everythingButton.active = may;
-        }
-        if (frequencyBox != null) frequencyBox.setEditable(may && !view.passesEverything());
-        if (addButton != null) addButton.active = may && !view.passesEverything();
+        if (frequenciesButton != null) frequenciesButton.setMessage(frequencySummary());
         if (lockButton != null) {
             lockButton.setMessage(Component.translatable(view.locked()
                     ? "screen.openchannel.antenna_locked"
@@ -123,34 +114,16 @@ public class AntennaScreen extends Screen {
         }
 
         int passTop = top + 62;
-        Button everything = Button.builder(Component.translatable(view.passesEverything()
-                        ? "screen.openchannel.antenna_passes_everything"
-                        : "screen.openchannel.antenna_passes_listed"),
-                        b -> send(new AntennaPayloads.SetEverything(view.at(), !view.passesEverything())))
-                .bounds(left + 8, passTop, 118, 18)
-                .tooltip(Tooltip.create(Component.translatable("screen.openchannel.antenna_passes_hint")))
+        Button frequencies = Button.builder(frequencySummary(), b -> openFrequencies())
+                .bounds(left + 8, passTop, PANEL_WIDTH - 40, 18)
+                .tooltip(Tooltip.create(Component.translatable("screen.openchannel.antenna_frequencies_hint")))
                 .build();
-        everythingButton = everything;
-        addRenderableWidget(everything);
-
-        String typedFrequency = frequencyBox != null ? frequencyBox.getValue() : "";
-        frequencyBox = new EditBox(font, left + 130, passTop + 1, 70, 16,
-                Component.translatable("screen.openchannel.antenna_frequency"));
-        frequencyBox.setMaxLength(6);
-        frequencyBox.setValue(typedFrequency);
-        frequencyBox.setEditable(may && !view.passesEverything());
-        addRenderableWidget(frequencyBox);
-
-        Button add = Button.builder(Component.literal("+"), b -> addTypedFrequency())
-                .bounds(left + 204, passTop, 18, 18)
-                .tooltip(Tooltip.create(Component.translatable("screen.openchannel.antenna_add_hint")))
-                .build();
-        addButton = add;
-        addRenderableWidget(add);
+        frequenciesButton = frequencies;
+        addRenderableWidget(frequencies);
 
         Button check = Button.builder(Component.translatable("screen.openchannel.antenna_check"),
                         b -> send(new AntennaPayloads.CheckStructure(view.at())))
-                .bounds(left + 224, passTop, 16, 18)
+                .bounds(left + PANEL_WIDTH - 26, passTop, 18, 18)
                 .tooltip(Tooltip.create(Component.translatable("screen.openchannel.antenna_check_hint")))
                 .build();
         addRenderableWidget(check);
@@ -178,12 +151,23 @@ public class AntennaScreen extends Screen {
         refreshWidgets();
     }
 
-    private void addTypedFrequency() {
-        if (frequencyBox == null) return;
-        java.util.Optional<Frequency> frequency = Frequency.parse(frequencyBox.getValue());
-        if (frequency.isEmpty()) return;
-        send(new AntennaPayloads.ToggleFrequency(view.at(), frequency.get()));
-        frequencyBox.setValue("");
+    private Component frequencySummary() {
+        int allowed = view.frequencies().size(), blocked = view.blocked().size();
+        Component which;
+        if (view.passesEverything()) {
+            which = blocked == 0 ? Component.translatable("screen.openchannel.antenna_frequencies_all")
+                    : Component.translatable("screen.openchannel.antenna_frequencies_all_but", blocked);
+        } else {
+            which = Component.translatable("screen.openchannel.antenna_frequencies_only", allowed);
+        }
+        return Component.translatable(view.siteList() ? "screen.openchannel.antenna_frequencies_site"
+                : "screen.openchannel.antenna_frequencies", which);
+    }
+
+    private void openFrequencies() {
+        commitName();
+        commitKey();
+        if (minecraft != null) minecraft.setScreen(new FrequencyListScreen(this, view));
     }
 
     private void send(net.minecraft.network.protocol.common.custom.CustomPacketPayload payload) {
@@ -248,8 +232,11 @@ public class AntennaScreen extends Screen {
         if (view.siteRacks() >= 0) {
             int twoWay = view.siteWired() - view.siteListen() - view.siteTransmit();
             if (!view.onSite()) {
-                lines.add(Component.translatable("screen.openchannel.antenna_status_left_off", view.siteWired(),
-                        view.siteRacks()).withStyle(ChatFormatting.GOLD));
+                lines.add(view.siteStations() > 0
+                        ? Component.translatable("screen.openchannel.antenna_status_left_off_stations",
+                                view.siteWired(), view.siteStations(), view.siteRacks()).withStyle(ChatFormatting.GOLD)
+                        : Component.translatable("screen.openchannel.antenna_status_left_off", view.siteWired(),
+                                view.siteRacks()).withStyle(ChatFormatting.GOLD));
             } else if (twoWay > 0) {
                 lines.add(Component.translatable("screen.openchannel.antenna_status_site_two_way",
                         view.siteListen(), view.siteTransmit(), twoWay).withStyle(ChatFormatting.GREEN));
@@ -302,6 +289,7 @@ public class AntennaScreen extends Screen {
     private void neighbours(GuiGraphics graphics, int mouseX, int mouseY) {
         int listTop = top + LIST_TOP;
         int rows = listRows();
+        scroll = clampedScroll();
         if (view.panels() > 0) {
             graphics.fill(left + 12, listTop + 1 + rows * 12, left + PANEL_WIDTH - 12, listTop + 2 + rows * 12,
                     COLOR_SLOT_SHADOW);
@@ -314,7 +302,6 @@ public class AntennaScreen extends Screen {
                     left + 14, listTop + 5, COLOR_DIM, false);
             return;
         }
-        scroll = Math.clamp(scroll, 0, Math.max(0, view.neighbours().size() - rows));
         for (int row = 0; row < rows && row + scroll < view.neighbours().size(); row++) {
             AntennaView.Neighbour one = view.neighbours().get(row + scroll);
             int y = listTop + 3 + row * 12;
@@ -351,8 +338,13 @@ public class AntennaScreen extends Screen {
         int listTop = top + LIST_TOP;
         if (mouseY < listTop + 1) return null;
         int row = (int) Math.floor((mouseY - (listTop + 1)) / 12.0);
-        if (row < 0 || row >= listRows() || row + scroll >= view.neighbours().size()) return null;
-        return view.neighbours().get(row + scroll);
+        int at = row + clampedScroll();
+        if (row < 0 || row >= listRows() || at < 0 || at >= view.neighbours().size()) return null;
+        return view.neighbours().get(at);
+    }
+
+    private int clampedScroll() {
+        return Math.clamp(scroll, 0, Math.max(0, view.neighbours().size() - listRows()));
     }
 
     private void aim(GuiGraphics graphics, int y, int mouseX, int mouseY) {
@@ -450,17 +442,14 @@ public class AntennaScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        scroll -= (int) Math.signum(scrollY);
+        scroll = clampedScroll() - (int) Math.signum(scrollY);
+        scroll = clampedScroll();
         return true;
     }
 
     @Override
     public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) {
-            if (frequencyBox != null && frequencyBox.isFocused()) {
-                addTypedFrequency();
-                return true;
-            }
             if (nameBox != null && nameBox.isFocused()) {
                 commitName();
                 return true;

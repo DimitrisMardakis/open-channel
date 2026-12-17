@@ -16,6 +16,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.Level;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.Blocks;
 import org.jetbrains.annotations.Nullable;
 import net.minecraft.world.phys.Vec3;
@@ -139,6 +140,54 @@ public final class SiteTests {
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)
+    public static void aSiteSharesOneFrequencyList(GameTestHelper helper) {
+        BlockPos far = new BlockPos(0, 1, 0), cable = new BlockPos(1, 1, 0);
+        BlockPos cabinet = new BlockPos(2, 1, 0), touching = new BlockPos(2, 1, 1);
+        helper.setBlock(far, ModBlocks.ANTENNA.get());
+        helper.setBlock(touching, ModBlocks.ANTENNA.get());
+        helper.setBlock(cable, ModBlocks.HARDLINE_LANDLINE.get());
+        helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
+        racks(helper, cabinet, 2);
+        Frequency other = Frequency.ofHundredths(10110);
+
+        helper.runAfterDelay(3, () -> {
+            AntennaBlockEntity one = (AntennaBlockEntity) helper.getBlockEntity(far);
+            AntennaBlockEntity two = (AntennaBlockEntity) helper.getBlockEntity(touching);
+            check(helper, one.sharesSiteList() && two.sharesSiteList(), "both wired antennas use the site's list");
+            one.put(null, F);
+            one.put(null, other);
+            one.setBlocked(other, true);
+            one.setPassesEverything(false);
+            check(helper, two.frequencies().equals(Set.of(F)) && two.blocked().equals(Set.of(other))
+                    && !two.passesEverything(), "what one sets, the other has: " + two.frequencies()
+                    + " / " + two.blocked());
+            long seen = 0;
+            java.util.UUID site = one.cabled().siteId();
+            for (Antenna antenna : AntennaStore.of(helper.getLevel()).antennas(helper.getLevel())) {
+                if (antenna.cabled() == null || !antenna.cabled().siteId().equals(site)) continue;
+                check(helper, antenna.passes(F) && !antenna.passes(other), "and the relay sees it on both");
+                seen++;
+            }
+            check(helper, seen == 2, "both on the site: " + seen);
+
+            helper.setBlock(cable, Blocks.AIR);
+            helper.runAfterDelay(3, () -> {
+                check(helper, !one.sharesSiteList(), "cut off, it keeps a list of its own");
+                check(helper, one.frequencies().equals(Set.of(F)) && one.blocked().equals(Set.of(other)),
+                        "starting as a copy of the site's: " + one.frequencies() + " / " + one.blocked());
+                two.removeEntry(F);
+                check(helper, one.frequencies().equals(Set.of(F)), "and the site's changes no longer reach it");
+
+                AntennaStore store = AntennaStore.of(helper.getLevel());
+                AntennaStore back = AntennaStore.load(store.save(new CompoundTag(), null), null);
+                check(helper, back.save(new CompoundTag(), null).equals(store.save(new CompoundTag(), null)),
+                        "the site's list survives a save");
+                helper.succeed();
+            });
+        });
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
     public static void cuttingTheCableCutsTheSite(GameTestHelper helper) {
         BlockPos far = new BlockPos(0, 1, 0), cable = new BlockPos(1, 1, 0);
         BlockPos cabinet = new BlockPos(2, 1, 0), touching = new BlockPos(2, 1, 1);
@@ -249,7 +298,7 @@ public final class SiteTests {
 
     private static Antenna playtestMast(double x, AntennaMode mode, @Nullable UUID site) {
         Antenna mast = new Antenna(UUID.randomUUID(), Level.OVERWORLD, "", mode, new Vec3(x, 64, 0),
-                new Vec3(x, 86, 0), 22, Set.of(F), true, Feeder.SHIELDED, null, false, List.of());
+                new Vec3(x, 86, 0), 22, Set.of(F), Set.of(), true, Feeder.SHIELDED, null, false, List.of());
         return site == null ? mast : mast.cabledTo(site, Feeder.SHIELDED, 2);
     }
 

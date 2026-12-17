@@ -37,6 +37,8 @@ public final class OpenChannel {
         SignalSync.register();
         WorldTerrain.register();
         SignalCommands.register();
+        dev.openchannel.station.StationBroadcaster.register();
+        dev.openchannel.station.StationBlock.init();
 
         LOGGER.info("Open Channel {} loading", container.getModInfo().getVersion());
     }

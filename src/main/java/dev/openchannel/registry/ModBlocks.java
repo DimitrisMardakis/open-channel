@@ -110,6 +110,19 @@ public final class ModBlocks {
                     .sound(SoundType.METAL)
                     .noOcclusion());
 
+    public static final DeferredBlock<dev.openchannel.station.StationBlock> STATION = BLOCKS.registerBlock("station",
+            dev.openchannel.station.StationBlock::new,
+            BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_GRAY)
+                    .strength(2.0f)
+                    .sound(SoundType.METAL));
+
+    @SuppressWarnings("DataFlowIssue")
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<dev.openchannel.station.StationBlockEntity>>
+            STATION_BLOCK_ENTITY = BLOCK_ENTITIES.register("station", () ->
+                    BlockEntityType.Builder.of(dev.openchannel.station.StationBlockEntity::new, STATION.get())
+                            .build(null));
+
     public static final DeferredBlock<LandlineBlock> LANDLINE = BLOCKS.registerBlock("landline",
             properties -> new LandlineBlock(properties, Feeder.THIN),
             landlineProperties());
@@ -148,6 +161,9 @@ public final class ModBlocks {
 
     public static final DeferredItem<BlockItem> SECTOR_PANEL_ITEM =
             ITEMS.registerSimpleBlockItem("sector_panel", SECTOR_PANEL, new Item.Properties());
+
+    public static final DeferredItem<BlockItem> STATION_ITEM =
+            ITEMS.registerSimpleBlockItem("station", STATION, new Item.Properties());
 
     public static final DeferredItem<BlockItem> LANDLINE_ITEM =
             ITEMS.registerSimpleBlockItem("landline", LANDLINE, new Item.Properties());

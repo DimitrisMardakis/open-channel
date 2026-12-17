@@ -66,17 +66,19 @@ public final class AntennaPayloads {
         }
     }
 
-    public record ToggleFrequency(BlockPos at, Frequency frequency) implements CustomPacketPayload {
-        public static final Type<ToggleFrequency> TYPE = new Type<>(OpenChannel.id("antenna_frequency"));
-        public static final StreamCodec<ByteBuf, ToggleFrequency> STREAM_CODEC = StreamCodec.composite(
-                BlockPos.STREAM_CODEC, ToggleFrequency::at,
-                Frequency.STREAM_CODEC, ToggleFrequency::frequency,
-                ToggleFrequency::new);
+    public record PutFrequency(BlockPos at, Optional<Frequency> replacing, Frequency frequency)
+            implements CustomPacketPayload {
+        public static final Type<PutFrequency> TYPE = new Type<>(OpenChannel.id("antenna_put_frequency"));
+        public static final StreamCodec<ByteBuf, PutFrequency> STREAM_CODEC = StreamCodec.composite(
+                BlockPos.STREAM_CODEC, PutFrequency::at,
+                ByteBufCodecs.optional(Frequency.STREAM_CODEC), PutFrequency::replacing,
+                Frequency.STREAM_CODEC, PutFrequency::frequency,
+                PutFrequency::new);
 
         @Override
-        public Type<ToggleFrequency> type() { return TYPE; }
+        public Type<PutFrequency> type() { return TYPE; }
 
-        static void handle(ToggleFrequency payload, IPayloadContext context) {
+        static void handle(PutFrequency payload, IPayloadContext context) {
             AntennaBlockEntity antenna = editable(context, payload.at());
             if (antenna == null) return;
             FrequencyBand band = OpenChannelConfig.band();
@@ -86,7 +88,48 @@ public final class AntennaPayloads {
                         .withStyle(ChatFormatting.RED), true);
                 return;
             }
-            antenna.toggle(payload.frequency());
+            switch (antenna.put(payload.replacing().orElse(null), payload.frequency())) {
+                case ALREADY_LISTED -> refuse(context, "message.openchannel.antenna_already_listed");
+                case FULL -> refuse(context, "message.openchannel.antenna_list_full");
+                case DONE -> {}
+            }
+            done(context, payload.at());
+        }
+    }
+
+    public record RemoveFrequency(BlockPos at, Frequency frequency) implements CustomPacketPayload {
+        public static final Type<RemoveFrequency> TYPE = new Type<>(OpenChannel.id("antenna_remove_frequency"));
+        public static final StreamCodec<ByteBuf, RemoveFrequency> STREAM_CODEC = StreamCodec.composite(
+                BlockPos.STREAM_CODEC, RemoveFrequency::at,
+                Frequency.STREAM_CODEC, RemoveFrequency::frequency,
+                RemoveFrequency::new);
+
+        @Override
+        public Type<RemoveFrequency> type() { return TYPE; }
+
+        static void handle(RemoveFrequency payload, IPayloadContext context) {
+            AntennaBlockEntity antenna = editable(context, payload.at());
+            if (antenna == null) return;
+            antenna.removeEntry(payload.frequency());
+            done(context, payload.at());
+        }
+    }
+
+    public record BlockFrequency(BlockPos at, Frequency frequency, boolean blocked) implements CustomPacketPayload {
+        public static final Type<BlockFrequency> TYPE = new Type<>(OpenChannel.id("antenna_block_frequency"));
+        public static final StreamCodec<ByteBuf, BlockFrequency> STREAM_CODEC = StreamCodec.composite(
+                BlockPos.STREAM_CODEC, BlockFrequency::at,
+                Frequency.STREAM_CODEC, BlockFrequency::frequency,
+                ByteBufCodecs.BOOL, BlockFrequency::blocked,
+                BlockFrequency::new);
+
+        @Override
+        public Type<BlockFrequency> type() { return TYPE; }
+
+        static void handle(BlockFrequency payload, IPayloadContext context) {
+            AntennaBlockEntity antenna = editable(context, payload.at());
+            if (antenna == null) return;
+            antenna.setBlocked(payload.frequency(), payload.blocked());
             done(context, payload.at());
         }
     }

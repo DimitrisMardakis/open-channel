@@ -78,7 +78,7 @@ public final class AntennaWindow {
         SignalModel signal = OpenChannelConfig.signalModel();
         if (antenna == null) {
             return new AntennaView(at, "", dev.openchannel.signal.AntennaMode.OFF, 0, Feeder.NONE, 0, 0, 0,
-                    List.of(), false, "", false, false, false, false, false, AntennaView.Structure.GONE, -1, 0, 0, 0, false, 0,
+                    List.of(), List.of(), false, false, "", false, false, false, false, false, AntennaView.Structure.GONE, -1, 0, 0, 0, 0, false, 0,
                     List.of(),
                     List.of());
         }
@@ -111,7 +111,7 @@ public final class AntennaWindow {
         double gain = Antenna.gainOf(antenna.mastBlocks()) - feedline
                 - (antenna.cabled() == null ? 0.0 : antenna.cabled().lossDb())
                 - (antenna.duplexed() ? Antenna.DUPLEXER_DB : 0.0);
-        int siteRacks = -1, siteWired = 0, siteListen = 0, siteTransmit = 0;
+        int siteRacks = -1, siteWired = 0, siteListen = 0, siteTransmit = 0, siteStations = 0;
         if (antenna.cabled() != null) {
             siteRacks = dev.openchannel.block.MainframeBlock.capacityAt(level,
                     dev.openchannel.block.MainframeBlock.positionOf(antenna.cabled().siteId()));
@@ -120,18 +120,23 @@ public final class AntennaWindow {
                     dev.openchannel.signal.AntennaMode.LISTENING);
             siteTransmit = AntennaStore.of(level).wiredTo(antenna.cabled().siteId(),
                     dev.openchannel.signal.AntennaMode.TRANSMITTING);
+            siteStations = dev.openchannel.station.StationStore.of(level.getServer())
+                    .wiredTo(antenna.cabled().siteId());
         }
-        boolean onSite = antenna.cabled() != null && (self != null ? self.cabled() != null : siteWired <= siteRacks);
+        boolean onSite = antenna.cabled() != null
+                && (self != null ? self.cabled() != null : siteWired + siteStations <= siteRacks);
         boolean canRelay = antenna.duplexed() || onSite;
         double reach = self != null ? self.fullQualityBlocks(signal)
                 : Math.pow(10, (signal.transmitPowerDb() + 2 * Math.min(gain, signal.mostGainPerEndDb())
                         - signal.clearMarginDb()) / 20);
         return new AntennaView(at, antenna.antennaName(), antenna.mode(), antenna.mastBlocks(), antenna.feeder(),
                 gain, feedline, reach,
-                List.copyOf(new java.util.TreeSet<>(antenna.frequencies())), antenna.passesEverything(),
+                List.copyOf(new java.util.TreeSet<>(antenna.frequencies())),
+                List.copyOf(new java.util.TreeSet<>(antenna.blocked())), antenna.passesEverything(),
+                antenna.sharesSiteList(),
                 antenna.key(), antenna.locked(), antenna.owner() != null,
                 antenna.mayChange(player.getUUID()), canRelay, antenna.duplexed(), structure, siteRacks, siteWired, siteListen,
-                siteTransmit, onSite, mast.panels().size(), aims, neighbours);
+                siteTransmit, siteStations, onSite, mast.panels().size(), aims, neighbours);
     }
 
     private static void couldBeAimedAt(Antenna self, List<Antenna> all, SignalModel signal, java.util.Set<UUID> aimAt,

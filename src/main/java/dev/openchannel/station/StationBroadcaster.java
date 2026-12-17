@@ -1,0 +1,243 @@
+package dev.openchannel.station;
+
+import de.maxhenkel.voicechat.api.Position;
+import de.maxhenkel.voicechat.api.VoicechatConnection;
+import de.maxhenkel.voicechat.api.VoicechatServerApi;
+import de.maxhenkel.voicechat.api.audiochannel.AudioChannel;
+import de.maxhenkel.voicechat.api.audiochannel.LocationalAudioChannel;
+import dev.openchannel.OpenChannel;
+import dev.openchannel.radio.RadioNetwork;
+import dev.openchannel.signal.SignalSync;
+import dev.openchannel.voice.AudioRouting;
+import dev.openchannel.voice.OpenChannelVoicePlugin;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+
+public final class StationBroadcaster {
+    private static final long FRAME_MILLIS = 20;
+    private static final int TICKS_BETWEEN_CLEANUPS = 20 * 30;
+
+    private record Ear(UUID player, UUID channel, VoicechatConnection connection,
+                       de.maxhenkel.voicechat.api.ServerLevel level) {}
+
+    private record Speaker(UUID channel, de.maxhenkel.voicechat.api.ServerLevel level, Position position) {}
+
+    private record Key(UUID channel, @Nullable UUID listener) {}
+
+    private record OnAir(UUID station, long since, boolean wraps, StationClips.Clip clip, List<Ear> ears,
+                         List<Speaker> speakers) {}
+    private static final java.util.random.RandomGenerator RANDOM = new java.util.Random();
+    private static final long WARM_AHEAD_MILLIS = 30_000;
+
+    private static final class Held {
+        final AudioChannel channel;
+        volatile long lastFrame;
+
+        Held(AudioChannel channel, long lastFrame) {
+            this.channel = channel;
+            this.lastFrame = lastFrame;
+        }
+    }
+
+    private static final long KEEP_CHANNEL_FRAMES = 60_000 / FRAME_MILLIS;
+    private static volatile List<OnAir> onAir = List.of();
+    private static volatile Map<UUID, Integer> receiving = Map.of();
+    private static final Map<Key, Held> CHANNELS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long EPOCH = System.currentTimeMillis();
+    @Nullable private static ScheduledExecutorService clock;
+    @Nullable private static ScheduledFuture<?> beat;
+    private static long nextFrame;
+    private static int ticks;
+
+    private StationBroadcaster() {}
+
+    public static void register() {
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, event -> tick(event.getServer()));
+        NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, event -> stop());
+        NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent.class,
+                event -> CHANNELS.keySet().removeIf(key -> event.getEntity().getUUID().equals(key.listener())));
+    }
+
+    public static int receiversOf(UUID station) {
+        return receiving.getOrDefault(station, 0);
+    }
+
+    public static long frameNow() {
+        return (System.currentTimeMillis() - EPOCH) / FRAME_MILLIS;
+    }
+
+    private static void tick(MinecraftServer server) {
+        VoicechatServerApi api = OpenChannelVoicePlugin.serverApi();
+        if (api == null) {
+            onAir = List.of();
+            return;
+        }
+        if (++ticks % TICKS_BETWEEN_CLEANUPS == 0) StationClips.forgetIdle();
+        RadioNetwork.Snapshot snapshot = RadioNetwork.snapshot();
+        double hearing = api.getVoiceChatDistance();
+        long now = System.currentTimeMillis();
+        List<OnAir> next = new ArrayList<>();
+        Map<UUID, Integer> counted = new HashMap<>();
+        for (Station station : StationStore.of(server).all()) {
+            if (!station.playing()) continue;
+            if (moveOn(server, api, station, now)) continue;
+            ServerLevel home = server.getLevel(station.dimension());
+            if (home == null || dev.openchannel.radio.AntennaStore.of(home).stationLeftOff(station.id())) continue;
+            StationClips.Clip clip = StationClips.get(station.source(), api);
+            List<RadioNetwork.Link> links = StationRouting.receivers(snapshot, station);
+            counted.put(station.id(), links.size());
+            if (clip == null || links.isEmpty() || !station.sounding()) continue;
+            AudioRouting.Plan plan = AudioRouting.fromLinks(snapshot, links, station.id(), hearing);
+            if (plan.isEmpty()) continue;
+            UUID inEar = OpenChannelVoicePlugin.radioChannelOf(station.id());
+            List<Ear> ears = new ArrayList<>();
+            for (Map.Entry<UUID, Float> heard : plan.inEar().entrySet()) {
+                UUID player = heard.getKey();
+                ServerPlayer online = server.getPlayerList().getPlayer(player);
+                VoicechatConnection connection = api.getConnectionOf(player);
+                if (online == null || connection == null || !connection.isConnected() || connection.isDisabled()) {
+                    continue;
+                }
+                ears.add(new Ear(player, inEar, connection, api.fromServerLevel(online.serverLevel())));
+                SignalSync.REPORTS.report(player, inEar, heard.getValue(), now);
+            }
+            List<Speaker> speakers = new ArrayList<>();
+            for (AudioRouting.SpeakerOutput speaker : plan.speakers()) {
+                ServerLevel level = server.getLevel(speaker.dimension());
+                if (level == null) continue;
+                Vec3 at = speaker.position();
+                UUID channel = OpenChannelVoicePlugin.speakerChannelOf(station.id(), speaker.radioId());
+                speakers.add(new Speaker(channel, api.fromServerLevel(level), api.createPosition(at.x, at.y, at.z)));
+                for (UUID listener : speaker.listeners()) {
+                    SignalSync.REPORTS.report(listener, channel, speaker.quality(), now);
+                }
+            }
+            if (!ears.isEmpty() || !speakers.isEmpty()) {
+                next.add(new OnAir(station.id(), station.playback().since(), station.mode() == PlayMode.LOOP_SAME,
+                        clip, List.copyOf(ears), List.copyOf(speakers)));
+            }
+        }
+        onAir = List.copyOf(next);
+        receiving = Map.copyOf(counted);
+        if (!next.isEmpty()) start();
+    }
+
+    private static boolean moveOn(MinecraftServer server, VoicechatServerApi api, Station station, long now) {
+        if (!station.sounding() || station.mode() == PlayMode.LOOP_SAME) return false;
+        long length = StationClips.lengthMillis(station.source());
+        if (length <= 0) return false;
+        long position = station.playback().positionAt(now);
+        if (position < length) {
+            if (station.mode() == PlayMode.LOOP_ALL && length - position < WARM_AHEAD_MILLIS) {
+                String coming = Playlist.step(StationClips.availableRecently(), station.source(), true);
+                if (!coming.isBlank()) StationClips.get(coming, api);
+            }
+            return false;
+        }
+        String next = Playlist.afterEnd(StationClips.availableRecently(), station.source(), station.mode(), RANDOM);
+        StationBlockEntity.change(server, station, next, Playback.runningFrom(0, now));
+        StationClips.get(next, api);
+        return true;
+    }
+
+    private static synchronized void start() {
+        if (beat != null && !beat.isDone()) return;
+        if (clock == null) {
+            clock = Executors.newSingleThreadScheduledExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "openchannel-stations");
+                thread.setDaemon(true);
+                return thread;
+            });
+        }
+        nextFrame = frameNow();
+        beat = clock.scheduleAtFixedRate(StationBroadcaster::sendDue, 0, FRAME_MILLIS, TimeUnit.MILLISECONDS);
+    }
+
+    private static synchronized void stop() {
+        if (beat != null) beat.cancel(false);
+        beat = null;
+        if (clock != null) clock.shutdownNow();
+        clock = null;
+        onAir = List.of();
+        receiving = Map.of();
+        CHANNELS.clear();
+        StationClips.clear();
+    }
+
+    private static void sendDue() {
+        try {
+            VoicechatServerApi api = OpenChannelVoicePlugin.serverApi();
+            List<OnAir> now = onAir;
+            long due = frameNow();
+            if (due - nextFrame > 5) nextFrame = due;
+            if (api == null || now.isEmpty()) {
+                nextFrame = due + 1;
+            } else {
+                while (nextFrame <= due) {
+                    send(api, now, nextFrame);
+                    nextFrame++;
+                }
+            }
+            CHANNELS.values().removeIf(held -> held.channel.isClosed() || due - held.lastFrame > KEEP_CHANNEL_FRAMES);
+        } catch (Exception e) {
+            OpenChannel.LOGGER.warn("Station broadcast frame failed: {}", e.toString());
+        }
+    }
+
+    private static void send(VoicechatServerApi api, List<OnAir> now, long frame) {
+        double hearing = api.getVoiceChatDistance();
+        for (OnAir station : now) {
+            long index = Math.floorDiv(EPOCH + frame * FRAME_MILLIS - station.since(), FRAME_MILLIS);
+            if (!station.wraps() && (index < 0 || index >= station.clip().length())) continue;
+            byte[] opus = station.clip().frame(index);
+            for (Ear ear : station.ears()) {
+                Key id = new Key(ear.channel(), ear.player());
+                Held held = CHANNELS.get(id);
+                if (held == null || held.channel.isClosed()) {
+                    AudioChannel channel = api.createStaticAudioChannel(ear.channel(), ear.level(), ear.connection());
+                    if (channel == null) continue;
+                    channel.setCategory(OpenChannelVoicePlugin.RADIO_CATEGORY);
+                    held = new Held(channel, frame);
+                    CHANNELS.put(id, held);
+                }
+                held.lastFrame = frame;
+                held.channel.send(opus);
+            }
+            for (Speaker speaker : station.speakers()) {
+                Key id = new Key(speaker.channel(), null);
+                Held held = CHANNELS.get(id);
+                LocationalAudioChannel located = held != null && held.channel instanceof LocationalAudioChannel known
+                        && !known.isClosed() ? known : null;
+                if (located == null) {
+                    located = api.createLocationalAudioChannel(speaker.channel(), speaker.level(),
+                            speaker.position());
+                    if (located == null) continue;
+                    located.setCategory(OpenChannelVoicePlugin.RADIO_CATEGORY);
+                    located.setDistance((float) hearing);
+                    held = new Held(located, frame);
+                    CHANNELS.put(id, held);
+                } else {
+                    located.updateLocation(speaker.position());
+                }
+                held.lastFrame = frame;
+                located.send(opus);
+            }
+        }
+    }
+}

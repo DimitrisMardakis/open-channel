@@ -11,7 +11,8 @@ import java.util.Set;
 import java.util.UUID;
 
 public record Antenna(UUID id, ResourceKey<Level> dimension, String name, AntennaMode mode, Vec3 controller,
-                      Vec3 tip, int mastBlocks, Set<Frequency> frequencies, boolean passesEverything,
+                      Vec3 tip, int mastBlocks, Set<Frequency> frequencies, Set<Frequency> blocked,
+                      boolean passesEverything,
                       Feeder feeder, @Nullable Cabled cabled, boolean duplexed, List<Panel> panels) {
     private static final Vec3 UP = new Vec3(0, 1, 0);
 
@@ -52,6 +53,7 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     public Antenna {
         mastBlocks = Math.max(0, mastBlocks);
         frequencies = Set.copyOf(frequencies);
+        blocked = blocked == null ? Set.of() : Set.copyOf(blocked);
         name = name == null ? "" : name;
         mode = mode == null ? AntennaMode.RELAYING : mode;
         feeder = feeder == null ? Feeder.NONE : feeder;
@@ -59,17 +61,17 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     }
 
     public Antenna cabledTo(UUID siteId, Feeder cable, int runBlocks) {
-        return new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies, passesEverything,
+        return new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies, blocked, passesEverything,
                 feeder, new Cabled(siteId, cable, runBlocks), duplexed, panels);
     }
 
     public Antenna withPanels(List<Panel> panels) {
-        return new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies, passesEverything,
+        return new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies, blocked, passesEverything,
                 feeder, cabled, duplexed, panels);
     }
 
     public Antenna withDuplexer() {
-        return duplexed ? this : new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies,
+        return duplexed ? this : new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies, blocked,
                 passesEverything, feeder, cabled, true, panels);
     }
 
@@ -79,7 +81,7 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
 
     public Antenna standingAlone() {
         return cabled == null ? this : new Antenna(id, dimension, name, mode, controller, tip, mastBlocks,
-                frequencies, passesEverything, feeder, null, duplexed, panels);
+                frequencies, blocked, passesEverything, feeder, null, duplexed, panels);
     }
 
     public double landlineDb() {
@@ -95,7 +97,7 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
                                   Set<Frequency> frequencies, boolean passesEverything, Feeder feeder) {
         int height = Math.max(0, mastBlocks);
         return new Antenna(id, dimension, "", AntennaMode.RELAYING, controller, controller.add(0, height, 0), height,
-                frequencies, passesEverything, feeder, null, false, List.of());
+                frequencies, Set.of(), passesEverything, feeder, null, false, List.of());
     }
 
     public double gainDb() {
@@ -162,7 +164,8 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     }
 
     public boolean passes(Frequency frequency) {
-        return mode != AntennaMode.OFF && (passesEverything || frequencies.contains(frequency));
+        return mode != AntennaMode.OFF && !blocked.contains(frequency)
+                && (passesEverything || frequencies.contains(frequency));
     }
 
     public double fullQualityBlocks(SignalModel signal) {

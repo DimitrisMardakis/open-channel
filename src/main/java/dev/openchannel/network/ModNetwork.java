@@ -9,7 +9,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 public final class ModNetwork {
-    private static final String PROTOCOL_VERSION = "4";
+    private static final String PROTOCOL_VERSION = "5";
 
     private ModNetwork() {}
 
@@ -35,8 +35,12 @@ public final class ModNetwork {
                         AntennaPayloads.SetMode::handle)
                 .playToServer(AntennaPayloads.Rename.TYPE, AntennaPayloads.Rename.STREAM_CODEC,
                         AntennaPayloads.Rename::handle)
-                .playToServer(AntennaPayloads.ToggleFrequency.TYPE, AntennaPayloads.ToggleFrequency.STREAM_CODEC,
-                        AntennaPayloads.ToggleFrequency::handle)
+                .playToServer(AntennaPayloads.PutFrequency.TYPE, AntennaPayloads.PutFrequency.STREAM_CODEC,
+                        AntennaPayloads.PutFrequency::handle)
+                .playToServer(AntennaPayloads.RemoveFrequency.TYPE, AntennaPayloads.RemoveFrequency.STREAM_CODEC,
+                        AntennaPayloads.RemoveFrequency::handle)
+                .playToServer(AntennaPayloads.BlockFrequency.TYPE, AntennaPayloads.BlockFrequency.STREAM_CODEC,
+                        AntennaPayloads.BlockFrequency::handle)
                 .playToServer(AntennaPayloads.SetEverything.TYPE, AntennaPayloads.SetEverything.STREAM_CODEC,
                         AntennaPayloads.SetEverything::handle)
                 .playToServer(AntennaPayloads.SetKey.TYPE, AntennaPayloads.SetKey.STREAM_CODEC,
@@ -50,6 +54,23 @@ public final class ModNetwork {
                 .playToServer(AntennaPayloads.CloseWindow.TYPE, AntennaPayloads.CloseWindow.STREAM_CODEC,
                         AntennaPayloads.CloseWindow::handle)
                 .playToClient(SignalPayload.TYPE, SignalPayload.STREAM_CODEC, SignalPayload::handle)
+                .playToServer(dev.openchannel.station.StationPayloads.Apply.TYPE,
+                        dev.openchannel.station.StationPayloads.Apply.STREAM_CODEC,
+                        dev.openchannel.station.StationPayloads.Apply::handle)
+                .playToServer(dev.openchannel.station.StationPayloads.Control.TYPE,
+                        dev.openchannel.station.StationPayloads.Control.STREAM_CODEC,
+                        dev.openchannel.station.StationPayloads.Control::handle)
+                .playToServer(dev.openchannel.station.StationPayloads.Skip.TYPE,
+                        dev.openchannel.station.StationPayloads.Skip.STREAM_CODEC,
+                        dev.openchannel.station.StationPayloads.Skip::handle)
+                .playToServer(dev.openchannel.station.StationPayloads.Mode.TYPE,
+                        dev.openchannel.station.StationPayloads.Mode.STREAM_CODEC,
+                        dev.openchannel.station.StationPayloads.Mode::handle)
+                .playToServer(dev.openchannel.station.StationPayloads.Peek.TYPE,
+                        dev.openchannel.station.StationPayloads.Peek.STREAM_CODEC,
+                        dev.openchannel.station.StationPayloads.Peek::handle)
+                .playToClient(dev.openchannel.station.StationView.TYPE, dev.openchannel.station.StationView.STREAM_CODEC,
+                        dev.openchannel.station.StationView::handle)
                 .playToClient(AntennaView.TYPE, AntennaView.STREAM_CODEC, AntennaView::handle);
     }
 }

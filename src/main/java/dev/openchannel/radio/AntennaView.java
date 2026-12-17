@@ -15,10 +15,11 @@ import java.util.UUID;
 
 public record AntennaView(BlockPos at, String name, AntennaMode mode, int mastBlocks, Feeder feeder,
                           double gainDb, double feedlineDb,
-                          double fullQualityBlocks, List<Frequency> frequencies, boolean passesEverything,
+                          double fullQualityBlocks, List<Frequency> frequencies, List<Frequency> blocked,
+                          boolean passesEverything, boolean siteList,
                           String key, boolean locked, boolean owned, boolean mayChange, boolean canRelay,
                           boolean duplexed, Structure structure, int siteRacks, int siteWired, int siteListen,
-                          int siteTransmit, boolean onSite,
+                          int siteTransmit, int siteStations, boolean onSite,
                           int panels, List<Aim> aims,
                           List<Neighbour> neighbours) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
     public static final int MAX_NEIGHBOURS = 128;
@@ -107,7 +108,10 @@ public record AntennaView(BlockPos at, String name, AntennaMode mode, int mastBl
             double reach = ByteBufCodecs.DOUBLE.decode(buffer);
             List<Frequency> frequencies = Frequency.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_FREQUENCIES))
                     .decode(buffer);
+            List<Frequency> blocked = Frequency.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_FREQUENCIES))
+                    .decode(buffer);
             boolean everything = ByteBufCodecs.BOOL.decode(buffer);
+            boolean siteList = ByteBufCodecs.BOOL.decode(buffer);
             String key = ByteBufCodecs.stringUtf8(64).decode(buffer);
             boolean locked = ByteBufCodecs.BOOL.decode(buffer);
             boolean owned = ByteBufCodecs.BOOL.decode(buffer);
@@ -118,15 +122,16 @@ public record AntennaView(BlockPos at, String name, AntennaMode mode, int mastBl
             int siteWired = ByteBufCodecs.VAR_INT.decode(buffer);
             int siteListen = ByteBufCodecs.VAR_INT.decode(buffer);
             int siteTransmit = ByteBufCodecs.VAR_INT.decode(buffer);
+            int siteStations = ByteBufCodecs.VAR_INT.decode(buffer);
             boolean duplexed = buffer.readBoolean();
             boolean onSite = buffer.readBoolean();
             int panels = ByteBufCodecs.VAR_INT.decode(buffer);
             List<Aim> aims = Aim.STREAM_CODEC.apply(ByteBufCodecs.list(64)).decode(buffer);
             List<Neighbour> neighbours = Neighbour.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_NEIGHBOURS))
                     .decode(buffer);
-            return new AntennaView(at, name, mode, mast, feeder, gain, feedline, reach, frequencies, everything,
+            return new AntennaView(at, name, mode, mast, feeder, gain, feedline, reach, frequencies, blocked, everything, siteList,
                     key, locked, owned, mayChange, canRelay, duplexed, structure, siteRacks, siteWired, siteListen,
-                    siteTransmit, onSite, panels,
+                    siteTransmit, siteStations, onSite, panels,
                     aims, neighbours);
         }
 
@@ -141,7 +146,9 @@ public record AntennaView(BlockPos at, String name, AntennaMode mode, int mastBl
             ByteBufCodecs.DOUBLE.encode(buffer, view.feedlineDb());
             ByteBufCodecs.DOUBLE.encode(buffer, view.fullQualityBlocks());
             Frequency.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_FREQUENCIES)).encode(buffer, view.frequencies());
+            Frequency.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_FREQUENCIES)).encode(buffer, view.blocked());
             ByteBufCodecs.BOOL.encode(buffer, view.passesEverything());
+            ByteBufCodecs.BOOL.encode(buffer, view.siteList());
             ByteBufCodecs.stringUtf8(64).encode(buffer, view.key());
             ByteBufCodecs.BOOL.encode(buffer, view.locked());
             ByteBufCodecs.BOOL.encode(buffer, view.owned());
@@ -152,6 +159,7 @@ public record AntennaView(BlockPos at, String name, AntennaMode mode, int mastBl
             ByteBufCodecs.VAR_INT.encode(buffer, view.siteWired());
             ByteBufCodecs.VAR_INT.encode(buffer, view.siteListen());
             ByteBufCodecs.VAR_INT.encode(buffer, view.siteTransmit());
+            ByteBufCodecs.VAR_INT.encode(buffer, view.siteStations());
             buffer.writeBoolean(view.duplexed());
             buffer.writeBoolean(view.onSite());
             ByteBufCodecs.VAR_INT.encode(buffer, view.panels());

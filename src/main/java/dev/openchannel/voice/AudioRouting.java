@@ -49,7 +49,10 @@ public final class AudioRouting {
     }
 
     public static Plan plan(Snapshot snapshot, UUID speaker, double hearingDistance) {
-        List<Link> links = snapshot.linksOf(speaker);
+        return fromLinks(snapshot, snapshot.linksOf(speaker), speaker, hearingDistance);
+    }
+
+    public static Plan fromLinks(Snapshot snapshot, List<Link> links, UUID speaker, double hearingDistance) {
         if (links.isEmpty()) return Plan.NOTHING;
 
         double hearingSquared = hearingDistance * hearingDistance;

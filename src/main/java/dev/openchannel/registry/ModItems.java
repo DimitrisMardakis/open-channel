@@ -35,6 +35,7 @@ public final class ModItems {
             event.accept(ModBlocks.EQUIPMENT_RACK_ITEM);
             event.accept(ModBlocks.DUPLEXER_ITEM);
             event.accept(ModBlocks.SECTOR_PANEL_ITEM);
+            event.accept(ModBlocks.STATION_ITEM);
             event.accept(ModBlocks.LANDLINE_ITEM);
             event.accept(ModBlocks.SHIELDED_LANDLINE_ITEM);
             event.accept(ModBlocks.HARDLINE_LANDLINE_ITEM);

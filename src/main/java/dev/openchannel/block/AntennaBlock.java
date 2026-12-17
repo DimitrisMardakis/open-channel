@@ -66,10 +66,16 @@ public class AntennaBlock extends BaseEntityBlock {
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
         if (!level.isClientSide) {
-            boolean passes = antenna.toggle(frequency);
-            player.displayClientMessage(Component.translatable(
-                    passes ? "message.openchannel.antenna_passes" : "message.openchannel.antenna_drops",
-                    frequency.format(3)), true);
+            boolean listed = antenna.frequencies().contains(frequency) || antenna.blocked().contains(frequency);
+            String message;
+            if (listed) {
+                antenna.removeEntry(frequency);
+                message = "message.openchannel.antenna_drops";
+            } else {
+                message = antenna.put(null, frequency) == AntennaBlockEntity.Put.FULL
+                        ? "message.openchannel.antenna_list_full" : "message.openchannel.antenna_passes";
+            }
+            player.displayClientMessage(Component.translatable(message, frequency.format(3)), true);
         }
         return ItemInteractionResult.sidedSuccess(level.isClientSide);
     }
@@ -93,14 +99,19 @@ public class AntennaBlock extends BaseEntityBlock {
         int mast = antenna.mastBlocks();
         String gain = String.format("%.1f", Antenna.gainOf(mast) - antenna.feeder().lossDb(mast));
         if (mast == 0) return Component.translatable("message.openchannel.antenna_no_mast");
+        StringJoiner blocking = new StringJoiner(", ");
+        new java.util.TreeSet<>(antenna.blocked()).forEach(frequency -> blocking.add(frequency.format(3)));
+        Component passing;
         if (antenna.passesEverything()) {
-            return Component.translatable("message.openchannel.antenna_everything", mast, gain);
+            passing = Component.translatable("message.openchannel.antenna_everything", mast, gain);
+        } else if (antenna.frequencies().isEmpty()) {
+            passing = Component.translatable("message.openchannel.antenna_nothing", mast, gain);
+        } else {
+            StringJoiner list = new StringJoiner(", ");
+            new java.util.TreeSet<>(antenna.frequencies()).forEach(frequency -> list.add(frequency.format(3)));
+            passing = Component.translatable("message.openchannel.antenna_some", mast, gain, list.toString());
         }
-        if (antenna.frequencies().isEmpty()) {
-            return Component.translatable("message.openchannel.antenna_nothing", mast, gain);
-        }
-        StringJoiner list = new StringJoiner(", ");
-        antenna.frequencies().forEach(frequency -> list.add(frequency.format(3)));
-        return Component.translatable("message.openchannel.antenna_some", mast, gain, list.toString());
+        if (antenna.blocked().isEmpty()) return passing;
+        return Component.translatable("message.openchannel.antenna_blocking", passing, blocking.toString());
     }
 }

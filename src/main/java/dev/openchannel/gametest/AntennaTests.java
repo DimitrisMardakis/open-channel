@@ -325,7 +325,8 @@ public final class AntennaTests {
 
     private static Antenna moded(Antenna antenna, AntennaMode mode) {
         return new Antenna(antenna.id(), antenna.dimension(), antenna.name(), mode, antenna.controller(),
-                antenna.tip(), antenna.mastBlocks(), antenna.frequencies(), antenna.passesEverything(),
+                antenna.tip(), antenna.mastBlocks(), antenna.frequencies(), antenna.blocked(),
+                antenna.passesEverything(),
                 antenna.feeder(), antenna.cabled(), antenna.duplexed(), antenna.panels());
     }
 
@@ -574,7 +575,7 @@ public final class AntennaTests {
     private static Antenna shifted(Antenna antenna, double east) {
         return new Antenna(antenna.id(), antenna.dimension(), antenna.name(), antenna.mode(),
                 antenna.controller().add(east, 0, 0),
-                antenna.tip().add(east, 0, 0), antenna.mastBlocks(), antenna.frequencies(),
+                antenna.tip().add(east, 0, 0), antenna.mastBlocks(), antenna.frequencies(), antenna.blocked(),
                 antenna.passesEverything(), antenna.feeder(), antenna.cabled(), antenna.duplexed(), antenna.panels());
     }
 

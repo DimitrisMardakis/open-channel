@@ -1,0 +1,81 @@
+package dev.openchannel.voice;
+
+import dev.openchannel.radio.RadioNetwork.Link;
+import dev.openchannel.radio.RadioNetwork.Listener;
+import dev.openchannel.radio.RadioNetwork.Snapshot;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+
+public final class AudioRouting {
+    public record SpeakerOutput(UUID radioId, ResourceKey<Level> dimension, Vec3 position, float quality,
+                                Set<UUID> listeners) {}
+
+    public record Plan(Map<UUID, Float> inEar, List<SpeakerOutput> speakers) {
+        public static final Plan NOTHING = new Plan(Map.of(), List.of());
+
+        public boolean isEmpty() {
+            return inEar.isEmpty() && speakers.isEmpty();
+        }
+    }
+
+    private record PlanCache(Snapshot snapshot, double hearingDistance, Map<UUID, Plan> plans) {}
+
+    private static final AtomicReference<PlanCache> CACHE =
+            new AtomicReference<>(new PlanCache(Snapshot.EMPTY, 0, new ConcurrentHashMap<>()));
+
+    private AudioRouting() {}
+
+    public static Plan planFor(Snapshot snapshot, UUID speaker, double hearingDistance) {
+        PlanCache cache = CACHE.get();
+        if (cache.snapshot() != snapshot || cache.hearingDistance() != hearingDistance) {
+            PlanCache fresh = new PlanCache(snapshot, hearingDistance, new ConcurrentHashMap<>());
+            cache = CACHE.compareAndSet(cache, fresh) ? fresh : CACHE.get();
+            if (cache.snapshot() != snapshot || cache.hearingDistance() != hearingDistance) {
+                return plan(snapshot, speaker, hearingDistance);
+            }
+        }
+        return cache.plans().computeIfAbsent(speaker, id -> plan(snapshot, id, hearingDistance));
+    }
+
+    public static Plan plan(Snapshot snapshot, UUID speaker, double hearingDistance) {
+        return fromLinks(snapshot, snapshot.linksOf(speaker), speaker, hearingDistance);
+    }
+
+    public static Plan fromLinks(Snapshot snapshot, List<Link> links, UUID speaker, double hearingDistance) {
+        if (links.isEmpty()) return Plan.NOTHING;
+
+        double hearingSquared = hearingDistance * hearingDistance;
+        Map<UUID, Float> inEar = new HashMap<>();
+        List<SpeakerOutput> speakers = new ArrayList<>();
+        for (Link link : links) {
+            var radio = link.receiver();
+            if (radio.holder() != null) {
+                inEar.merge(radio.holder(), link.quality(), Math::max);
+                continue;
+            }
+            Set<UUID> listeners = new HashSet<>();
+            for (Listener listener : snapshot.listeners()) {
+                if (listener.player().equals(speaker)) continue;
+                if (!listener.dimension().equals(radio.dimension())) continue;
+                if (listener.position().distanceToSqr(radio.position()) > hearingSquared) continue;
+                listeners.add(listener.player());
+            }
+            if (!listeners.isEmpty()) {
+                speakers.add(new SpeakerOutput(radio.id(), radio.dimension(), radio.position(), link.quality(),
+                        Set.copyOf(listeners)));
+            }
+        }
+        return new Plan(Map.copyOf(inEar), List.copyOf(speakers));
+    }
+}

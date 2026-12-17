@@ -1,0 +1,300 @@
+package dev.openchannel.radio;
+
+import dev.openchannel.OpenChannel;
+import dev.openchannel.block.BlockRadioRegistry;
+import dev.openchannel.config.OpenChannelConfig;
+import dev.openchannel.item.HandheldRadioItem;
+import dev.openchannel.registry.ModDataComponents;
+import dev.openchannel.signal.BlockLoss;
+import dev.openchannel.signal.BlockSource;
+import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.LinkLosses;
+import dev.openchannel.signal.MastLosses;
+import dev.openchannel.signal.PathLosses;
+import dev.openchannel.signal.Relay;
+import dev.openchannel.signal.PathLossCache;
+import dev.openchannel.signal.SignalModel;
+import dev.openchannel.signal.SpeakerActivity;
+import dev.openchannel.signal.WorldTerrain;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.TagsUpdatedEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.concurrent.ConcurrentHashMap;
+
+public final class RadioNetwork {
+    public record RadioDevice(UUID id, @Nullable UUID holder, ResourceKey<Level> dimension, Vec3 position,
+                              Frequency frequency, boolean transmits, boolean receives, double gainDb) {
+        public RadioDevice(UUID id, @Nullable UUID holder, ResourceKey<Level> dimension, Vec3 position,
+                           Frequency frequency, boolean transmits, boolean receives) {
+            this(id, holder, dimension, position, frequency, transmits, receives, 0.0);
+        }
+
+        public RadioDevice at(Vec3 position) {
+            return new RadioDevice(id, holder, dimension, position, frequency, transmits, receives, gainDb);
+        }
+
+        public double gainDb() {
+            return gainDb;
+        }
+    }
+
+    public record Listener(UUID player, ResourceKey<Level> dimension, Vec3 position) {}
+
+    public record Link(RadioDevice receiver, float quality) {}
+
+    public record Snapshot(Map<UUID, RadioDevice> byId, Map<Frequency, List<RadioDevice>> byFrequency,
+                           Map<UUID, List<RadioDevice>> byHolder, List<Listener> listeners, SignalModel signal,
+                           LinkLosses losses, Map<ResourceKey<Level>, Relay> relays,
+                           Map<UUID, float[]> reachCache) {
+        public static final Snapshot EMPTY = new Snapshot(Map.of(), Map.of(), Map.of(), List.of(),
+                SignalModel.forRange(0, SignalModel.DEFAULT_CLEAR_MARGIN_DB), LinkLosses.NONE, Map.of(),
+                new ConcurrentHashMap<>());
+
+        public Snapshot withRelays(Map<ResourceKey<Level>, Relay> relays) {
+            return new Snapshot(byId, byFrequency, byHolder, listeners, signal, losses, Map.copyOf(relays),
+                    new ConcurrentHashMap<>());
+        }
+
+        private float[] reachOf(RadioDevice from, Relay relay) {
+            return reachCache.computeIfAbsent(from.id(), id -> relay.reachFrom(List.of(from.position()),
+                    from.frequency(), mast -> losses.entryLossDb(from, mast) - from.gainDb()));
+        }
+
+        public static Snapshot of(Collection<RadioDevice> devices, int rangeBlocks) {
+            return of(devices, List.of(), rangeBlocks);
+        }
+
+        public static Snapshot of(Collection<RadioDevice> devices, Collection<Listener> listeners, int rangeBlocks) {
+            return of(devices, listeners, SignalModel.forRange(rangeBlocks, SignalModel.DEFAULT_CLEAR_MARGIN_DB));
+        }
+
+        public static Snapshot of(Collection<RadioDevice> devices, Collection<Listener> listeners, SignalModel signal) {
+            return of(devices, listeners, signal, LinkLosses.NONE);
+        }
+
+        public static Snapshot of(Collection<RadioDevice> devices, Collection<Listener> listeners, SignalModel signal,
+                                  LinkLosses losses) {
+            Map<UUID, RadioDevice> byId = new HashMap<>();
+            Map<Frequency, List<RadioDevice>> byFrequency = new HashMap<>();
+            Map<UUID, List<RadioDevice>> byHolder = new HashMap<>();
+            for (RadioDevice device : devices) {
+                if (byId.putIfAbsent(device.id(), device) != null) {
+                    OpenChannel.LOGGER.warn("Two radios share id {}; ignoring the second", device.id());
+                    continue;
+                }
+                byFrequency.computeIfAbsent(device.frequency(), f -> new ArrayList<>()).add(device);
+                if (device.holder() != null) {
+                    byHolder.computeIfAbsent(device.holder(), h -> new ArrayList<>()).add(device);
+                }
+            }
+            byFrequency.replaceAll((frequency, list) -> List.copyOf(list));
+            byHolder.replaceAll((holder, list) -> List.copyOf(list));
+            return new Snapshot(Map.copyOf(byId), Map.copyOf(byFrequency), Map.copyOf(byHolder),
+                    List.copyOf(listeners), signal, losses, Map.of(), new ConcurrentHashMap<>());
+        }
+
+        public List<Link> linksOf(UUID speaker) {
+            List<RadioDevice> transmitters = byHolder.getOrDefault(speaker, List.of());
+            if (transmitters.isEmpty()) return List.of();
+
+            Map<RadioDevice, Float> best = new HashMap<>();
+            for (RadioDevice from : transmitters) {
+                if (!from.transmits()) continue;
+                for (RadioDevice to : byFrequency.getOrDefault(from.frequency(), List.of())) {
+                    if (!to.receives()) continue;
+                    if (speaker.equals(to.holder())) continue;
+                    if (!to.dimension().equals(from.dimension())) continue;
+                    float quality = signal.quality(from.position(), to.position(),
+                            losses.lossDb(from, to) - from.gainDb() - to.gainDb());
+                    if (quality > 0f) best.merge(to, quality, Math::max);
+                }
+
+                Relay relay = relays.get(from.dimension());
+                if (relay != null && !relay.isEmpty()) {
+                    float[] reach = reachOf(from, relay);
+                    for (RadioDevice to : byFrequency.getOrDefault(from.frequency(), List.of())) {
+                        if (!to.receives()) continue;
+                        if (speaker.equals(to.holder())) continue;
+                        if (!to.dimension().equals(from.dimension())) continue;
+                        float quality = relay.bestTo(reach, to.position(),
+                                mast -> losses.entryLossDb(to, mast) - to.gainDb());
+                        if (quality > 0f) best.merge(to, quality, Math::max);
+                    }
+                }
+            }
+            List<Link> links = new ArrayList<>(best.size());
+            best.forEach((device, quality) -> links.add(new Link(device, quality)));
+            return links;
+        }
+
+        public Set<UUID> listeningPlayersOf(UUID speaker) {
+            Set<UUID> players = new HashSet<>();
+            for (Link link : linksOf(speaker)) {
+                if (link.receiver().holder() != null) players.add(link.receiver().holder());
+            }
+            return players;
+        }
+    }
+
+    private static final RadioIdentity IDENTITY = new RadioIdentity();
+    private static final PathLossCache PATH_LOSSES = new PathLossCache();
+    public static final SpeakerActivity SPEAKERS = new SpeakerActivity();
+    private static volatile BlockLoss blockLoss = new BlockLoss(BlockLoss.Materials.DEFAULTS);
+    private static volatile Snapshot current = Snapshot.EMPTY;
+    private static final Map<ResourceKey<Level>, CachedRelay> RELAYS = new HashMap<>();
+    private static final MastLosses MAST_LOSSES = new MastLosses();
+
+    private RadioNetwork() {}
+
+    public static void register() {
+        NeoForge.EVENT_BUS.addListener(RadioNetwork::onServerTick);
+        NeoForge.EVENT_BUS.addListener(RadioNetwork::onServerStopped);
+        NeoForge.EVENT_BUS.addListener(TagsUpdatedEvent.class, event -> blockLoss.clear());
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event ->
+                SPEAKERS.forget(event.getEntity().getUUID()));
+        NeoForge.EVENT_BUS.addListener(BlockEvent.BreakEvent.class, event -> blockChanged(event.getPos()));
+        NeoForge.EVENT_BUS.addListener(BlockEvent.EntityPlaceEvent.class, event -> blockChanged(event.getPos()));
+    }
+
+    private static void blockChanged(net.minecraft.core.BlockPos pos) {
+        PathLossCache.Settings settings = OpenChannelConfig.pathLossSettings();
+        PATH_LOSSES.blockChanged(pos.getX(), pos.getY(), pos.getZ(), settings);
+        MAST_LOSSES.blockChanged(pos.getX(), pos.getY(), pos.getZ(), settings.fanBlocks() + 1);
+    }
+
+    public static Snapshot snapshot() {
+        return current;
+    }
+
+    private static void onServerTick(ServerTickEvent.Post event) {
+        MinecraftServer server = event.getServer();
+        var players = server.getPlayerList().getPlayers();
+        IDENTITY.assign(players);
+        BlockRadioRegistry.tick();
+        FrequencyBand band = OpenChannelConfig.band();
+        SignalModel model = OpenChannelConfig.signalModel();
+        Function<ResourceKey<Level>, @Nullable BlockSource> worlds = dimension -> {
+            ServerLevel level = server.getLevel(dimension);
+            return level == null ? null : BlockSource.of(level, WorldTerrain.of(level));
+        };
+        BlockLoss materials = blockLoss();
+        Snapshot snapshot = build(players, BlockRadioRegistry.devices(band), band, model, PATH_LOSSES)
+                .withRelays(relays(server, model, worlds, materials));
+        current = snapshot;
+
+        long now = System.currentTimeMillis();
+        PATH_LOSSES.update(snapshot, worlds, materials, OpenChannelConfig.pathLossSettings(),
+                holder -> SPEAKERS.isActive(holder, now), server.getTickCount());
+        AntennaWindow.tick(server);
+        if (server.getTickCount() % 100 == 0) SPEAKERS.prune(now);
+        if (server.getTickCount() % 200 == 0) WorldTerrain.flush();
+    }
+
+    private static Map<ResourceKey<Level>, Relay> relays(MinecraftServer server, SignalModel signal,
+                                                        Function<ResourceKey<Level>, @Nullable BlockSource> worlds,
+                                                        BlockLoss materials) {
+        Map<ResourceKey<Level>, Relay> out = new HashMap<>();
+        for (ServerLevel level : server.getAllLevels()) {
+            AntennaStore store = AntennaStore.of(level);
+            ResourceKey<Level> dimension = level.dimension();
+            if (store.size() == 0) {
+                RELAYS.remove(dimension);
+                continue;
+            }
+            List<Antenna> standing = store.antennas(level);
+            Relay.Settings how = Relay.Settings.DEFAULTS;
+
+            PathLossCache.Settings tracing = OpenChannelConfig.pathLossSettings();
+            BlockSource blocks = worlds.apply(dimension);
+            MAST_LOSSES.update(dimension, standing, signal, blocks, materials, tracing,
+                    MastLosses.budgetFrom(tracing));
+
+            CachedRelay cached = RELAYS.get(dimension);
+            if (cached == null || cached.revision() != store.revision() || !cached.signal().equals(signal)
+                    || cached.ground() != MAST_LOSSES.generation()
+                    || !Relay.stillDescribes(cached.antennas(), standing, how)) {
+                cached = new CachedRelay(store.revision(), signal, MAST_LOSSES.generation(), standing,
+                        new Relay(standing, dimension, signal, MAST_LOSSES, how));
+                RELAYS.put(dimension, cached);
+            }
+            out.put(dimension, cached.relay());
+        }
+        return out;
+    }
+
+    private record CachedRelay(long revision, SignalModel signal, long ground, List<Antenna> antennas,
+                               Relay relay) {}
+
+    private static BlockLoss blockLoss() {
+        BlockLoss.Materials materials = OpenChannelConfig.blockMaterials();
+        BlockLoss table = blockLoss;
+        if (!table.materials().equals(materials)) {
+            table = new BlockLoss(materials);
+            blockLoss = table;
+        }
+        return table;
+    }
+
+    private static void onServerStopped(ServerStoppedEvent event) {
+        current = Snapshot.EMPTY;
+        IDENTITY.reset();
+        PATH_LOSSES.clear();
+        SPEAKERS.clear();
+        RELAYS.clear();
+        MAST_LOSSES.clear();
+    }
+
+    public static Snapshot build(Collection<? extends Player> players, FrequencyBand band, int rangeBlocks) {
+        return build(players, List.of(), band,
+                SignalModel.forRange(rangeBlocks, SignalModel.DEFAULT_CLEAR_MARGIN_DB));
+    }
+
+    public static Snapshot build(Collection<? extends Player> players, Collection<RadioDevice> placedRadios,
+                                 FrequencyBand band, SignalModel signal) {
+        return build(players, placedRadios, band, signal, LinkLosses.NONE);
+    }
+
+    public static Snapshot build(Collection<? extends Player> players, Collection<RadioDevice> placedRadios,
+                                 FrequencyBand band, SignalModel signal, LinkLosses losses) {
+        List<RadioDevice> devices = new ArrayList<>(placedRadios);
+        List<Listener> listeners = new ArrayList<>();
+        for (Player player : players) {
+            devices.addAll(devicesOf(player, band));
+            listeners.add(new Listener(player.getUUID(), player.level().dimension(), player.position()));
+        }
+        return Snapshot.of(devices, listeners, signal, losses);
+    }
+
+    public static List<RadioDevice> devicesOf(Player player, FrequencyBand band) {
+        if (!player.isAlive() || player.isSpectator()) return List.of();
+
+        List<RadioDevice> devices = new ArrayList<>();
+        RadioIdentity.forEachRadio(player, stack -> {
+            UUID id = stack.get(ModDataComponents.RADIO_ID.get());
+            if (id == null || !HandheldRadioItem.isOn(stack)) return;
+            devices.add(new RadioDevice(id, player.getUUID(), player.level().dimension(), player.getEyePosition(),
+                    band.clamp(HandheldRadioItem.storedFrequency(stack)), true, true));
+        });
+        return devices;
+    }
+}

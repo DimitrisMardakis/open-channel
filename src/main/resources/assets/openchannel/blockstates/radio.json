@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": {"model": "openchannel:block/radio"},
+    "facing=east":  {"model": "openchannel:block/radio", "y": 90},
+    "facing=south": {"model": "openchannel:block/radio", "y": 180},
+    "facing=west":  {"model": "openchannel:block/radio", "y": 270}
+  }
+}

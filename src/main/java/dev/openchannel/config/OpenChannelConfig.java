@@ -1,0 +1,229 @@
+package dev.openchannel.config;
+
+import dev.openchannel.OpenChannel;
+import dev.openchannel.radio.Frequency;
+import dev.openchannel.radio.FrequencyBand;
+import dev.openchannel.signal.BlockLoss;
+import dev.openchannel.signal.Escape;
+import dev.openchannel.signal.PathLossCache;
+import dev.openchannel.signal.SignalModel;
+import net.neoforged.neoforge.common.ModConfigSpec;
+
+public final class OpenChannelConfig {
+    public static final ModConfigSpec SPEC;
+
+    public static final ModConfigSpec.DoubleValue FREQUENCY_MINIMUM;
+    public static final ModConfigSpec.DoubleValue FREQUENCY_MAXIMUM;
+    public static final ModConfigSpec.IntValue HANDHELD_RANGE_BLOCKS;
+    public static final ModConfigSpec.DoubleValue CLEAR_MARGIN_DB;
+    public static final ModConfigSpec.DoubleValue OBSTRUCTION_RANGE_DB;
+    public static final ModConfigSpec.DoubleValue SCATTER_FLOOR_DB;
+    public static final ModConfigSpec.DoubleValue ESCAPE_BLOCKS;
+    public static final ModConfigSpec.DoubleValue TUNNEL_LOSS_PER_BLOCK;
+    public static final ModConfigSpec.IntValue ESCAPE_READS;
+    public static final ModConfigSpec.IntValue ESCAPE_HOLD_TICKS;
+    public static final ModConfigSpec.IntValue TRACE_BLOCKS;
+    public static final ModConfigSpec.IntValue FAN_BLOCKS;
+    public static final ModConfigSpec.DoubleValue LIGHT_LOSS_DB;
+    public static final ModConfigSpec.DoubleValue WOOD_LOSS_DB;
+    public static final ModConfigSpec.DoubleValue SOLID_LOSS_DB;
+    public static final ModConfigSpec.DoubleValue METAL_LOSS_DB;
+    public static final ModConfigSpec.DoubleValue WATER_LOSS_DB;
+    public static final ModConfigSpec.IntValue TRACE_BUDGET;
+    public static final ModConfigSpec.BooleanValue TERRAIN_ENABLED;
+    public static final ModConfigSpec.DoubleValue WAVELENGTH_BLOCKS;
+    public static final ModConfigSpec.BooleanValue REMEMBER_GROUND;
+    public static final ModConfigSpec.BooleanValue ESTIMATE_UNGENERATED;
+    public static final ModConfigSpec.IntValue TERRAIN_CELL_BLOCKS;
+    public static final ModConfigSpec.IntValue FAR_EDGES;
+    public static final ModConfigSpec.IntValue HEIGHT_READS_PER_LINK;
+
+    static {
+        ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+
+        builder.comment("The band radios can tune to. Frequencies use two decimals (e.g. 98.35).").push("frequency");
+        FREQUENCY_MINIMUM = builder
+                .comment("Lowest frequency")
+                .defineInRange("minimum", 0.0, 0.0, 9999.99);
+        FREQUENCY_MAXIMUM = builder
+                .comment("Highest frequency")
+                .defineInRange("maximum", 99.99, 0.0, 9999.99);
+        builder.pop();
+
+        builder.push("handheld");
+        HANDHELD_RANGE_BLOCKS = builder
+                .comment("How far a handheld radio reaches on open ground without antennas, in blocks.",
+                        "The signal fades into static on the way and drops out completely at this distance.")
+                .defineInRange("rangeBlocks", 256, 8, 100_000);
+        builder.pop();
+
+        builder.comment("Signal simulation").push("signal");
+        CLEAR_MARGIN_DB = builder
+                .comment("How many dB of signal to spare a radio needs to sound perfectly clear. Below that it fades into",
+                        "static. Every doubling of distance costs about 6 dB: 12 keeps a handheld clear up to a quarter",
+                        "of its range, 6 up to half, 0 clear right up to the edge.")
+                .defineInRange("clearMarginDb", SignalModel.DEFAULT_CLEAR_MARGIN_DB, 0.0, 60.0);
+        OBSTRUCTION_RANGE_DB = builder
+                .comment("How many dB of hills, walls and water in the way silence a radio that distance alone would",
+                        "leave clear. Everything in the way is counted against this, not against the distance budget,",
+                        "which is far smaller than real obstructions: bending over a 60-block hill costs about 27 dB,",
+                        "while a handheld 100 blocks away has only 8 dB of distance margin left. Lower means terrain",
+                        "and buildings matter more; 0 means anything in the way at all cuts the signal.")
+                .defineInRange("obstructionRangeDb", SignalModel.DEFAULT_OBSTRUCTION_RANGE_DB, 0.0, 200.0);
+        SCATTER_FLOOR_DB = builder
+                .comment("Most the ground between two radios in the open can take away, in dB, however much of it",
+                        "there is. The line between them is one path of many: a real signal also arrives around the",
+                        "sides of a hill and scattered off the rest of the landscape, which fills the shadow behind",
+                        "it. Without this, three ridges of twenty dB each add up to silence in a valley where a real",
+                        "radio works. It never holds up what it costs a buried radio to get out of a cave or a",
+                        "cellar, so underground is still silence. 0 turns it off: every dB of ground counts.")
+                .defineInRange("scatterFloorDb", PathLossCache.Settings.DEFAULTS.scatterFloorDb(), 0.0, 200.0);
+
+        BlockLoss.Materials materials = BlockLoss.Materials.DEFAULTS;
+        builder.comment("Buildings, caves and anything else built of blocks around a radio. The line between two radios",
+                "is followed through the real blocks near each end; every block of material it crosses costs dB.",
+                "Thin blocks (doors, panes) count as a full panel where crossed. Materials come from the block tags",
+                "openchannel:signal/light, wood, metal, mesh and ignore, then from the block's sound, and anything",
+                "else solid counts as solid.").push("building");
+        TRACE_BLOCKS = builder
+                .comment("With terrain off: how far from each radio blocks are checked, in blocks. With terrain on,",
+                        "blocks are checked wherever something rises into the line of sight. 0 turns building and",
+                        "terrain loss off.")
+                .defineInRange("traceBlocks", (int) PathLossCache.Settings.DEFAULTS.traceBlocks(), 0, 64);
+        FAN_BLOCKS = builder
+                .comment("Radio signals fill a zone around the straight line, not just the line. Within this many blocks",
+                        "of each radio, a fan of 9 lines (the straight one, and lines up to a block to each side) is",
+                        "followed and averaged, so a window beside you helps a little, a lone block casts only a small",
+                        "shadow, and the signal changes gradually as you move. 0: just the straight line.")
+                .defineInRange("fanBlocks", (int) PathLossCache.Settings.DEFAULTS.fanBlocks(), 0, 24);
+        LIGHT_LOSS_DB = builder.comment("dB per block of glass, leaves, wool, ice")
+                .defineInRange("lightLossDb", (double) materials.lightDb(), 0.0, 200.0);
+        WOOD_LOSS_DB = builder.comment("dB per block of wood")
+                .defineInRange("woodLossDb", (double) materials.woodDb(), 0.0, 200.0);
+        SOLID_LOSS_DB = builder.comment("dB per block of stone, dirt and everything else solid")
+                .defineInRange("solidLossDb", (double) materials.solidDb(), 0.0, 200.0);
+        METAL_LOSS_DB = builder.comment("dB per block of metal: an enclosure of metal blocks shuts radio out")
+                .defineInRange("metalLossDb", (double) materials.metalDb(), 0.0, 200.0);
+        WATER_LOSS_DB = builder.comment("dB per block of water")
+                .defineInRange("waterLossDb", (double) materials.waterDb(), 0.0, 200.0);
+        builder.pop();
+
+        builder.comment("Hills, ridges and anything tall between two radios. Signals bend over the top of what is in the",
+                "way, losing more the further it rises into the line of sight and the closer it stands to a radio.",
+                "Each stretch of a link takes the easier way: through the blocks or over the top. A radio with",
+                "something over its head (indoors, underground) has to get out through the blocks first.")
+                .push("terrain");
+        TERRAIN_ENABLED = builder
+                .comment("Off: only blocks near the radios count, as building loss.")
+                .define("enabled", true);
+        WAVELENGTH_BLOCKS = builder
+                .comment("Length of the radio waves, in blocks. Longer waves bend over hills more easily. 3 is about",
+                        "100 MHz (FM broadcast, marine and air radio bands are near).")
+                .defineInRange("wavelengthBlocks", PathLossCache.Settings.DEFAULTS.wavelengthBlocks(), 0.5, 30.0);
+        REMEMBER_GROUND = builder
+                .comment("Remember the height of the ground in chunks that are loaded, so a link longer than the",
+                        "loaded area still meets the hills between its two ends. Without this, unloaded land counts",
+                        "as open sky. Kept in data/openchannel/terrain in the world folder.")
+                .define("rememberGround", true);
+        ESTIMATE_UNGENERATED = builder
+                .comment("For land that was never generated, ask the world generator how high the ground would be",
+                        "(the same way villages are placed without generating chunks). Gives the real hills and",
+                        "mountains, but no trees or buildings. Runs on a background thread.")
+                .define("estimateUngenerated", true);
+        TERRAIN_CELL_BLOCKS = builder
+                .comment("How many blocks across one remembered square of ground is, a power of two. The highest",
+                        "ground in the square is what blocks the signal. 8 costs a quarter of the memory, disk and",
+                        "reads of 4 and loses little over long links; 4 is sharper near a radio. Changing this",
+                        "throws away what was remembered with the old size.")
+                .defineInRange("cellBlocks", PathLossCache.Settings.DEFAULTS.coarseCellBlocks(), 1, 16);
+        FAR_EDGES = builder
+                .comment("How many hills count on one link, away from the radios. Real radio is shadowed by the few",
+                        "worst ridges on a path, not by every bump: over thousands of blocks, adding up every hill",
+                        "would kill any link. The worst this many are counted.")
+                .defineInRange("farEdges", PathLossCache.Settings.DEFAULTS.farEdges(), 1, 16);
+        builder.pop();
+
+        builder.comment("Limits that keep the simulation cheap on busy servers").push("performance");
+        TRACE_BUDGET = builder
+                .comment("Block and height reads per tick for building and terrain loss. When more links need checking,",
+                        "the rest wait for the next ticks (people speaking go first) instead of slowing the server",
+                        "down.")
+                .defineInRange("traceBudget", PathLossCache.Settings.DEFAULTS.readBudget(), 100, 1_000_000);
+        builder.comment("A radio under the ground (a cave, a cellar, a tunnel) cannot bend over a hill it is standing",
+                "inside, and thirty blocks of stone is hopeless, so the way out is searched for: the cheapest path of",
+                "blocks from the radio to the open air, the way you would walk out. Both ways are weighed and the",
+                "better one counts, so an opening never makes a signal worse.").push("escape");
+        ESCAPE_BLOCKS = builder
+                .comment("How far from a buried radio to look for the way out, in blocks. 0 turns it off: a radio with",
+                        "ground over its head then has to get out through the blocks.")
+                .defineInRange("searchBlocks", Escape.Search.DEFAULTS.blocks(), 0.0, 64.0);
+        TUNNEL_LOSS_PER_BLOCK = builder
+                .comment("dB for each block of the way out, on top of what its material costs. A tunnel is a poor",
+                        "waveguide: the deeper in a radio is, the less of it gets out, and deep underground nothing does.")
+                .defineInRange("tunnelLossPerBlock", Escape.Search.DEFAULTS.tunnelLossPerBlock(), 0.0, 20.0);
+        ESCAPE_READS = builder
+                .comment("Blocks read in one go while feeling out a cave, at most. A cave bigger than this is felt out",
+                        "over several ticks, answering more pessimistically until it is done.")
+                .defineInRange("reads", Escape.Search.DEFAULTS.reads(), 0, 100_000);
+        ESCAPE_HOLD_TICKS = builder
+                .comment("How long a cave's ways out are kept before its blocks are read again, in ticks (20 = one",
+                        "second). The whole cave is worked out at once and shared by every radio in it, so this is",
+                        "how long it takes for a wall built across a cave mouth to be noticed.")
+                .defineInRange("holdTicks", Escape.Search.DEFAULTS.holdTicks(), 1, 24_000);
+        builder.pop();
+
+        HEIGHT_READS_PER_LINK = builder
+                .comment("Most ground heights read for the stretch of a link away from both radios. A link longer than",
+                        "this many cells is sampled more thinly, so even a link across the whole world costs a few",
+                        "hundred reads; thin sampling can step over a narrow ridge.")
+                .defineInRange("heightReadsPerLink", PathLossCache.Settings.DEFAULTS.maxFarSamples(), 32, 8192);
+        builder.pop();
+        builder.pop();
+
+        SPEC = builder.build();
+    }
+
+    private OpenChannelConfig() {}
+
+    public static final FrequencyBand DEFAULT_BAND =
+            new FrequencyBand(Frequency.ofHundredths(0), Frequency.ofHundredths(9999));
+
+    public static FrequencyBand bandOrDefault() {
+        return SPEC.isLoaded() ? band() : DEFAULT_BAND;
+    }
+
+    public static SignalModel signalModel() {
+        return SignalModel.forRange(HANDHELD_RANGE_BLOCKS.get(), CLEAR_MARGIN_DB.get(), OBSTRUCTION_RANGE_DB.get());
+    }
+
+    public static BlockLoss.Materials blockMaterials() {
+        return new BlockLoss.Materials(LIGHT_LOSS_DB.get().floatValue(), WOOD_LOSS_DB.get().floatValue(),
+                SOLID_LOSS_DB.get().floatValue(), METAL_LOSS_DB.get().floatValue(), WATER_LOSS_DB.get().floatValue());
+    }
+
+    public static PathLossCache.Settings pathLossSettings() {
+        PathLossCache.Settings defaults = PathLossCache.Settings.DEFAULTS;
+        double wavelength = TERRAIN_ENABLED.get() ? WAVELENGTH_BLOCKS.get() : 0;
+        return new PathLossCache.Settings(TRACE_BLOCKS.get(), FAN_BLOCKS.get(), wavelength, terrainCellBlocks(),
+                FAR_EDGES.get(), HEIGHT_READS_PER_LINK.get(), TRACE_BUDGET.get(), defaults.maxAgeTicks(),
+                defaults.moveBlocks(),
+                new Escape.Search(ESCAPE_BLOCKS.get(), TUNNEL_LOSS_PER_BLOCK.get(), ESCAPE_READS.get(),
+                        ESCAPE_HOLD_TICKS.get()),
+                SCATTER_FLOOR_DB.get(), defaults.moveShare(), defaults.moveCapBlocks(), defaults.ageCapTicks(),
+                defaults.idleShare(), defaults.mastsPerRadio());
+    }
+
+    public static int terrainCellBlocks() {
+        return Integer.highestOneBit(TERRAIN_CELL_BLOCKS.get());
+    }
+
+    public static FrequencyBand band() {
+        Frequency a = Frequency.ofHundredths((int) Math.round(FREQUENCY_MINIMUM.get() * 100));
+        Frequency b = Frequency.ofHundredths((int) Math.round(FREQUENCY_MAXIMUM.get() * 100));
+        if (a.compareTo(b) > 0) {
+            OpenChannel.LOGGER.warn("frequency.minimum ({}) is above frequency.maximum ({}); swapping them", a, b);
+            return new FrequencyBand(b, a);
+        }
+        return new FrequencyBand(a, b);
+    }
+}

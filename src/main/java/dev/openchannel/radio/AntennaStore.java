@@ -1,0 +1,449 @@
+package dev.openchannel.radio;
+
+import dev.openchannel.block.PanelAim;
+import dev.openchannel.block.AntennaMast;
+import dev.openchannel.OpenChannel;
+import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.Feeder;
+import dev.openchannel.signal.AntennaMode;
+import dev.openchannel.world.BlockAnchor;
+import dev.openchannel.world.BlockAnchors;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+
+import dev.openchannel.block.MainframeBlock;
+import java.util.Comparator;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+public final class AntennaStore extends SavedData {
+    private static final String NAME = "openchannel_antennas";
+    private static final String TAG_ANTENNAS = "antennas";
+    private static final String TAG_ID = "id";
+    private static final String TAG_POS = "pos";
+    private static final String TAG_MAST = "mast";
+    private static final String TAG_FREQUENCIES = "frequencies";
+    private static final String TAG_EVERYTHING = "everything";
+    private static final String TAG_BLOCKED = "blocked";
+    private static final String TAG_NAME = "name";
+    private static final String TAG_MODE = "mode";
+    private static final String TAG_OWNER = "owner";
+    private static final String TAG_FEEDER = "feeder";
+    private static final String TAG_SITE = "site";
+    private static final String TAG_LANDLINE = "landline";
+    private static final String TAG_RUN = "run";
+    private static final String TAG_DUPLEXER = "duplexer";
+    private static final String TAG_PANELS = "panels";
+    private static final String TAG_SITE_LISTS = "site_lists";
+
+    public static final class SiteList {
+        private final java.util.TreeSet<Frequency> allowed = new java.util.TreeSet<>();
+        private final java.util.TreeSet<Frequency> blocked = new java.util.TreeSet<>();
+        private boolean everything;
+
+        SiteList(Set<Frequency> allowed, Set<Frequency> blocked, boolean everything) {
+            this.allowed.addAll(allowed);
+            this.blocked.addAll(blocked);
+            this.allowed.removeAll(blocked);
+            this.everything = everything;
+        }
+
+        public Set<Frequency> allowed() {
+            return allowed;
+        }
+
+        public Set<Frequency> blocked() {
+            return blocked;
+        }
+
+        public boolean everything() {
+            return everything;
+        }
+
+        public void setEverything(boolean everything) {
+            this.everything = everything;
+        }
+    }
+
+    public static final SavedData.Factory<AntennaStore> FACTORY =
+            new SavedData.Factory<>(AntennaStore::new, AntennaStore::load, null);
+
+    private final Map<BlockPos, Entry> byPos = new HashMap<>();
+    private final Map<Long, Integer> perChunk = new HashMap<>();
+    private final Map<UUID, SiteList> siteLists = new HashMap<>();
+    private long revision;
+    private volatile Set<UUID> stationsLeftOff = Set.of();
+
+    private record Entry(UUID id, BlockPos at, String name, AntennaMode mode, @Nullable UUID owner,
+                         int mastBlocks, Feeder feeder, @Nullable Antenna.Cabled cabled, boolean duplexed,
+                         List<AntennaMast.MountedPanel> panels, Set<Frequency> frequencies, Set<Frequency> blocked,
+                         boolean everything) {}
+
+    public AntennaStore() {}
+
+    public static AntennaStore of(ServerLevel level) {
+        return level.getDataStorage().computeIfAbsent(FACTORY, NAME);
+    }
+
+    public static AntennaStore load(CompoundTag tag, HolderLookup.Provider registries) {
+        AntennaStore store = new AntennaStore();
+        ListTag list = tag.getList(TAG_ANTENNAS, Tag.TAG_COMPOUND);
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag one = list.getCompound(i);
+            if (!one.hasUUID(TAG_ID)) continue;
+            int[] xyz = one.getIntArray(TAG_POS);
+            if (xyz.length != 3) continue;
+            Set<Frequency> frequencies = new HashSet<>();
+            for (int hundredths : one.getIntArray(TAG_FREQUENCIES)) {
+                if (hundredths >= 0) frequencies.add(Frequency.ofHundredths(hundredths));
+            }
+            Set<Frequency> blocked = new HashSet<>();
+            for (int hundredths : one.getIntArray(TAG_BLOCKED)) {
+                if (hundredths >= 0) blocked.add(Frequency.ofHundredths(hundredths));
+            }
+            BlockPos at = new BlockPos(xyz[0], xyz[1], xyz[2]);
+            Entry entry = new Entry(one.getUUID(TAG_ID), at, one.getString(TAG_NAME), modeOf(one.getString(TAG_MODE)),
+                    one.hasUUID(TAG_OWNER) ? one.getUUID(TAG_OWNER) : null, one.getInt(TAG_MAST),
+                    Feeder.byId(one.getString(TAG_FEEDER)),
+                    one.hasUUID(TAG_SITE) ? new Antenna.Cabled(one.getUUID(TAG_SITE),
+                            Feeder.byId(one.getString(TAG_LANDLINE)), one.getInt(TAG_RUN)) : null,
+                    one.getBoolean(TAG_DUPLEXER), AntennaMast.unpacked(one.getIntArray(TAG_PANELS)), frequencies,
+                    blocked, one.getBoolean(TAG_EVERYTHING));
+            if (store.byPos.put(at, entry) == null) store.countIn(at);
+        }
+        ListTag sites = tag.getList(TAG_SITE_LISTS, Tag.TAG_COMPOUND);
+        for (int i = 0; i < sites.size(); i++) {
+            CompoundTag one = sites.getCompound(i);
+            if (!one.hasUUID(TAG_SITE)) continue;
+            Set<Frequency> allowed = new HashSet<>(), blocked = new HashSet<>();
+            for (int hundredths : one.getIntArray(TAG_FREQUENCIES)) {
+                if (hundredths >= 0) allowed.add(Frequency.ofHundredths(hundredths));
+            }
+            for (int hundredths : one.getIntArray(TAG_BLOCKED)) {
+                if (hundredths >= 0) blocked.add(Frequency.ofHundredths(hundredths));
+            }
+            store.siteLists.put(one.getUUID(TAG_SITE), new SiteList(allowed, blocked, one.getBoolean(TAG_EVERYTHING)));
+        }
+        return store;
+    }
+
+    @Override
+    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        ListTag list = new ListTag();
+        for (Entry entry : byPos.values().stream().sorted(Comparator.comparing(Entry::at)).toList()) {
+            CompoundTag one = new CompoundTag();
+            one.putUUID(TAG_ID, entry.id());
+            one.putIntArray(TAG_POS, new int[]{entry.at().getX(), entry.at().getY(), entry.at().getZ()});
+            one.putInt(TAG_MAST, entry.mastBlocks());
+            one.putString(TAG_FEEDER, entry.feeder().id());
+            if (entry.cabled() != null) {
+                one.putUUID(TAG_SITE, entry.cabled().siteId());
+                one.putString(TAG_LANDLINE, entry.cabled().cable().id());
+                one.putInt(TAG_RUN, entry.cabled().runBlocks());
+            }
+            one.putString(TAG_NAME, entry.name());
+            one.putString(TAG_MODE, entry.mode().name());
+            if (entry.owner() != null) one.putUUID(TAG_OWNER, entry.owner());
+            int[] frequencies = new int[entry.frequencies().size()];
+            int i = 0;
+            for (Frequency frequency : entry.frequencies()) frequencies[i++] = frequency.hundredths();
+            java.util.Arrays.sort(frequencies);
+            one.putIntArray(TAG_FREQUENCIES, frequencies);
+            if (!entry.blocked().isEmpty()) {
+                one.putIntArray(TAG_BLOCKED, entry.blocked().stream().mapToInt(Frequency::hundredths).sorted().toArray());
+            }
+            one.putBoolean(TAG_EVERYTHING, entry.everything());
+            one.putBoolean(TAG_DUPLEXER, entry.duplexed());
+            if (!entry.panels().isEmpty()) one.putIntArray(TAG_PANELS, AntennaMast.packed(entry.panels()));
+            list.add(one);
+        }
+        tag.put(TAG_ANTENNAS, list);
+        ListTag sites = new ListTag();
+        siteLists.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(site -> {
+            if (wiredTo(site.getKey()) == 0) return;
+            CompoundTag one = new CompoundTag();
+            one.putUUID(TAG_SITE, site.getKey());
+            one.putIntArray(TAG_FREQUENCIES, site.getValue().allowed().stream().mapToInt(Frequency::hundredths).sorted().toArray());
+            one.putIntArray(TAG_BLOCKED, site.getValue().blocked().stream().mapToInt(Frequency::hundredths).sorted().toArray());
+            one.putBoolean(TAG_EVERYTHING, site.getValue().everything());
+            sites.add(one);
+        });
+        if (!sites.isEmpty()) tag.put(TAG_SITE_LISTS, sites);
+        return tag;
+    }
+
+    public void remember(BlockPos at, String name, AntennaMode mode, @Nullable UUID owner, int mastBlocks,
+                         Feeder feeder, @Nullable Antenna.Cabled cabled, boolean duplexed,
+                         Set<Frequency> frequencies, boolean everything) {
+        remember(at, name, mode, owner, mastBlocks, feeder, cabled, duplexed, List.of(), frequencies, everything);
+    }
+
+    public void remember(BlockPos at, String name, AntennaMode mode, @Nullable UUID owner, int mastBlocks,
+                         Feeder feeder, @Nullable Antenna.Cabled cabled, boolean duplexed,
+                         List<AntennaMast.MountedPanel> panels, Set<Frequency> frequencies, boolean everything) {
+        remember(at, name, mode, owner, mastBlocks, feeder, cabled, duplexed, panels, frequencies, Set.of(),
+                everything);
+    }
+
+    public void remember(BlockPos at, String name, AntennaMode mode, @Nullable UUID owner, int mastBlocks,
+                         Feeder feeder, @Nullable Antenna.Cabled cabled, boolean duplexed,
+                         List<AntennaMast.MountedPanel> panels, Set<Frequency> frequencies, Set<Frequency> blocked,
+                         boolean everything) {
+        Entry was = byPos.get(at);
+        UUID id = was != null ? was.id() : UUID.randomUUID();
+        Entry now = new Entry(id, at.immutable(), name, mode, owner, mastBlocks, feeder, cabled, duplexed,
+                List.copyOf(panels), Set.copyOf(frequencies), Set.copyOf(blocked), everything);
+        if (cabled != null) siteList(cabled.siteId(), frequencies, blocked, everything);
+        if (!now.equals(was)) {
+            if (byPos.put(now.at(), now) == null) countIn(now.at());
+            revision++;
+            setDirty();
+        }
+    }
+
+    public void forget(BlockPos at) {
+        if (byPos.remove(at) != null) {
+            countOut(at);
+            revision++;
+            setDirty();
+        }
+    }
+
+    public void checkAgain(int chunkX, int chunkZ, MastHeights standing) {
+        if (!hasAnythingIn(chunkX, chunkZ)) return;
+        List<BlockPos> gone = new ArrayList<>();
+        for (Entry entry : byPos.values()) {
+            if (entry.at().getX() >> 4 != chunkX || entry.at().getZ() >> 4 != chunkZ) continue;
+            Standing really = standing.at(entry.at());
+            if (really == null) {
+                gone.add(entry.at());
+            } else if (really.mastBlocks() != entry.mastBlocks() || really.feeder() != entry.feeder()
+                    || !really.panels().equals(entry.panels())) {
+                remember(entry.at(), entry.name(), entry.mode(), entry.owner(), really.mastBlocks(),
+                        really.feeder(), entry.cabled(), entry.duplexed(), really.panels(), entry.frequencies(),
+                        entry.blocked(), entry.everything());
+            }
+        }
+        for (BlockPos at : gone) {
+            OpenChannel.LOGGER.info("Antenna at {} is no longer there; forgetting it", at);
+            forget(at);
+        }
+    }
+
+    public record Standing(int mastBlocks, Feeder feeder, List<AntennaMast.MountedPanel> panels) {
+        public Standing(int mastBlocks, Feeder feeder) {
+            this(mastBlocks, feeder, List.of());
+        }
+    }
+
+    @FunctionalInterface
+    public interface MastHeights {
+        @Nullable
+        Standing at(BlockPos pos);
+    }
+
+    public List<Antenna> antennas(ServerLevel level) {
+        BlockAnchor anchor = BlockAnchors.current();
+        List<Antenna> out = new ArrayList<>(byPos.size());
+        for (Entry entry : byPos.values()) {
+            BlockPos at = entry.at();
+            Vec3 foot = anchor.worldPosition(level, at);
+            if (foot == null) continue;
+            Vec3 top = anchor.worldPosition(level, at.above(entry.mastBlocks()));
+            if (top == null) continue;
+            SiteList shared = siteListOf(entry.cabled() == null ? null : entry.cabled().siteId());
+            out.add(new Antenna(entry.id(), level.dimension(), entry.name(), entry.mode(), foot, top,
+                    entry.mastBlocks(), shared == null ? entry.frequencies() : shared.allowed(),
+                    shared == null ? entry.blocked() : shared.blocked(),
+                    shared == null ? entry.everything() : shared.everything(), entry.feeder(),
+                    entry.cabled(), entry.duplexed(), panelsOf(entry, level, anchor, foot, top)));
+        }
+        return withinCapacity(level, out);
+    }
+
+    public boolean stationLeftOff(UUID station) {
+        return stationsLeftOff.contains(station);
+    }
+
+    private static List<Antenna.Panel> panelsOf(Entry entry, ServerLevel level, BlockAnchor anchor, Vec3 foot,
+                                                Vec3 top) {
+        if (entry.panels().isEmpty()) return List.of();
+        Vec3 northOfFoot = anchor.worldPosition(level, entry.at().north());
+        if (northOfFoot == null) return List.of();
+        Vec3 up = top.subtract(foot);
+        up = up.lengthSqr() < 1e-9 ? new Vec3(0, 1, 0) : up.normalize();
+        Vec3 north = northOfFoot.subtract(foot);
+        north = north.subtract(up.scale(north.dot(up)));
+        north = north.lengthSqr() < 1e-9 ? new Vec3(0, 0, -1) : north.normalize();
+        List<Antenna.Panel> out = new ArrayList<>(entry.panels().size());
+        for (AntennaMast.MountedPanel panel : entry.panels()) {
+            out.add(Antenna.Panel.of(north, up, PanelAim.bearingOf(panel), PanelAim.tiltOf(panel)));
+        }
+        return out;
+    }
+
+    @Nullable
+    public Vec3 tipOf(ServerLevel level, BlockPos controller) {
+        Entry entry = byPos.get(controller);
+        return entry == null ? null : BlockAnchors.current().worldPosition(level, controller.above(entry.mastBlocks()));
+    }
+
+    @Nullable
+    public Vec3 tipOf(ServerLevel level, UUID id) {
+        for (Entry entry : byPos.values()) {
+            if (entry.id().equals(id)) return tipOf(level, entry.at());
+        }
+        return null;
+    }
+
+    public String nameOf(UUID id) {
+        for (Entry entry : byPos.values()) {
+            if (entry.id().equals(id)) return entry.name();
+        }
+        return "";
+    }
+
+    public record Seat(UUID id, UUID siteId, int runBlocks, double x, double y, double z) {}
+
+    public static Set<UUID> leftOff(List<Seat> seats, java.util.function.ToIntFunction<UUID> racksOf) {
+        Map<UUID, List<Seat>> bySite = new HashMap<>();
+        for (Seat seat : seats) bySite.computeIfAbsent(seat.siteId(), id -> new ArrayList<>()).add(seat);
+        Set<UUID> evicted = new HashSet<>();
+        for (Map.Entry<UUID, List<Seat>> site : bySite.entrySet()) {
+            List<Seat> wired = site.getValue();
+            int room = racksOf.applyAsInt(site.getKey());
+            if (wired.size() <= room) continue;
+            wired.sort(Comparator.comparingInt(Seat::runBlocks).thenComparingDouble(Seat::x)
+                    .thenComparingDouble(Seat::y).thenComparingDouble(Seat::z).thenComparing(Seat::id));
+            for (int i = room; i < wired.size(); i++) evicted.add(wired.get(i).id());
+        }
+        return evicted;
+    }
+
+    private List<Antenna> withinCapacity(ServerLevel level, List<Antenna> all) {
+        List<Seat> seats = new ArrayList<>();
+        for (Antenna antenna : all) {
+            if (antenna.cabled() == null) continue;
+            seats.add(new Seat(antenna.id(), antenna.cabled().siteId(), antenna.cabled().runBlocks(),
+                    antenna.controller().x, antenna.controller().y, antenna.controller().z));
+        }
+        for (dev.openchannel.station.Station station : dev.openchannel.station.StationStore.of(level.getServer()).all()) {
+            if (station.site() == null || !station.dimension().equals(level.dimension())) continue;
+            seats.add(new Seat(station.id(), station.site().siteId(), station.site().runBlocks(),
+                    station.at().getX() + 0.5, station.at().getY(), station.at().getZ() + 0.5));
+        }
+        if (seats.isEmpty()) {
+            stationsLeftOff = Set.of();
+            return all;
+        }
+        Set<UUID> evicted = leftOff(seats, site -> MainframeBlock.capacityAt(level, MainframeBlock.positionOf(site)));
+        Set<UUID> stations = new HashSet<>();
+        for (Seat seat : seats) {
+            if (evicted.contains(seat.id()) && dev.openchannel.station.StationStore.of(level.getServer())
+                    .get(seat.id()) != null) {
+                stations.add(seat.id());
+            }
+        }
+        stationsLeftOff = Set.copyOf(stations);
+        if (evicted.isEmpty()) return all;
+
+        List<Antenna> out = new ArrayList<>(all.size());
+        for (Antenna antenna : all) out.add(evicted.contains(antenna.id()) ? antenna.standingAlone() : antenna);
+        return out;
+    }
+
+    @Nullable
+    public UUID idAt(BlockPos at) {
+        Entry entry = byPos.get(at);
+        return entry == null ? null : entry.id();
+    }
+
+    private static AntennaMode modeOf(String name) {
+        for (AntennaMode mode : AntennaMode.values()) {
+            if (mode.name().equals(name)) return mode;
+        }
+        return AntennaMode.RELAYING;
+    }
+
+    public boolean hasAnythingIn(int chunkX, int chunkZ) {
+        return perChunk.containsKey(chunkKey(chunkX, chunkZ));
+    }
+
+    private static long chunkKey(int chunkX, int chunkZ) {
+        return ((long) chunkX << 32) ^ (chunkZ & 0xFFFF_FFFFL);
+    }
+
+    private static long chunkOf(BlockPos at) {
+        return chunkKey(at.getX() >> 4, at.getZ() >> 4);
+    }
+
+    private void countIn(BlockPos at) {
+        perChunk.merge(chunkOf(at), 1, Integer::sum);
+    }
+
+    private void countOut(BlockPos at) {
+        perChunk.computeIfPresent(chunkOf(at), (key, was) -> was <= 1 ? null : was - 1);
+    }
+
+    public int wiredTo(UUID siteId) {
+        int count = 0;
+        for (Entry entry : byPos.values()) {
+            if (entry.cabled() != null && entry.cabled().siteId().equals(siteId)) count++;
+        }
+        return count;
+    }
+
+    public int wiredTo(UUID siteId, AntennaMode mode) {
+        int count = 0;
+        for (Entry entry : byPos.values()) {
+            if (entry.cabled() != null && entry.cabled().siteId().equals(siteId) && entry.mode() == mode) count++;
+        }
+        return count;
+    }
+
+    public SiteList siteList(UUID siteId, Set<Frequency> allowed, Set<Frequency> blocked, boolean everything) {
+        return siteLists.computeIfAbsent(siteId, id -> {
+            setDirty();
+            return new SiteList(allowed, blocked, everything);
+        });
+    }
+
+    @Nullable
+    public SiteList siteListOf(@Nullable UUID siteId) {
+        return siteId == null ? null : siteLists.get(siteId);
+    }
+
+    public void siteListChanged() {
+        revision++;
+        setDirty();
+    }
+
+    public void siteChanged() {
+        revision++;
+    }
+
+    public long revision() {
+        return revision;
+    }
+
+    public int size() {
+        return byPos.size();
+    }
+
+    public Collection<BlockPos> positions() {
+        return List.copyOf(byPos.keySet());
+    }
+}

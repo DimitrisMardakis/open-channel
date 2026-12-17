@@ -1,0 +1,33 @@
+package dev.openchannel.station;
+
+import dev.openchannel.radio.RadioNetwork.Link;
+import dev.openchannel.radio.RadioNetwork.RadioDevice;
+import dev.openchannel.radio.RadioNetwork.Snapshot;
+import dev.openchannel.signal.Relay;
+import dev.openchannel.voice.AudioRouting;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public final class StationRouting {
+    private StationRouting() {}
+
+    public static AudioRouting.Plan whoHears(Snapshot snapshot, Station station, double hearingDistance) {
+        return AudioRouting.fromLinks(snapshot, receivers(snapshot, station), station.id(), hearingDistance);
+    }
+
+    public static List<Link> receivers(Snapshot snapshot, Station station) {
+        if (!station.playing() || station.site() == null) return List.of();
+        Relay relay = snapshot.relays().get(station.dimension());
+        if (relay == null || relay.isEmpty()) return List.of();
+        float[] reach = relay.reachFromSite(station.site().siteId(), station.frequency(), station.site().lossDb());
+        List<Link> links = new ArrayList<>();
+        for (RadioDevice to : snapshot.byFrequency().getOrDefault(station.frequency(), List.of())) {
+            if (!to.receives() || !to.dimension().equals(station.dimension())) continue;
+            float quality = relay.bestTo(reach, to.position(),
+                    mast -> snapshot.losses().entryLossDb(to, mast) - to.gainDb());
+            if (quality > 0f) links.add(new Link(to, quality));
+        }
+        return links;
+    }
+}

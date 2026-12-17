@@ -40,8 +40,8 @@ public final class StationBroadcaster {
 
     private record Key(UUID channel, @Nullable UUID listener) {}
 
-    private record OnAir(UUID station, long since, boolean wraps, StationClips.Clip clip, List<Ear> ears,
-                         List<Speaker> speakers) {}
+    private record OnAir(UUID station, long since, boolean wraps, @Nullable StationClips.Clip clip,
+                         @Nullable LiveStreams.Stream stream, List<Ear> ears, List<Speaker> speakers) {}
     private static final java.util.random.RandomGenerator RANDOM = new java.util.Random();
     private static final long WARM_AHEAD_MILLIS = 30_000;
 
@@ -88,21 +88,29 @@ public final class StationBroadcaster {
             onAir = List.of();
             return;
         }
-        if (++ticks % TICKS_BETWEEN_CLEANUPS == 0) StationClips.forgetIdle();
+        if (++ticks % TICKS_BETWEEN_CLEANUPS == 0) {
+            StationClips.forgetIdle();
+            LiveStreams.forgetIdle();
+        }
+        StationStore stations = StationStore.of(server);
         RadioNetwork.Snapshot snapshot = RadioNetwork.snapshot();
         double hearing = api.getVoiceChatDistance();
         long now = System.currentTimeMillis();
         List<OnAir> next = new ArrayList<>();
         Map<UUID, Integer> counted = new HashMap<>();
-        for (Station station : StationStore.of(server).all()) {
+        for (Station station : stations.all()) {
             if (!station.playing()) continue;
-            if (moveOn(server, api, station, now)) continue;
+            if (!stations.knows(station.source())) continue;
+            if (moveOn(server, api, stations, station, now)) continue;
             ServerLevel home = server.getLevel(station.dimension());
             if (home == null || dev.openchannel.radio.AntennaStore.of(home).stationLeftOff(station.id())) continue;
-            StationClips.Clip clip = StationClips.get(station.source(), api);
+            boolean live = stations.isLive(station.source());
+            StationClips.Clip clip = live ? null : StationClips.get(station.source(), api);
             List<RadioNetwork.Link> links = StationRouting.receivers(snapshot, station);
             counted.put(station.id(), links.size());
-            if (clip == null || links.isEmpty() || !station.sounding()) continue;
+            if (links.isEmpty() || !station.sounding()) continue;
+            LiveStreams.Stream stream = live ? LiveStreams.want(station.source(), api) : null;
+            if (clip == null && stream == null) continue;
             AudioRouting.Plan plan = AudioRouting.fromLinks(snapshot, links, station.id(), hearing);
             if (plan.isEmpty()) continue;
             UUID inEar = OpenChannelVoicePlugin.radioChannelOf(station.id());
@@ -130,7 +138,7 @@ public final class StationBroadcaster {
             }
             if (!ears.isEmpty() || !speakers.isEmpty()) {
                 next.add(new OnAir(station.id(), station.playback().since(), station.mode() == PlayMode.LOOP_SAME,
-                        clip, List.copyOf(ears), List.copyOf(speakers)));
+                        clip, stream, List.copyOf(ears), List.copyOf(speakers)));
             }
         }
         onAir = List.copyOf(next);
@@ -138,21 +146,28 @@ public final class StationBroadcaster {
         if (!next.isEmpty()) start();
     }
 
-    private static boolean moveOn(MinecraftServer server, VoicechatServerApi api, Station station, long now) {
+    private static void warm(StationStore stations, String source, VoicechatServerApi api) {
+        if (source.isBlank() || stations.isLive(source) || !stations.knows(source)) return;
+        StationClips.get(source, api);
+    }
+
+    private static boolean moveOn(MinecraftServer server, VoicechatServerApi api, StationStore stations,
+                                  Station station, long now) {
         if (!station.sounding() || station.mode() == PlayMode.LOOP_SAME) return false;
         long length = StationClips.lengthMillis(station.source());
         if (length <= 0) return false;
         long position = station.playback().positionAt(now);
         if (position < length) {
             if (station.mode() == PlayMode.LOOP_ALL && length - position < WARM_AHEAD_MILLIS) {
-                String coming = Playlist.step(StationClips.availableRecently(), station.source(), true);
-                if (!coming.isBlank()) StationClips.get(coming, api);
+                warm(stations, Playlist.step(stations.entries(StationClips.availableRecently()), station.source(),
+                        true), api);
             }
             return false;
         }
-        String next = Playlist.afterEnd(StationClips.availableRecently(), station.source(), station.mode(), RANDOM);
+        String next = Playlist.afterEnd(stations.entries(StationClips.availableRecently()), station.source(),
+                station.mode(), RANDOM);
         StationBlockEntity.change(server, station, next, Playback.runningFrom(0, now));
-        StationClips.get(next, api);
+        warm(stations, next, api);
         return true;
     }
 
@@ -178,6 +193,7 @@ public final class StationBroadcaster {
         receiving = Map.of();
         CHANNELS.clear();
         StationClips.clear();
+        LiveStreams.clear();
     }
 
     private static void sendDue() {
@@ -203,9 +219,15 @@ public final class StationBroadcaster {
     private static void send(VoicechatServerApi api, List<OnAir> now, long frame) {
         double hearing = api.getVoiceChatDistance();
         for (OnAir station : now) {
-            long index = Math.floorDiv(EPOCH + frame * FRAME_MILLIS - station.since(), FRAME_MILLIS);
-            if (!station.wraps() && (index < 0 || index >= station.clip().length())) continue;
-            byte[] opus = station.clip().frame(index);
+            byte[] opus;
+            if (station.stream() != null) {
+                opus = station.stream().frameFor(frame);
+                if (opus == null) continue;
+            } else {
+                long index = Math.floorDiv(EPOCH + frame * FRAME_MILLIS - station.since(), FRAME_MILLIS);
+                if (!station.wraps() && (index < 0 || index >= station.clip().length())) continue;
+                opus = station.clip().frame(index);
+            }
             for (Ear ear : station.ears()) {
                 Key id = new Key(ear.channel(), ear.player());
                 Held held = CHANNELS.get(id);

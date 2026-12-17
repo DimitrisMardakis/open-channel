@@ -128,7 +128,7 @@ public class StationScreen extends Screen {
         if (sourceButton != null) {
             sourceButton.setMessage(Component.translatable("screen.openchannel.station_source",
                     view.source().isBlank() ? Component.translatable("screen.openchannel.station_source_none")
-                            : Component.literal(font.plainSubstrByWidth(view.source(), PANEL_WIDTH - 80))));
+                            : Component.literal(font.plainSubstrByWidth(sourceTitle(), PANEL_WIDTH - 80))));
         }
         if (playButton != null) {
             playButton.active = view.on() && !view.source().isBlank();
@@ -177,6 +177,11 @@ public class StationScreen extends Screen {
 
         void follow() {
             active = view.on() && !view.source().isBlank() && view.lengthMillis() > 0;
+            if (view.lengthMillis() == StationView.LIVE) {
+                value = 1;
+                setMessage(Component.translatable("screen.openchannel.station_live").withStyle(ChatFormatting.RED));
+                return;
+            }
             if (!held) value = view.lengthMillis() > 0 ? Math.clamp((double) position() / view.lengthMillis(), 0, 1) : 0;
             updateMessage();
         }
@@ -211,9 +216,17 @@ public class StationScreen extends Screen {
             viewedAt = net.minecraft.Util.getMillis();
             view = new StationView(view.at(), view.name(), view.frequency(), view.source(), view.on(), view.files(),
                     view.status(), view.listeners(), view.landline(), view.racks(), view.wired(), view.leftOff(),
-                    view.running(), at, view.lengthMillis(), view.mode());
+                    view.running(), at, view.lengthMillis(), view.mode(), view.links(), view.mayAddLinks(),
+                    view.folder());
             control(view.running(), at);
         }
+    }
+
+    private String sourceTitle() {
+        for (dev.openchannel.station.Links.Link link : view.links()) {
+            if (link.url().equals(view.source())) return link.title();
+        }
+        return view.source();
     }
 
     private void openFiles() {

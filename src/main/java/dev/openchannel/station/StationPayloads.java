@@ -49,7 +49,8 @@ public final class StationPayloads {
                         band.minimum().toString(), band.maximum().toString()).withStyle(ChatFormatting.RED), true);
                 frequency = station.frequency();
             }
-            String source = payload.source().isBlank() || StationClips.resolve(payload.source()) != null
+            String source = payload.source().isBlank()
+                    || StationStore.of(player.getServer()).knows(payload.source())
                     ? payload.source() : station.source();
             station.apply(payload.name(), frequency, source, payload.on());
             StationView.open(player, station);
@@ -144,5 +145,92 @@ public final class StationPayloads {
         if (!RATE_LIMITER.tryAcquire(player.getUUID(), player.level().getGameTime())) return null;
         if (player.distanceToSqr(at.getCenter()) > REACH * REACH) return null;
         return player.serverLevel().getBlockEntity(at) instanceof StationBlockEntity station ? station : null;
+    }
+
+    public record AddLink(BlockPos at, String url) implements CustomPacketPayload {
+        public static final Type<AddLink> TYPE = new Type<>(OpenChannel.id("station_add_link"));
+        public static final StreamCodec<ByteBuf, AddLink> STREAM_CODEC = StreamCodec.composite(
+                BlockPos.STREAM_CODEC, AddLink::at,
+                ByteBufCodecs.stringUtf8(Links.URL_LIMIT), AddLink::url,
+                AddLink::new);
+
+        @Override
+        public Type<AddLink> type() {
+            return TYPE;
+        }
+
+        public static void handle(AddLink payload, IPayloadContext context) {
+            StationBlockEntity station = reachable(payload.at(), context);
+            if (station == null) return;
+            ServerPlayer player = (ServerPlayer) context.player();
+            if (!player.hasPermissions(2)) {
+                say(player, "message.openchannel.link_not_allowed", ChatFormatting.RED);
+                return;
+            }
+            StationStore stations = StationStore.of(player.getServer());
+            if (stations.links().size() >= Links.MOST_LINKS && stations.link(payload.url()) == null) {
+                player.displayClientMessage(Component.translatable("message.openchannel.link_full", Links.MOST_LINKS)
+                        .withStyle(ChatFormatting.RED), true);
+                return;
+            }
+            say(player, "message.openchannel.link_checking", ChatFormatting.GRAY);
+            String url = payload.url();
+            java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    return (Object) Links.check(url);
+                } catch (Links.Refused refused) {
+                    return refused;
+                } catch (RuntimeException e) {
+                    return new Links.Refused("failed", e.getClass().getSimpleName());
+                }
+            }, Links.CHECKS).thenAccept(result -> player.getServer().execute(() -> {
+                if (result instanceof Links.Link link) {
+                    if (!stations.addLink(link)) {
+                        player.displayClientMessage(Component.translatable("message.openchannel.link_full",
+                                Links.MOST_LINKS).withStyle(ChatFormatting.RED), true);
+                        return;
+                    }
+                    player.displayClientMessage(Component.translatable(link.live()
+                            ? "message.openchannel.link_added_live" : "message.openchannel.link_added", link.title())
+                            .withStyle(ChatFormatting.GREEN), true);
+                } else if (result instanceof Links.Refused refused) {
+                    player.displayClientMessage(Component.translatable("message.openchannel.link_refused_"
+                            + refused.reason(), refused.detail()).withStyle(ChatFormatting.RED), true);
+                }
+                if (!player.hasDisconnected() && player.distanceToSqr(payload.at().getCenter()) <= REACH * REACH
+                        && player.serverLevel().getBlockEntity(payload.at()) instanceof StationBlockEntity here) {
+                    StationView.open(player, here);
+                }
+            }));
+        }
+    }
+
+    public record RemoveLink(BlockPos at, String url) implements CustomPacketPayload {
+        public static final Type<RemoveLink> TYPE = new Type<>(OpenChannel.id("station_remove_link"));
+        public static final StreamCodec<ByteBuf, RemoveLink> STREAM_CODEC = StreamCodec.composite(
+                BlockPos.STREAM_CODEC, RemoveLink::at,
+                ByteBufCodecs.stringUtf8(Links.URL_LIMIT), RemoveLink::url,
+                RemoveLink::new);
+
+        @Override
+        public Type<RemoveLink> type() {
+            return TYPE;
+        }
+
+        public static void handle(RemoveLink payload, IPayloadContext context) {
+            StationBlockEntity station = reachable(payload.at(), context);
+            if (station == null) return;
+            ServerPlayer player = (ServerPlayer) context.player();
+            if (!player.hasPermissions(2)) {
+                say(player, "message.openchannel.link_not_allowed", ChatFormatting.RED);
+                return;
+            }
+            StationStore.of(player.getServer()).removeLink(payload.url());
+            StationView.open(player, station);
+        }
+    }
+
+    private static void say(ServerPlayer player, String key, ChatFormatting colour) {
+        player.displayClientMessage(Component.translatable(key).withStyle(colour), true);
     }
 }

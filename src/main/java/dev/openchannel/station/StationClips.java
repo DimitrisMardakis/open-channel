@@ -100,6 +100,13 @@ public final class StationClips {
 
     @Nullable
     public static Clip get(String name, VoicechatServerApi api) {
+        if (Links.isLink(name)) {
+            Loaded loaded = LOADED.computeIfAbsent(name, key -> new Loaded(0,
+                    CompletableFuture.supplyAsync(() -> download(key, api), LOADER),
+                    new long[]{System.currentTimeMillis()}));
+            loaded.lastUsed()[0] = System.currentTimeMillis();
+            return loaded.clip().getNow(null);
+        }
         Path file = resolve(name);
         if (file == null) return null;
         long modified;
@@ -131,6 +138,32 @@ public final class StationClips {
     }
 
     @Nullable
+    private static Clip download(String url, VoicechatServerApi api) {
+        try {
+            byte[] bytes = Links.download(url);
+            String lower = url.toLowerCase(Locale.ROOT);
+            short[] pcm;
+            if (lower.contains(".wav")) {
+                pcm = decodeWav(new java.io.ByteArrayInputStream(bytes));
+            } else {
+                var decoder = api.createMp3Decoder(new java.io.ByteArrayInputStream(bytes));
+                if (decoder == null) throw new IOException("no mp3 decoder");
+                AudioFormat format = decoder.getAudioFormat();
+                pcm = toMono48k(decoder.decode(), format.getChannels(), format.getSampleRate());
+            }
+            OpusEncoder encoder = api.createEncoder(OpusEncoderMode.AUDIO);
+            try {
+                return encode(pcm, encoder::encode);
+            } finally {
+                encoder.close();
+            }
+        } catch (Exception e) {
+            OpenChannel.LOGGER.warn("Station link {} could not be played: {}", url, e.toString());
+            return null;
+        }
+    }
+
+    @Nullable
     private static Clip load(Path file, VoicechatServerApi api) {
         try {
             short[] pcm = decode(file, api);
@@ -156,7 +189,11 @@ public final class StationClips {
                 return toMono48k(samples, format.getChannels(), format.getSampleRate());
             }
         }
-        try (AudioInputStream raw = AudioSystem.getAudioInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
+        return decodeWav(Files.newInputStream(file));
+    }
+
+    private static short[] decodeWav(InputStream input) throws Exception {
+        try (AudioInputStream raw = AudioSystem.getAudioInputStream(new BufferedInputStream(input))) {
             AudioFormat source = raw.getFormat();
             AudioFormat pcm = new AudioFormat(AudioFormat.Encoding.PCM_SIGNED, source.getSampleRate(), 16,
                     source.getChannels(), source.getChannels() * 2, source.getSampleRate(), false);

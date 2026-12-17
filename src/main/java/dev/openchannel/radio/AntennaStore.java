@@ -143,7 +143,7 @@ public final class AntennaStore extends SavedData {
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag list = new ListTag();
-        for (Entry entry : byPos.values()) {
+        for (Entry entry : byPos.values().stream().sorted(Comparator.comparing(Entry::at)).toList()) {
             CompoundTag one = new CompoundTag();
             one.putUUID(TAG_ID, entry.id());
             one.putIntArray(TAG_POS, new int[]{entry.at().getX(), entry.at().getY(), entry.at().getZ()});
@@ -160,9 +160,10 @@ public final class AntennaStore extends SavedData {
             int[] frequencies = new int[entry.frequencies().size()];
             int i = 0;
             for (Frequency frequency : entry.frequencies()) frequencies[i++] = frequency.hundredths();
+            java.util.Arrays.sort(frequencies);
             one.putIntArray(TAG_FREQUENCIES, frequencies);
             if (!entry.blocked().isEmpty()) {
-                one.putIntArray(TAG_BLOCKED, entry.blocked().stream().mapToInt(Frequency::hundredths).toArray());
+                one.putIntArray(TAG_BLOCKED, entry.blocked().stream().mapToInt(Frequency::hundredths).sorted().toArray());
             }
             one.putBoolean(TAG_EVERYTHING, entry.everything());
             one.putBoolean(TAG_DUPLEXER, entry.duplexed());
@@ -175,8 +176,8 @@ public final class AntennaStore extends SavedData {
             if (wiredTo(site.getKey()) == 0) return;
             CompoundTag one = new CompoundTag();
             one.putUUID(TAG_SITE, site.getKey());
-            one.putIntArray(TAG_FREQUENCIES, site.getValue().allowed().stream().mapToInt(Frequency::hundredths).toArray());
-            one.putIntArray(TAG_BLOCKED, site.getValue().blocked().stream().mapToInt(Frequency::hundredths).toArray());
+            one.putIntArray(TAG_FREQUENCIES, site.getValue().allowed().stream().mapToInt(Frequency::hundredths).sorted().toArray());
+            one.putIntArray(TAG_BLOCKED, site.getValue().blocked().stream().mapToInt(Frequency::hundredths).sorted().toArray());
             one.putBoolean(TAG_EVERYTHING, site.getValue().everything());
             sites.add(one);
         });

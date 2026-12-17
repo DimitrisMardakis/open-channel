@@ -66,6 +66,12 @@ public final class ModNetwork {
                 .playToServer(dev.openchannel.station.StationPayloads.Mode.TYPE,
                         dev.openchannel.station.StationPayloads.Mode.STREAM_CODEC,
                         dev.openchannel.station.StationPayloads.Mode::handle)
+                .playToServer(dev.openchannel.station.StationPayloads.AddLink.TYPE,
+                        dev.openchannel.station.StationPayloads.AddLink.STREAM_CODEC,
+                        dev.openchannel.station.StationPayloads.AddLink::handle)
+                .playToServer(dev.openchannel.station.StationPayloads.RemoveLink.TYPE,
+                        dev.openchannel.station.StationPayloads.RemoveLink.STREAM_CODEC,
+                        dev.openchannel.station.StationPayloads.RemoveLink::handle)
                 .playToServer(dev.openchannel.station.StationPayloads.Peek.TYPE,
                         dev.openchannel.station.StationPayloads.Peek.STREAM_CODEC,
                         dev.openchannel.station.StationPayloads.Peek::handle)

@@ -12,7 +12,7 @@ import java.util.UUID;
 public record Station(UUID id, ResourceKey<Level> dimension, BlockPos at, String name, Frequency frequency,
                       String source, boolean on, Playback playback, PlayMode mode, @Nullable Antenna.Cabled site) {
     public static final int NAME_LIMIT = 32;
-    public static final int SOURCE_LIMIT = 128;
+    public static final int SOURCE_LIMIT = Links.URL_LIMIT;
 
     public Station {
         name = name == null ? "" : name.length() > NAME_LIMIT ? name.substring(0, NAME_LIMIT) : name;

@@ -79,7 +79,8 @@ public class StationBlockEntity extends BlockEntity {
     }
 
     public void skip(boolean forward) {
-        java.util.List<String> files = StationClips.available();
+        if (!(level instanceof ServerLevel server)) return;
+        java.util.List<String> files = StationStore.of(server.getServer()).entries(StationClips.available());
         if (files.isEmpty()) return;
         String next = forward ? Playlist.next(files, source, mode, RANDOM) : Playlist.step(files, source, false);
         play(next, playback.running() && on ? Playback.runningFrom(0, System.currentTimeMillis()) : Playback.AT_START);
@@ -97,7 +98,9 @@ public class StationBlockEntity extends BlockEntity {
     }
 
     private void warm() {
-        if (!on || source.isBlank() || level == null || level.isClientSide) return;
+        if (!on || source.isBlank() || !(level instanceof ServerLevel server)) return;
+        StationStore stations = StationStore.of(server.getServer());
+        if (!stations.knows(source) || stations.isLive(source)) return;
         var api = dev.openchannel.voice.OpenChannelVoicePlugin.serverApi();
         if (api != null) StationClips.get(source, api);
     }

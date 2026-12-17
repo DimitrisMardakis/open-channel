@@ -76,6 +76,7 @@ configurations {
 
 dependencies {
     compileOnly "de.maxhenkel.voicechat:voicechat-api:${voicechat_api_version}"
+    compileOnly "maven.modrinth:simple-voice-chat:${voicechat_version}"
     localRuntime "maven.modrinth:simple-voice-chat:${voicechat_version}"
 }
 

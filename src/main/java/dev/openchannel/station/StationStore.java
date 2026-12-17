@@ -38,6 +38,10 @@ public final class StationStore extends SavedData {
     private static final String TAG_SINCE = "since";
     private static final String TAG_HELD = "held";
     private static final String TAG_MODE = "mode";
+    private static final String TAG_LINKS = "links";
+    private static final String TAG_URL = "url";
+    private static final String TAG_TITLE = "title";
+    private static final String TAG_LIVE = "live";
     private static final String TAG_SITE = "site";
     private static final String TAG_LANDLINE = "landline";
     private static final String TAG_RUN = "run";
@@ -46,6 +50,7 @@ public final class StationStore extends SavedData {
             new SavedData.Factory<>(StationStore::new, StationStore::load, null);
 
     private final Map<UUID, Station> byId = new HashMap<>();
+    private final Map<String, Links.Link> links = new java.util.LinkedHashMap<>();
     private long revision;
 
     public StationStore() {}
@@ -70,6 +75,13 @@ public final class StationStore extends SavedData {
                             one.getLong(TAG_HELD)), PlayMode.byName(one.getString(TAG_MODE)), one.hasUUID(TAG_SITE) ? new Antenna.Cabled(one.getUUID(TAG_SITE),
                             Feeder.byId(one.getString(TAG_LANDLINE)), one.getInt(TAG_RUN)) : null);
             store.byId.put(station.id(), station);
+        }
+        ListTag saved = tag.getList(TAG_LINKS, Tag.TAG_COMPOUND);
+        for (int i = 0; i < saved.size() && store.links.size() < Links.MOST_LINKS; i++) {
+            CompoundTag one = saved.getCompound(i);
+            String url = one.getString(TAG_URL);
+            if (!Links.isLink(url) || url.length() > Links.URL_LIMIT) continue;
+            store.links.put(url, new Links.Link(url, one.getString(TAG_TITLE), one.getBoolean(TAG_LIVE)));
         }
         return store;
     }
@@ -98,6 +110,15 @@ public final class StationStore extends SavedData {
             list.add(one);
         });
         tag.put(TAG_STATIONS, list);
+        ListTag saved = new ListTag();
+        for (Links.Link link : links.values()) {
+            CompoundTag one = new CompoundTag();
+            one.putString(TAG_URL, link.url());
+            one.putString(TAG_TITLE, link.title());
+            one.putBoolean(TAG_LIVE, link.live());
+            saved.add(one);
+        }
+        tag.put(TAG_LINKS, saved);
         return tag;
     }
 
@@ -123,6 +144,46 @@ public final class StationStore extends SavedData {
 
     public Collection<Station> all() {
         return List.copyOf(byId.values());
+    }
+
+    public List<Links.Link> links() {
+        return List.copyOf(links.values());
+    }
+
+    @Nullable
+    public Links.Link link(String url) {
+        return links.get(url);
+    }
+
+    public boolean addLink(Links.Link link) {
+        if (links.containsKey(link.url())) {
+            links.put(link.url(), link);
+            setDirty();
+            return true;
+        }
+        if (links.size() >= Links.MOST_LINKS) return false;
+        links.put(link.url(), link);
+        setDirty();
+        return true;
+    }
+
+    public void removeLink(String url) {
+        if (links.remove(url) != null) setDirty();
+    }
+
+    public List<String> entries(List<String> files) {
+        List<String> all = new ArrayList<>(files);
+        all.addAll(links.keySet());
+        return all;
+    }
+
+    public boolean knows(String source) {
+        return Links.isLink(source) ? links.containsKey(source) : StationClips.resolve(source) != null;
+    }
+
+    public boolean isLive(String source) {
+        Links.Link link = links.get(source);
+        return link != null && link.live();
     }
 
     public int wiredTo(UUID siteId) {

@@ -18,8 +18,11 @@ import java.util.Locale;
 
 public class AntennaScreen extends Screen {
     private static final int PANEL_WIDTH = 276;
-    private static final int PANEL_HEIGHT = 262;
-    private static final int LIST_TOP = 121;
+    private static final int PANEL_HEIGHT = 286;
+    private static final int STATUS_TOP = 97;
+    private static final int STATUS_LINES = 3;
+    private static final int STATUS_HEIGHT = STATUS_LINES * 10 + 5;
+    private static final int LIST_TOP = STATUS_TOP + STATUS_HEIGHT + 15;
     private static final int LIST_HEIGHT = PANEL_HEIGHT - LIST_TOP - 52;
 
     private static final int COLOR_PANEL = 0xFFC6C6C6;
@@ -201,9 +204,13 @@ public class AntennaScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics, mouseX, mouseY, partialTick);
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        renderTransparentBackground(graphics);
         panel(graphics, left, top, PANEL_WIDTH, PANEL_HEIGHT);
+    }
+
+    @Override
+    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.render(graphics, mouseX, mouseY, partialTick);
 
         graphics.drawString(font, title, left + 8, top + 6, COLOR_LABEL, false);
@@ -225,24 +232,54 @@ public class AntennaScreen extends Screen {
         };
         fitted(graphics, mast, left + 8, top + 86, COLOR_LABEL);
 
-        if (view.structure() != AntennaView.Structure.GONE) {
-            Component note = null;
-            if (view.siteRacks() >= 0 && !view.onSite()) {
-                note = Component.translatable("screen.openchannel.antenna_site_full", view.siteWired(),
-                        view.siteRacks()).withStyle(ChatFormatting.GOLD);
-            } else if (!view.canRelay() && view.mode().carriesOnward()) {
-                note = Component.translatable("screen.openchannel.antenna_half_duplex").withStyle(ChatFormatting.GOLD);
-            } else if (view.onSite()) {
-                note = Component.translatable("screen.openchannel.antenna_on_site", view.siteWired(),
-                        view.siteRacks()).withStyle(ChatFormatting.DARK_GREEN);
-            }
-            if (note != null) {
-                fitted(graphics, note, left + 8, top + 98, COLOR_LABEL);
-            }
-        }
+        status(graphics);
 
         listHeading(graphics);
         neighbours(graphics, mouseX, mouseY);
+    }
+
+    private java.util.List<Component> statusLines() {
+        java.util.List<Component> lines = new java.util.ArrayList<>();
+        if (view.structure() == AntennaView.Structure.GONE) return lines;
+        if (view.duplexed()) {
+            lines.add(Component.translatable("screen.openchannel.antenna_status_duplexer")
+                    .withStyle(ChatFormatting.GREEN));
+        }
+        if (view.siteRacks() >= 0) {
+            int twoWay = view.siteWired() - view.siteListen() - view.siteTransmit();
+            if (!view.onSite()) {
+                lines.add(Component.translatable("screen.openchannel.antenna_status_left_off", view.siteWired(),
+                        view.siteRacks()).withStyle(ChatFormatting.GOLD));
+            } else if (twoWay > 0) {
+                lines.add(Component.translatable("screen.openchannel.antenna_status_site_two_way",
+                        view.siteListen(), view.siteTransmit(), twoWay).withStyle(ChatFormatting.GREEN));
+            } else {
+                lines.add(Component.translatable("screen.openchannel.antenna_status_site", view.siteListen(),
+                        view.siteTransmit()).withStyle(ChatFormatting.GREEN));
+            }
+        } else if (view.mode() == AntennaMode.TRANSMITTING) {
+            lines.add(Component.translatable("screen.openchannel.antenna_status_transmit_alone")
+                    .withStyle(ChatFormatting.GOLD));
+        } else if (!view.duplexed() && view.mode().carriesOnward()) {
+            lines.add(Component.translatable("screen.openchannel.antenna_status_half_duplex")
+                    .withStyle(ChatFormatting.GOLD));
+        }
+        if (lines.isEmpty()) {
+            lines.add(Component.translatable("screen.openchannel.antenna_status_plain").withStyle(ChatFormatting.GRAY));
+        }
+        return lines;
+    }
+
+    private void status(GuiGraphics graphics) {
+        int boxTop = top + STATUS_TOP;
+        slot(graphics, left + 8, boxTop, PANEL_WIDTH - 16, STATUS_HEIGHT);
+        int y = boxTop + 4;
+        for (Component line : statusLines()) {
+            for (net.minecraft.util.FormattedCharSequence part : font.split(line, PANEL_WIDTH - 28)) {
+                graphics.drawString(font, part, left + 14, y, COLOR_WHITE, false);
+                y += 10;
+            }
+        }
     }
 
     private void listHeading(GuiGraphics graphics) {

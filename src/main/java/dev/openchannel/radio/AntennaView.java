@@ -17,7 +17,8 @@ public record AntennaView(BlockPos at, String name, AntennaMode mode, int mastBl
                           double gainDb, double feedlineDb,
                           double fullQualityBlocks, List<Frequency> frequencies, boolean passesEverything,
                           String key, boolean locked, boolean owned, boolean mayChange, boolean canRelay,
-                          Structure structure, int siteRacks, int siteWired, boolean onSite,
+                          boolean duplexed, Structure structure, int siteRacks, int siteWired, int siteListen,
+                          int siteTransmit, boolean onSite,
                           int panels, List<Aim> aims,
                           List<Neighbour> neighbours) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
     public static final int MAX_NEIGHBOURS = 128;
@@ -115,13 +116,17 @@ public record AntennaView(BlockPos at, String name, AntennaMode mode, int mastBl
             Structure structure = STRUCTURE_CODEC.decode(buffer);
             int siteRacks = buffer.readInt();
             int siteWired = ByteBufCodecs.VAR_INT.decode(buffer);
+            int siteListen = ByteBufCodecs.VAR_INT.decode(buffer);
+            int siteTransmit = ByteBufCodecs.VAR_INT.decode(buffer);
+            boolean duplexed = buffer.readBoolean();
             boolean onSite = buffer.readBoolean();
             int panels = ByteBufCodecs.VAR_INT.decode(buffer);
             List<Aim> aims = Aim.STREAM_CODEC.apply(ByteBufCodecs.list(64)).decode(buffer);
             List<Neighbour> neighbours = Neighbour.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_NEIGHBOURS))
                     .decode(buffer);
             return new AntennaView(at, name, mode, mast, feeder, gain, feedline, reach, frequencies, everything,
-                    key, locked, owned, mayChange, canRelay, structure, siteRacks, siteWired, onSite, panels,
+                    key, locked, owned, mayChange, canRelay, duplexed, structure, siteRacks, siteWired, siteListen,
+                    siteTransmit, onSite, panels,
                     aims, neighbours);
         }
 
@@ -145,6 +150,9 @@ public record AntennaView(BlockPos at, String name, AntennaMode mode, int mastBl
             STRUCTURE_CODEC.encode(buffer, view.structure());
             buffer.writeInt(view.siteRacks());
             ByteBufCodecs.VAR_INT.encode(buffer, view.siteWired());
+            ByteBufCodecs.VAR_INT.encode(buffer, view.siteListen());
+            ByteBufCodecs.VAR_INT.encode(buffer, view.siteTransmit());
+            buffer.writeBoolean(view.duplexed());
             buffer.writeBoolean(view.onSite());
             ByteBufCodecs.VAR_INT.encode(buffer, view.panels());
             Aim.STREAM_CODEC.apply(ByteBufCodecs.list(64)).encode(buffer, view.aims());

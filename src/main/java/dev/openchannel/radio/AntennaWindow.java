@@ -78,7 +78,8 @@ public final class AntennaWindow {
         SignalModel signal = OpenChannelConfig.signalModel();
         if (antenna == null) {
             return new AntennaView(at, "", dev.openchannel.signal.AntennaMode.OFF, 0, Feeder.NONE, 0, 0, 0,
-                    List.of(), false, "", false, false, false, false, AntennaView.Structure.GONE, -1, 0, false, 0, List.of(),
+                    List.of(), false, "", false, false, false, false, false, AntennaView.Structure.GONE, -1, 0, 0, 0, false, 0,
+                    List.of(),
                     List.of());
         }
         ServerLevel level = player.serverLevel();
@@ -110,11 +111,15 @@ public final class AntennaWindow {
         double gain = Antenna.gainOf(antenna.mastBlocks()) - feedline
                 - (antenna.cabled() == null ? 0.0 : antenna.cabled().lossDb())
                 - (antenna.duplexed() ? Antenna.DUPLEXER_DB : 0.0);
-        int siteRacks = -1, siteWired = 0;
+        int siteRacks = -1, siteWired = 0, siteListen = 0, siteTransmit = 0;
         if (antenna.cabled() != null) {
             siteRacks = dev.openchannel.block.MainframeBlock.capacityAt(level,
                     dev.openchannel.block.MainframeBlock.positionOf(antenna.cabled().siteId()));
             siteWired = AntennaStore.of(level).wiredTo(antenna.cabled().siteId());
+            siteListen = AntennaStore.of(level).wiredTo(antenna.cabled().siteId(),
+                    dev.openchannel.signal.AntennaMode.LISTENING);
+            siteTransmit = AntennaStore.of(level).wiredTo(antenna.cabled().siteId(),
+                    dev.openchannel.signal.AntennaMode.TRANSMITTING);
         }
         boolean onSite = antenna.cabled() != null && (self != null ? self.cabled() != null : siteWired <= siteRacks);
         boolean canRelay = antenna.duplexed() || onSite;
@@ -125,7 +130,8 @@ public final class AntennaWindow {
                 gain, feedline, reach,
                 List.copyOf(new java.util.TreeSet<>(antenna.frequencies())), antenna.passesEverything(),
                 antenna.key(), antenna.locked(), antenna.owner() != null,
-                antenna.mayChange(player.getUUID()), canRelay, structure, siteRacks, siteWired, onSite, mast.panels().size(), aims, neighbours);
+                antenna.mayChange(player.getUUID()), canRelay, antenna.duplexed(), structure, siteRacks, siteWired, siteListen,
+                siteTransmit, onSite, mast.panels().size(), aims, neighbours);
     }
 
     private static void couldBeAimedAt(Antenna self, List<Antenna> all, SignalModel signal, java.util.Set<UUID> aimAt,

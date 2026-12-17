@@ -302,6 +302,14 @@ public final class AntennaStore extends SavedData {
         return count;
     }
 
+    public int wiredTo(UUID siteId, AntennaMode mode) {
+        int count = 0;
+        for (Entry entry : byPos.values()) {
+            if (entry.cabled() != null && entry.cabled().siteId().equals(siteId) && entry.mode() == mode) count++;
+        }
+        return count;
+    }
+
     public void siteChanged() {
         revision++;
     }

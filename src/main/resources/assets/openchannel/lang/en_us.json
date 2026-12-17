@@ -91,7 +91,6 @@
   "block.openchannel.duplexer": "Duplexer",
   "mode.openchannel.transmitting": "Transmit",
   "mode.openchannel.transmitting.hint": "Talks only: puts what the radios here say out over the air, and hears nothing itself.\nHalf of a split site; wire it to a mainframe alongside a Listen antenna.",
-  "screen.openchannel.antenna_half_duplex": "Cannot hear and talk at once: add a duplexer or a site",
   "block.openchannel.sector_panel": "Sector Panel",
   "message.openchannel.panel_aims": "Pointing %s°, tilted %s°",
   "message.openchannel.panel_no_controller": "%s. Not on a mast with an antenna under it",
@@ -115,11 +114,16 @@
   "screen.openchannel.antenna_aim_wrong_side": "No free panel faces it: hang one on the %s face",
   "screen.openchannel.antenna_aim_lined_up": "Lined up: %s",
   "screen.openchannel.antenna_aim_turn": "use %s, sneak-use %s for %s dB",
-  "screen.openchannel.antenna_site_full": "Left off the site: %s wired, room for %s. Add a rack",
-  "screen.openchannel.antenna_on_site": "On a site: %s wired, room for %s",
   "screen.openchannel.antenna_aim_panel": "panel facing %s, %s up",
   "screen.openchannel.antenna_aim_turn_panel": "Turn the %s:",
   "screen.openchannel.antenna_aims_full": "Every panel is aimed: click an aimed one to free it",
   "screen.openchannel.antenna_aimed_count": "Aimed %s of %s",
-  "message.openchannel.panel_unassigned": "%s. Free: every picked antenna has a better panel"
+  "message.openchannel.panel_unassigned": "%s. Free: every picked antenna has a better panel",
+  "screen.openchannel.antenna_status_duplexer": "Duplexer detected: hears and talks at once",
+  "screen.openchannel.antenna_status_site": "Mainframe detected, %s listen and %s transmit antennas connected",
+  "screen.openchannel.antenna_status_site_two_way": "Mainframe detected, %s listen, %s transmit and %s two-way antennas connected",
+  "screen.openchannel.antenna_status_left_off": "Mainframe detected, but this antenna is left off: %s wired, racks for %s. Add a rack",
+  "screen.openchannel.antenna_status_half_duplex": "Cannot hear and talk at once: passes voices only to radios nearby. Add a duplexer, or wire it to a mainframe",
+  "screen.openchannel.antenna_status_transmit_alone": "Transmit hears nothing: wire it to a mainframe with a Listen antenna",
+  "screen.openchannel.antenna_status_plain": "No duplexer or mainframe"
 }

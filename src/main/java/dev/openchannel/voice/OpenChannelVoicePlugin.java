@@ -1,0 +1,162 @@
+package dev.openchannel.voice;
+
+import de.maxhenkel.voicechat.api.ForgeVoicechatPlugin;
+import de.maxhenkel.voicechat.api.VoicechatApi;
+import de.maxhenkel.voicechat.api.VoicechatConnection;
+import de.maxhenkel.voicechat.api.VoicechatPlugin;
+import de.maxhenkel.voicechat.api.VoicechatServerApi;
+import de.maxhenkel.voicechat.api.VolumeCategory;
+import de.maxhenkel.voicechat.api.events.ClientReceiveSoundEvent;
+import de.maxhenkel.voicechat.api.events.ClientSoundEvent;
+import de.maxhenkel.voicechat.api.events.EventRegistration;
+import de.maxhenkel.voicechat.api.events.MicrophonePacketEvent;
+import de.maxhenkel.voicechat.api.events.PlayerDisconnectedEvent;
+import de.maxhenkel.voicechat.api.events.VoicechatServerStartedEvent;
+import de.maxhenkel.voicechat.api.events.VoicechatServerStoppedEvent;
+import de.maxhenkel.voicechat.api.packets.LocationalSoundPacket;
+import de.maxhenkel.voicechat.api.packets.StaticSoundPacket;
+import dev.openchannel.OpenChannel;
+import dev.openchannel.radio.RadioNetwork;
+import dev.openchannel.signal.SignalStrength;
+import dev.openchannel.signal.SignalSync;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+@ForgeVoicechatPlugin
+public final class OpenChannelVoicePlugin implements VoicechatPlugin {
+    public static final String RADIO_CATEGORY = "oc_radio";
+
+    @Nullable
+    private static volatile VoicechatServerApi serverApi;
+
+    private static final long RADIO_CHANNEL_MARKER = 0x0C4A_4E4E_454C_0000L;
+    private static final long SPEAKER_CHANNEL_MARKER = 0x0C4A_4E4E_454C_0001L;
+    private static final Map<UUID, UUID> RADIO_CHANNELS = new ConcurrentHashMap<>();
+
+    @Override
+    public String getPluginId() {
+        return OpenChannel.MOD_ID;
+    }
+
+    @Override
+    public void initialize(VoicechatApi api) {
+        OpenChannel.LOGGER.info("Open Channel voice chat plugin initialized");
+    }
+
+    @Override
+    public void registerEvents(EventRegistration registration) {
+        registration.registerEvent(VoicechatServerStartedEvent.class, this::onServerStarted);
+        registration.registerEvent(VoicechatServerStoppedEvent.class, event -> {
+            serverApi = null;
+            RADIO_CHANNELS.clear();
+        });
+        registration.registerEvent(MicrophonePacketEvent.class, this::onMicrophonePacket);
+        registration.registerEvent(PlayerDisconnectedEvent.class, event -> RADIO_CHANNELS.remove(event.getPlayerUuid()));
+
+        registration.registerEvent(ClientSoundEvent.class, event -> RadioActivity.transmitted());
+        registration.registerEvent(ClientReceiveSoundEvent.StaticSound.class, event -> {
+            if (!isRadioChannel(event.getId())) return;
+            SignalStrength.Frame quality = SignalStrength.nextFrame(event.getId());
+            RadioActivity.received(quality.end());
+            applyStatic(event, quality);
+        });
+        registration.registerEvent(ClientReceiveSoundEvent.LocationalSound.class, event -> {
+            if (isSpeakerChannel(event.getId())) applyStatic(event, SignalStrength.nextFrame(event.getId()));
+        });
+    }
+
+    private static void applyStatic(ClientReceiveSoundEvent event, SignalStrength.Frame quality) {
+        short[] audio = event.getRawAudio();
+        if (audio == null || (quality.start() >= 1f && quality.end() >= 1f)) return;
+        event.setRawAudio(RadioStatic.apply(audio, quality.start(), quality.end()));
+    }
+
+    private void onServerStarted(VoicechatServerStartedEvent event) {
+        VoicechatServerApi api = event.getVoicechat();
+        VolumeCategory category = api.volumeCategoryBuilder()
+                .setId(RADIO_CATEGORY)
+                .setName("Radio")
+                .setDescription("Voices coming through Open Channel radios")
+                .build();
+        api.registerVolumeCategory(category);
+        serverApi = api;
+        OpenChannel.LOGGER.info("Voice chat server started; radios are available");
+    }
+
+    private void onMicrophonePacket(MicrophonePacketEvent event) {
+        VoicechatConnection sender = event.getSenderConnection();
+        if (sender == null) return;
+
+        UUID senderId = sender.getPlayer().getUuid();
+        RadioNetwork.SPEAKERS.mark(senderId, System.currentTimeMillis());
+        VoicechatServerApi api = event.getVoicechat();
+        AudioRouting.Plan plan = AudioRouting.planFor(RadioNetwork.snapshot(), senderId, api.getVoiceChatDistance());
+        if (plan.isEmpty()) return;
+        long now = System.currentTimeMillis();
+
+        if (!plan.inEar().isEmpty()) {
+            UUID channel = radioChannelOf(senderId);
+            StaticSoundPacket packet = event.getPacket().staticSoundPacketBuilder()
+                    .channelId(channel)
+                    .category(RADIO_CATEGORY)
+                    .build();
+            for (Map.Entry<UUID, Float> receiver : plan.inEar().entrySet()) {
+                VoicechatConnection connection = usableConnection(api, receiver.getKey());
+                if (connection == null) continue;
+                api.sendStaticSoundPacketTo(connection, packet);
+                SignalSync.REPORTS.report(receiver.getKey(), channel, receiver.getValue(), now);
+            }
+        }
+
+        for (AudioRouting.SpeakerOutput speaker : plan.speakers()) {
+            Vec3 at = speaker.position();
+            UUID channel = speakerChannelOf(senderId, speaker.radioId());
+            LocationalSoundPacket packet = event.getPacket().locationalSoundPacketBuilder()
+                    .channelId(channel)
+                    .position(api.createPosition(at.x, at.y, at.z))
+                    .distance((float) api.getVoiceChatDistance())
+                    .category(RADIO_CATEGORY)
+                    .build();
+            for (UUID listener : speaker.listeners()) {
+                VoicechatConnection connection = usableConnection(api, listener);
+                if (connection == null) continue;
+                api.sendLocationalSoundPacketTo(connection, packet);
+                SignalSync.REPORTS.report(listener, channel, speaker.quality(), now);
+            }
+        }
+    }
+
+    @Nullable
+    private static VoicechatConnection usableConnection(VoicechatServerApi api, UUID player) {
+        VoicechatConnection connection = api.getConnectionOf(player);
+        return connection == null || !connection.isConnected() || connection.isDisabled() ? null : connection;
+    }
+
+    public static UUID speakerChannelOf(UUID player, UUID radio) {
+        long mixed = player.getMostSignificantBits() ^ player.getLeastSignificantBits()
+                ^ Long.rotateLeft(radio.getMostSignificantBits() ^ radio.getLeastSignificantBits(), 29) * 0x9E3779B97F4A7C15L;
+        return new UUID(SPEAKER_CHANNEL_MARKER, mixed);
+    }
+
+    public static UUID radioChannelOf(UUID player) {
+        return RADIO_CHANNELS.computeIfAbsent(player, id ->
+                new UUID(RADIO_CHANNEL_MARKER, id.getMostSignificantBits() ^ id.getLeastSignificantBits()));
+    }
+
+    public static boolean isRadioChannel(UUID channel) {
+        return channel != null && channel.getMostSignificantBits() == RADIO_CHANNEL_MARKER;
+    }
+
+    public static boolean isSpeakerChannel(UUID channel) {
+        return channel != null && channel.getMostSignificantBits() == SPEAKER_CHANNEL_MARKER;
+    }
+
+    @Nullable
+    public static VoicechatServerApi serverApi() {
+        return serverApi;
+    }
+}

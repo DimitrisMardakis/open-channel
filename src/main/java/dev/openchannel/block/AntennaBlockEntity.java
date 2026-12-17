@@ -1,0 +1,293 @@
+package dev.openchannel.block;
+
+import dev.openchannel.radio.AntennaStore;
+import dev.openchannel.radio.Frequency;
+import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.AntennaMode;
+import dev.openchannel.signal.Feeder;
+import dev.openchannel.registry.ModBlocks;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.Set;
+import java.util.LinkedHashSet;
+import java.util.TreeSet;
+import java.util.UUID;
+
+public class AntennaBlockEntity extends BlockEntity {
+    private static final String TAG_FREQUENCIES = "frequencies";
+    private static final String TAG_EVERYTHING = "everything";
+    private static final String TAG_MAST = "mast";
+    private static final String TAG_FEEDER = "feeder";
+    private static final String TAG_SITE = "site";
+    private static final String TAG_LANDLINE = "landline";
+    private static final String TAG_RUN = "run";
+    private static final String TAG_DUPLEXER = "duplexer";
+    private static final String TAG_NAME = "name";
+    private static final String TAG_MODE = "mode";
+    private static final String TAG_OWNER = "owner";
+    private static final String TAG_TRUSTED = "trusted";
+    private static final String TAG_KEY = "key";
+    private static final String TAG_LOCKED = "locked";
+    public static final int NAME_LIMIT = 32;
+    public static final int KEY_LIMIT = 32;
+
+    private final Set<Frequency> frequencies = new TreeSet<>();
+    private boolean everything = true;
+    private int mastBlocks;
+    private Feeder feeder = Feeder.NONE;
+    @Nullable
+    private Antenna.Cabled cabled;
+    private boolean duplexed;
+    private String name = "";
+    private AntennaMode mode = AntennaMode.RELAYING;
+    @Nullable
+    private UUID owner;
+    private final Set<UUID> trusted = new LinkedHashSet<>();
+    private String key = "";
+    private boolean locked;
+
+    public AntennaBlockEntity(BlockPos pos, BlockState state) {
+        super(ModBlocks.ANTENNA_BLOCK_ENTITY.get(), pos, state);
+    }
+
+    public Set<Frequency> frequencies() {
+        return Set.copyOf(frequencies);
+    }
+
+    public boolean passesEverything() {
+        return everything;
+    }
+
+    public int mastBlocks() {
+        return mastBlocks;
+    }
+
+    public Feeder feeder() {
+        return feeder;
+    }
+
+    @Nullable
+    public Antenna.Cabled cabled() {
+        return cabled;
+    }
+
+    public boolean duplexed() {
+        return duplexed;
+    }
+
+    public String antennaName() {
+        return name;
+    }
+
+    public AntennaMode mode() {
+        return mode;
+    }
+
+    @Nullable
+    public UUID owner() {
+        return owner;
+    }
+
+    public Set<UUID> trusted() {
+        return Set.copyOf(trusted);
+    }
+
+    public String key() {
+        return key;
+    }
+
+    public boolean locked() {
+        return locked;
+    }
+
+    public boolean mayChange(UUID player) {
+        if (!locked || owner == null) return true;
+        return owner.equals(player) || trusted.contains(player);
+    }
+
+    public void claimIfUnowned(UUID player) {
+        if (owner == null) {
+            owner = player;
+            changed();
+        }
+    }
+
+    public void setAntennaName(String name) {
+        this.name = name.length() > NAME_LIMIT ? name.substring(0, NAME_LIMIT) : name;
+        changed();
+    }
+
+    public void setMode(AntennaMode mode) {
+        this.mode = mode;
+        changed();
+    }
+
+    public void setKey(String key) {
+        this.key = key.length() > KEY_LIMIT ? key.substring(0, KEY_LIMIT) : key;
+        changed();
+    }
+
+    public void setLocked(boolean locked) {
+        this.locked = locked;
+        changed();
+    }
+
+    public boolean toggleTrusted(UUID player) {
+        boolean added = trusted.add(player);
+        if (!added) trusted.remove(player);
+        changed();
+        return added;
+    }
+
+    public boolean toggle(Frequency frequency) {
+        boolean added = frequencies.add(frequency);
+        if (!added) frequencies.remove(frequency);
+        changed();
+        return added;
+    }
+
+    public void setPassesEverything(boolean everything) {
+        this.everything = everything;
+        changed();
+    }
+
+    public void remeasure() {
+        if (level == null || level.isClientSide) return;
+        AntennaMast.Measure now = AntennaMast.measure(level, worldPosition);
+        Antenna.Cabled wired = Landline.traceFrom(level, level.dimension(), worldPosition);
+        boolean filters = DuplexerBlock.beside(level, worldPosition);
+        if (now.counted() != mastBlocks || now.feeder() != feeder || !java.util.Objects.equals(wired, cabled)
+                || filters != duplexed) {
+            mastBlocks = now.counted();
+            feeder = now.feeder();
+            cabled = wired;
+            duplexed = filters;
+            setChanged();
+            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+        }
+        write();
+    }
+
+    public void remeasureIfMoved() {
+        if (level == null || level.isClientSide) return;
+        AntennaMast.Measure now = AntennaMast.measure(level, worldPosition);
+        Antenna.Cabled wired = Landline.traceFrom(level, level.dimension(), worldPosition);
+        boolean filters = DuplexerBlock.beside(level, worldPosition);
+        if (now.counted() == mastBlocks && now.feeder() == feeder && java.util.Objects.equals(wired, cabled)
+                && filters == duplexed) return;
+        mastBlocks = now.counted();
+        feeder = now.feeder();
+        cabled = wired;
+        duplexed = filters;
+        setChanged();
+        level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+        write();
+    }
+
+    private void write() {
+        if (level instanceof ServerLevel server) {
+            AntennaStore.of(server).remember(worldPosition, name, mode, owner, mastBlocks, feeder, cabled, duplexed,
+                    frequencies, everything);
+        }
+    }
+
+    private void erase() {
+        if (level instanceof ServerLevel server) AntennaStore.of(server).forget(worldPosition);
+    }
+
+    private void changed() {
+        setChanged();
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+            write();
+        }
+    }
+
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        if (level != null && !level.isClientSide) remeasure();
+    }
+
+    @Override
+    public void setRemoved() {
+        super.setRemoved();
+        erase();
+    }
+
+    @Override
+    protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        super.saveAdditional(tag, registries);
+        int[] out = new int[frequencies.size()];
+        int i = 0;
+        for (Frequency frequency : frequencies) out[i++] = frequency.hundredths();
+        tag.putIntArray(TAG_FREQUENCIES, out);
+        tag.putBoolean(TAG_EVERYTHING, everything);
+        tag.putInt(TAG_MAST, mastBlocks);
+        tag.putString(TAG_FEEDER, feeder.id());
+        if (cabled != null) {
+            tag.putUUID(TAG_SITE, cabled.siteId());
+            tag.putString(TAG_LANDLINE, cabled.cable().id());
+            tag.putInt(TAG_RUN, cabled.runBlocks());
+        }
+        tag.putBoolean(TAG_DUPLEXER, duplexed);
+        tag.putString(TAG_NAME, name);
+        tag.putString(TAG_MODE, mode.name());
+        tag.putString(TAG_KEY, key);
+        tag.putBoolean(TAG_LOCKED, locked);
+        if (owner != null) tag.putUUID(TAG_OWNER, owner);
+        if (!trusted.isEmpty()) {
+            net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
+            for (UUID one : trusted) list.add(net.minecraft.nbt.NbtUtils.createUUID(one));
+            tag.put(TAG_TRUSTED, list);
+        }
+    }
+
+    @Override
+    protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        super.loadAdditional(tag, registries);
+        frequencies.clear();
+        for (int hundredths : tag.getIntArray(TAG_FREQUENCIES)) {
+            if (hundredths >= 0) frequencies.add(Frequency.ofHundredths(hundredths));
+        }
+        everything = !tag.contains(TAG_EVERYTHING) || tag.getBoolean(TAG_EVERYTHING);
+        mastBlocks = Math.max(0, tag.getInt(TAG_MAST));
+        feeder = Feeder.byId(tag.getString(TAG_FEEDER));
+        cabled = tag.hasUUID(TAG_SITE)
+                ? new Antenna.Cabled(tag.getUUID(TAG_SITE), Feeder.byId(tag.getString(TAG_LANDLINE)),
+                        tag.getInt(TAG_RUN))
+                : null;
+        duplexed = tag.getBoolean(TAG_DUPLEXER);
+        name = tag.getString(TAG_NAME);
+        mode = AntennaMode.RELAYING;
+        for (AntennaMode one : AntennaMode.values()) {
+            if (one.name().equals(tag.getString(TAG_MODE))) mode = one;
+        }
+        key = tag.getString(TAG_KEY);
+        locked = tag.getBoolean(TAG_LOCKED);
+        owner = tag.hasUUID(TAG_OWNER) ? tag.getUUID(TAG_OWNER) : null;
+        trusted.clear();
+        for (net.minecraft.nbt.Tag one : tag.getList(TAG_TRUSTED, net.minecraft.nbt.Tag.TAG_INT_ARRAY)) {
+            trusted.add(net.minecraft.nbt.NbtUtils.loadUUID(one));
+        }
+    }
+
+    @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        return saveCustomOnly(registries);
+    }
+
+    @Override
+    public Packet<ClientGamePacketListener> getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
+    }
+}

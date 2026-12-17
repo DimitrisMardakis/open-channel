@@ -1,0 +1,76 @@
+package dev.openchannel.block;
+
+import dev.openchannel.radio.FrequencyBand;
+import dev.openchannel.world.BlockAnchor;
+import dev.openchannel.world.BlockAnchors;
+import dev.openchannel.radio.RadioNetwork.RadioDevice;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public final class BlockRadioRegistry {
+    private static final Map<UUID, RadioBlockEntity> BY_ID = new HashMap<>();
+    private static final List<RadioBlockEntity> PENDING_CHANGES = new ArrayList<>();
+
+    private BlockRadioRegistry() {}
+
+    public static void init() {
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
+            BY_ID.clear();
+            PENDING_CHANGES.clear();
+        });
+    }
+
+    static void register(RadioBlockEntity radio) {
+        UUID id = radio.radioId();
+        RadioBlockEntity holder = id == null ? null : BY_ID.get(id);
+        if (id == null || (holder != null && holder != radio && !holder.isRemoved())) {
+            radio.assignNewId();
+            PENDING_CHANGES.add(radio);
+        }
+        BY_ID.put(radio.radioId(), radio);
+    }
+
+    static void unregister(RadioBlockEntity radio) {
+        UUID id = radio.radioId();
+        if (id != null) BY_ID.remove(id, radio);
+    }
+
+    public static void tick() {
+        if (PENDING_CHANGES.isEmpty()) return;
+        for (RadioBlockEntity radio : PENDING_CHANGES) {
+            if (!radio.isRemoved()) radio.flushChange();
+        }
+        PENDING_CHANGES.clear();
+    }
+
+    @Nullable
+    public static RadioBlockEntity get(UUID id) {
+        return BY_ID.get(id);
+    }
+
+    public static int size() {
+        return BY_ID.size();
+    }
+
+    public static List<RadioDevice> devices(FrequencyBand band) {
+        BlockAnchor anchor = BlockAnchors.current();
+        List<RadioDevice> devices = new ArrayList<>();
+        for (RadioBlockEntity radio : BY_ID.values()) {
+            if (radio.isRemoved() || !radio.isOn() || !(radio.getLevel() instanceof ServerLevel level)) continue;
+            Vec3 where = anchor.worldPosition(level, radio.getBlockPos());
+            if (where == null) continue;
+            devices.add(new RadioDevice(radio.radioId(), null, level.dimension(), where,
+                    band.clamp(radio.storedFrequency()), false, true));
+        }
+        return devices;
+    }
+}

@@ -1,0 +1,84 @@
+package dev.openchannel.client;
+
+import dev.openchannel.OpenChannel;
+import dev.openchannel.block.RadioBlock;
+import dev.openchannel.block.RadioBlockEntity;
+import dev.openchannel.config.OpenChannelClientConfig;
+import dev.openchannel.item.HandheldRadioItem;
+import dev.openchannel.radio.RadioCommands;
+import dev.openchannel.radio.RadioState;
+import dev.openchannel.radio.RadioTarget;
+import dev.openchannel.registry.ModItems;
+import dev.openchannel.signal.SignalStrength;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.item.ItemProperties;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.common.NeoForge;
+
+import java.util.UUID;
+
+@Mod(value = OpenChannel.MOD_ID, dist = Dist.CLIENT)
+public final class OpenChannelClient {
+    public OpenChannelClient(IEventBus modBus, ModContainer container) {
+        container.registerConfig(ModConfig.Type.CLIENT, OpenChannelClientConfig.SPEC);
+        modBus.addListener(OpenChannelClient::clientSetup);
+        RadioControls.register(modBus);
+        RadioHud.register(modBus);
+
+        HandheldRadioItem.frequencyScreenOpener = OpenChannelClient::openHandheldWindow;
+        RadioBlock.windowOpener = (pos, player) -> openPlacedWindow(pos);
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> SignalStrength.clear());
+    }
+
+    public static void openAntennaWindow(dev.openchannel.radio.AntennaView view,
+                                         net.neoforged.neoforge.network.handling.IPayloadContext context) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.screen instanceof AntennaScreen open) {
+            open.update(view);
+        } else {
+            minecraft.setScreen(new AntennaScreen(view));
+        }
+    }
+
+    private static void openHandheldWindow(InteractionHand hand) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null) return;
+        ItemStack stack = minecraft.player.getItemInHand(hand);
+        UUID id = HandheldRadioItem.isRadio(stack) ? HandheldRadioItem.id(stack) : null;
+        if (id == null) return;
+
+        minecraft.setScreen(new FrequencyScreen(new RadioTarget.Carried(id), () -> {
+            if (minecraft.player == null) return null;
+            ItemStack held = minecraft.player.getItemInHand(hand);
+            return HandheldRadioItem.isRadio(held) && id.equals(HandheldRadioItem.id(held)) ? RadioState.of(held) : null;
+        }));
+    }
+
+    private static void openPlacedWindow(BlockPos pos) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null || !(minecraft.level.getBlockEntity(pos) instanceof RadioBlockEntity radio)) return;
+        UUID id = radio.radioId();
+        if (id == null) return;
+
+        minecraft.setScreen(new FrequencyScreen(new RadioTarget.Placed(pos, id), () -> {
+            if (minecraft.level == null || minecraft.player == null) return null;
+            if (!(minecraft.level.getBlockEntity(pos) instanceof RadioBlockEntity current)) return null;
+            if (!id.equals(current.radioId())) return null;
+            return minecraft.player.canInteractWithBlock(pos, RadioCommands.PLACED_REACH_ALLOWANCE) ? current : null;
+        }));
+    }
+
+    private static void clientSetup(FMLClientSetupEvent event) {
+        event.enqueueWork(() -> ItemProperties.register(ModItems.HANDHELD_RADIO.get(), OpenChannel.id("on"),
+                (stack, level, entity, seed) -> HandheldRadioItem.isOn(stack) ? 1f : 0f));
+    }
+}

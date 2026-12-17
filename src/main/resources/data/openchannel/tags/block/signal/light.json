@@ -1,0 +1,15 @@
+{
+  "values": [
+    "#minecraft:leaves",
+    "#minecraft:wool",
+    "#minecraft:wool_carpets",
+    { "id": "#c:glass_blocks", "required": false },
+    { "id": "#c:glass_panes", "required": false },
+    "minecraft:ice",
+    "minecraft:packed_ice",
+    "minecraft:blue_ice",
+    "minecraft:snow_block",
+    "minecraft:powder_snow",
+    "minecraft:hay_block"
+  ]
+}

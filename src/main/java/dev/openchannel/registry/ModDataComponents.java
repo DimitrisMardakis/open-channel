@@ -1,0 +1,46 @@
+package dev.openchannel.registry;
+
+import com.mojang.serialization.Codec;
+import dev.openchannel.OpenChannel;
+import dev.openchannel.radio.Frequency;
+import dev.openchannel.radio.RadioPresets;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+import java.util.UUID;
+
+public final class ModDataComponents {
+    private static final DeferredRegister.DataComponents COMPONENTS =
+            DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, OpenChannel.MOD_ID);
+
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Frequency>> FREQUENCY =
+            COMPONENTS.registerComponentType("frequency", builder -> builder
+                    .persistent(Frequency.CODEC)
+                    .networkSynchronized(Frequency.STREAM_CODEC));
+
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> RADIO_ON =
+            COMPONENTS.registerComponentType("radio_on", builder -> builder
+                    .persistent(Codec.BOOL)
+                    .networkSynchronized(ByteBufCodecs.BOOL));
+
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<UUID>> RADIO_ID =
+            COMPONENTS.registerComponentType("radio_id", builder -> builder
+                    .persistent(UUIDUtil.CODEC)
+                    .networkSynchronized(UUIDUtil.STREAM_CODEC));
+
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<RadioPresets>> PRESETS =
+            COMPONENTS.registerComponentType("presets", builder -> builder
+                    .persistent(RadioPresets.CODEC)
+                    .networkSynchronized(RadioPresets.STREAM_CODEC));
+
+    private ModDataComponents() {}
+
+    public static void register(IEventBus modBus) {
+        COMPONENTS.register(modBus);
+    }
+}

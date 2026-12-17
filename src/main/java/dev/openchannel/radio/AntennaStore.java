@@ -1,0 +1,254 @@
+package dev.openchannel.radio;
+
+import dev.openchannel.OpenChannel;
+import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.Feeder;
+import dev.openchannel.signal.AntennaMode;
+import dev.openchannel.world.BlockAnchor;
+import dev.openchannel.world.BlockAnchors;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+
+import dev.openchannel.block.MainframeBlock;
+import java.util.Comparator;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+public final class AntennaStore extends SavedData {
+    private static final String NAME = "openchannel_antennas";
+    private static final String TAG_ANTENNAS = "antennas";
+    private static final String TAG_ID = "id";
+    private static final String TAG_POS = "pos";
+    private static final String TAG_MAST = "mast";
+    private static final String TAG_FREQUENCIES = "frequencies";
+    private static final String TAG_EVERYTHING = "everything";
+    private static final String TAG_NAME = "name";
+    private static final String TAG_MODE = "mode";
+    private static final String TAG_OWNER = "owner";
+    private static final String TAG_FEEDER = "feeder";
+    private static final String TAG_SITE = "site";
+    private static final String TAG_LANDLINE = "landline";
+    private static final String TAG_RUN = "run";
+    private static final String TAG_DUPLEXER = "duplexer";
+
+    public static final SavedData.Factory<AntennaStore> FACTORY =
+            new SavedData.Factory<>(AntennaStore::new, AntennaStore::load, null);
+
+    private final Map<BlockPos, Entry> byPos = new HashMap<>();
+    private final Map<Long, Integer> perChunk = new HashMap<>();
+    private long revision;
+
+    private record Entry(UUID id, BlockPos at, String name, AntennaMode mode, @Nullable UUID owner,
+                         int mastBlocks, Feeder feeder, @Nullable Antenna.Cabled cabled, boolean duplexed,
+                         Set<Frequency> frequencies, boolean everything) {}
+
+    public AntennaStore() {}
+
+    public static AntennaStore of(ServerLevel level) {
+        return level.getDataStorage().computeIfAbsent(FACTORY, NAME);
+    }
+
+    public static AntennaStore load(CompoundTag tag, HolderLookup.Provider registries) {
+        AntennaStore store = new AntennaStore();
+        ListTag list = tag.getList(TAG_ANTENNAS, Tag.TAG_COMPOUND);
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag one = list.getCompound(i);
+            if (!one.hasUUID(TAG_ID)) continue;
+            int[] xyz = one.getIntArray(TAG_POS);
+            if (xyz.length != 3) continue;
+            Set<Frequency> frequencies = new HashSet<>();
+            for (int hundredths : one.getIntArray(TAG_FREQUENCIES)) {
+                if (hundredths >= 0) frequencies.add(Frequency.ofHundredths(hundredths));
+            }
+            BlockPos at = new BlockPos(xyz[0], xyz[1], xyz[2]);
+            Entry entry = new Entry(one.getUUID(TAG_ID), at, one.getString(TAG_NAME), modeOf(one.getString(TAG_MODE)),
+                    one.hasUUID(TAG_OWNER) ? one.getUUID(TAG_OWNER) : null, one.getInt(TAG_MAST),
+                    Feeder.byId(one.getString(TAG_FEEDER)),
+                    one.hasUUID(TAG_SITE) ? new Antenna.Cabled(one.getUUID(TAG_SITE),
+                            Feeder.byId(one.getString(TAG_LANDLINE)), one.getInt(TAG_RUN)) : null,
+                    one.getBoolean(TAG_DUPLEXER), frequencies, one.getBoolean(TAG_EVERYTHING));
+            if (store.byPos.put(at, entry) == null) store.countIn(at);
+        }
+        return store;
+    }
+
+    @Override
+    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        ListTag list = new ListTag();
+        for (Entry entry : byPos.values()) {
+            CompoundTag one = new CompoundTag();
+            one.putUUID(TAG_ID, entry.id());
+            one.putIntArray(TAG_POS, new int[]{entry.at().getX(), entry.at().getY(), entry.at().getZ()});
+            one.putInt(TAG_MAST, entry.mastBlocks());
+            one.putString(TAG_FEEDER, entry.feeder().id());
+            if (entry.cabled() != null) {
+                one.putUUID(TAG_SITE, entry.cabled().siteId());
+                one.putString(TAG_LANDLINE, entry.cabled().cable().id());
+                one.putInt(TAG_RUN, entry.cabled().runBlocks());
+            }
+            one.putString(TAG_NAME, entry.name());
+            one.putString(TAG_MODE, entry.mode().name());
+            if (entry.owner() != null) one.putUUID(TAG_OWNER, entry.owner());
+            int[] frequencies = new int[entry.frequencies().size()];
+            int i = 0;
+            for (Frequency frequency : entry.frequencies()) frequencies[i++] = frequency.hundredths();
+            one.putIntArray(TAG_FREQUENCIES, frequencies);
+            one.putBoolean(TAG_EVERYTHING, entry.everything());
+            one.putBoolean(TAG_DUPLEXER, entry.duplexed());
+            list.add(one);
+        }
+        tag.put(TAG_ANTENNAS, list);
+        return tag;
+    }
+
+    public void remember(BlockPos at, String name, AntennaMode mode, @Nullable UUID owner, int mastBlocks,
+                         Feeder feeder, @Nullable Antenna.Cabled cabled, boolean duplexed,
+                         Set<Frequency> frequencies, boolean everything) {
+        Entry was = byPos.get(at);
+        UUID id = was != null ? was.id() : UUID.randomUUID();
+        Entry now = new Entry(id, at.immutable(), name, mode, owner, mastBlocks, feeder, cabled, duplexed,
+                Set.copyOf(frequencies), everything);
+        if (!now.equals(was)) {
+            if (byPos.put(now.at(), now) == null) countIn(now.at());
+            revision++;
+            setDirty();
+        }
+    }
+
+    public void forget(BlockPos at) {
+        if (byPos.remove(at) != null) {
+            countOut(at);
+            revision++;
+            setDirty();
+        }
+    }
+
+    public void checkAgain(int chunkX, int chunkZ, MastHeights standing) {
+        if (!hasAnythingIn(chunkX, chunkZ)) return;
+        List<BlockPos> gone = new ArrayList<>();
+        for (Entry entry : byPos.values()) {
+            if (entry.at().getX() >> 4 != chunkX || entry.at().getZ() >> 4 != chunkZ) continue;
+            Standing really = standing.at(entry.at());
+            if (really == null) {
+                gone.add(entry.at());
+            } else if (really.mastBlocks() != entry.mastBlocks() || really.feeder() != entry.feeder()) {
+                remember(entry.at(), entry.name(), entry.mode(), entry.owner(), really.mastBlocks(),
+                        really.feeder(), entry.cabled(), entry.duplexed(), entry.frequencies(),
+                        entry.everything());
+            }
+        }
+        for (BlockPos at : gone) {
+            OpenChannel.LOGGER.info("Antenna at {} is no longer there; forgetting it", at);
+            forget(at);
+        }
+    }
+
+    public record Standing(int mastBlocks, Feeder feeder) {}
+
+    @FunctionalInterface
+    public interface MastHeights {
+        @Nullable
+        Standing at(BlockPos pos);
+    }
+
+    public List<Antenna> antennas(ServerLevel level) {
+        BlockAnchor anchor = BlockAnchors.current();
+        List<Antenna> out = new ArrayList<>(byPos.size());
+        for (Entry entry : byPos.values()) {
+            BlockPos at = entry.at();
+            Vec3 foot = anchor.worldPosition(level, at);
+            if (foot == null) continue;
+            Vec3 top = anchor.worldPosition(level, at.above(entry.mastBlocks()));
+            if (top == null) continue;
+            out.add(new Antenna(entry.id(), level.dimension(), entry.name(), entry.mode(), foot, top,
+                    entry.mastBlocks(), entry.frequencies(), entry.everything(), entry.feeder(),
+                    entry.cabled(), entry.duplexed()));
+        }
+        return withinCapacity(level, out);
+    }
+
+    private static List<Antenna> withinCapacity(ServerLevel level, List<Antenna> all) {
+        Map<UUID, List<Antenna>> bySite = new HashMap<>();
+        for (Antenna antenna : all) {
+            if (antenna.cabled() != null) {
+                bySite.computeIfAbsent(antenna.cabled().siteId(), id -> new ArrayList<>()).add(antenna);
+            }
+        }
+        if (bySite.isEmpty()) return all;
+
+        Set<UUID> evicted = new HashSet<>();
+        for (Map.Entry<UUID, List<Antenna>> site : bySite.entrySet()) {
+            int room = MainframeBlock.capacityAt(level, MainframeBlock.positionOf(site.getKey()));
+            List<Antenna> wired = site.getValue();
+            if (wired.size() <= room) continue;
+            wired.sort(Comparator.<Antenna>comparingInt(a -> a.cabled().runBlocks())
+                    .thenComparingDouble(a -> a.controller().x)
+                    .thenComparingDouble(a -> a.controller().y)
+                    .thenComparingDouble(a -> a.controller().z));
+            for (int i = room; i < wired.size(); i++) evicted.add(wired.get(i).id());
+        }
+        if (evicted.isEmpty()) return all;
+
+        List<Antenna> out = new ArrayList<>(all.size());
+        for (Antenna antenna : all) out.add(evicted.contains(antenna.id()) ? antenna.standingAlone() : antenna);
+        return out;
+    }
+
+    @Nullable
+    public UUID idAt(BlockPos at) {
+        Entry entry = byPos.get(at);
+        return entry == null ? null : entry.id();
+    }
+
+    private static AntennaMode modeOf(String name) {
+        for (AntennaMode mode : AntennaMode.values()) {
+            if (mode.name().equals(name)) return mode;
+        }
+        return AntennaMode.RELAYING;
+    }
+
+    public boolean hasAnythingIn(int chunkX, int chunkZ) {
+        return perChunk.containsKey(chunkKey(chunkX, chunkZ));
+    }
+
+    private static long chunkKey(int chunkX, int chunkZ) {
+        return ((long) chunkX << 32) ^ (chunkZ & 0xFFFF_FFFFL);
+    }
+
+    private static long chunkOf(BlockPos at) {
+        return chunkKey(at.getX() >> 4, at.getZ() >> 4);
+    }
+
+    private void countIn(BlockPos at) {
+        perChunk.merge(chunkOf(at), 1, Integer::sum);
+    }
+
+    private void countOut(BlockPos at) {
+        perChunk.computeIfPresent(chunkOf(at), (key, was) -> was <= 1 ? null : was - 1);
+    }
+
+    public long revision() {
+        return revision;
+    }
+
+    public int size() {
+        return byPos.size();
+    }
+
+    public Collection<BlockPos> positions() {
+        return List.copyOf(byPos.keySet());
+    }
+}

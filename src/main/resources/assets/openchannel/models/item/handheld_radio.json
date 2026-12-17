@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "openchannel:item/handheld_radio"
+  },
+  "overrides": [
+    { "predicate": { "openchannel:on": 1 }, "model": "openchannel:item/handheld_radio_on" }
+  ]
+}

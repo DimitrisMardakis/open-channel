@@ -1,0 +1,106 @@
+package dev.openchannel.block;
+
+import com.mojang.serialization.MapCodec;
+import dev.openchannel.radio.Frequency;
+import dev.openchannel.radio.AntennaWindow;
+import dev.openchannel.registry.ModDataComponents;
+import dev.openchannel.signal.Antenna;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BaseEntityBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.StringJoiner;
+
+public class AntennaBlock extends BaseEntityBlock {
+    public static final MapCodec<AntennaBlock> CODEC = simpleCodec(AntennaBlock::new);
+
+    private static final VoxelShape SHAPE = Block.box(2, 0, 2, 14, 12, 14);
+
+    public AntennaBlock(Properties properties) {
+        super(properties);
+    }
+
+    @Override
+    protected MapCodec<? extends BaseEntityBlock> codec() {
+        return CODEC;
+    }
+
+    @Override
+    protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        return SHAPE;
+    }
+
+    @Override
+    protected RenderShape getRenderShape(BlockState state) {
+        return RenderShape.MODEL;
+    }
+
+    @Nullable
+    @Override
+    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return new AntennaBlockEntity(pos, state);
+    }
+
+    @Override
+    protected ItemInteractionResult useItemOn(ItemStack held, BlockState state, Level level, BlockPos pos,
+                                              Player player, InteractionHand hand, BlockHitResult hit) {
+        Frequency frequency = held.get(ModDataComponents.FREQUENCY.get());
+        if (frequency == null) return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        if (!(level.getBlockEntity(pos) instanceof AntennaBlockEntity antenna)) {
+            return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        }
+        if (!level.isClientSide) {
+            boolean passes = antenna.toggle(frequency);
+            player.displayClientMessage(Component.translatable(
+                    passes ? "message.openchannel.antenna_passes" : "message.openchannel.antenna_drops",
+                    frequency.format(3)), true);
+        }
+        return ItemInteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    @Override
+    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
+                                               BlockHitResult hit) {
+        if (!(level.getBlockEntity(pos) instanceof AntennaBlockEntity antenna)) return InteractionResult.PASS;
+        if (player instanceof ServerPlayer server) {
+            if (player.isShiftKeyDown()) {
+                player.displayClientMessage(describe(antenna), true);
+            } else {
+                antenna.claimIfUnowned(player.getUUID());
+                AntennaWindow.open(server, antenna);
+            }
+        }
+        return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    private static Component describe(AntennaBlockEntity antenna) {
+        int mast = antenna.mastBlocks();
+        String gain = String.format("%.1f", Antenna.gainOf(mast) - antenna.feeder().lossDb(mast));
+        if (mast == 0) return Component.translatable("message.openchannel.antenna_no_mast");
+        if (antenna.passesEverything()) {
+            return Component.translatable("message.openchannel.antenna_everything", mast, gain);
+        }
+        if (antenna.frequencies().isEmpty()) {
+            return Component.translatable("message.openchannel.antenna_nothing", mast, gain);
+        }
+        StringJoiner list = new StringJoiner(", ");
+        antenna.frequencies().forEach(frequency -> list.add(frequency.format(3)));
+        return Component.translatable("message.openchannel.antenna_some", mast, gain, list.toString());
+    }
+}

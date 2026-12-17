@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "particle": "openchannel:block/radio_side",
+    "side": "openchannel:block/radio_side",
+    "end": "openchannel:block/radio_antenna"
+  }
+}

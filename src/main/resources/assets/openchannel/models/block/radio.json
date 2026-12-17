@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "openchannel:block/radio_side",
+    "front": "openchannel:block/radio_front",
+    "side": "openchannel:block/radio_side",
+    "antenna": "openchannel:block/radio_antenna"
+  },
+  "elements": [
+    {
+      "from": [2, 0, 4], "to": [14, 10, 12],
+      "faces": {
+        "north": {"uv": [2, 3, 14, 13], "texture": "#front"},
+        "south": {"uv": [2, 3, 14, 13], "texture": "#side"},
+        "east":  {"uv": [4, 3, 12, 13], "texture": "#side"},
+        "west":  {"uv": [4, 3, 12, 13], "texture": "#side"},
+        "up":    {"uv": [2, 4, 14, 12], "texture": "#side"},
+        "down":  {"uv": [2, 4, 14, 12], "texture": "#side", "cullface": "down"}
+      }
+    },
+    {
+      "from": [11, 10, 9], "to": [12, 16, 10],
+      "faces": {
+        "north": {"uv": [0, 0, 1, 6], "texture": "#antenna"},
+        "south": {"uv": [0, 0, 1, 6], "texture": "#antenna"},
+        "east":  {"uv": [0, 0, 1, 6], "texture": "#antenna"},
+        "west":  {"uv": [0, 0, 1, 6], "texture": "#antenna"},
+        "up":    {"uv": [0, 0, 1, 1], "texture": "#antenna"}
+      }
+    }
+  ]
+}

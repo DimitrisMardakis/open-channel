@@ -1,0 +1,14 @@
+{
+  "values": [
+    { "id": "#c:storage_blocks/iron", "required": false },
+    { "id": "#c:storage_blocks/gold", "required": false },
+    { "id": "#c:storage_blocks/copper", "required": false },
+    { "id": "#c:storage_blocks/netherite", "required": false },
+    "#minecraft:anvil",
+    "minecraft:iron_door",
+    "minecraft:iron_trapdoor",
+    "minecraft:iron_bars",
+    "minecraft:cauldron",
+    "minecraft:hopper"
+  ]
+}

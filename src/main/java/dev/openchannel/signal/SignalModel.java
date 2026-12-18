@@ -56,6 +56,14 @@ public record SignalModel(double transmitPowerDb, double clearMarginDb, double o
         return bandPlan != null && receiver != null;
     }
 
+    public double radioSizeLossDb(@Nullable Frequency frequency) {
+        return physical() ? AntennaSize.radioLossDb(frequency) : 0.0;
+    }
+
+    public double mastSizeLossDb(Antenna antenna, @Nullable Frequency frequency) {
+        return physical() ? AntennaSize.mastLossDb(antenna.mastBlocks(), frequency) : 0.0;
+    }
+
     public BandPlan.Band band(Frequency frequency) {
         return (bandPlan == null ? BandPlan.DEFAULT : bandPlan).band(frequency);
     }
@@ -95,8 +103,9 @@ public record SignalModel(double transmitPowerDb, double clearMarginDb, double o
         if (!physical()) {
             return transmitPowerDb - pathLossDbSquared(distanceSquared) - obstructionDb + gainDb;
         }
-        return receiver.transmitPowerDbm() + gainDb - freeSpaceLossDb(Math.sqrt(distanceSquared), frequency)
-                - obstructionDb;
+        double distance = Math.sqrt(distanceSquared);
+        return receiver.transmitPowerDbm() + gainDb - freeSpaceLossDb(distance, frequency)
+                - GroundWave.lossDb(distance, frequency) - obstructionDb;
     }
 
     public double marginDb(Vec3 from, Vec3 to, double obstructionDb, double gainDb, Frequency frequency) {

@@ -1,0 +1,6 @@
+{
+  "parent": "openchannel:block/test_lattice_cable_vertical",
+  "textures": {
+    "cable": "openchannel:block/test_cable_hardline"
+  }
+}

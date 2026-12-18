@@ -105,16 +105,17 @@ public final class BandPlanTests {
         check(helper, !snapshot.linksOf(speakerB).isEmpty(), "the stronger transmitter is heard");
 
         UUID amListener = UUID.randomUUID();
+        double amTower = dev.openchannel.signal.AntennaSize.radioLossDb(am);
         Vec3 amReceiver = new Vec3(1000, 64, 0);
         List<RadioNetwork.RadioDevice> amDevices = List.of(
-                new RadioNetwork.RadioDevice(UUID.randomUUID(), speakerA, Level.OVERWORLD, Vec3.ZERO, am, true, true),
-                new RadioNetwork.RadioDevice(UUID.randomUUID(), speakerB, Level.OVERWORLD, new Vec3(4000, 64, 0), am, true, false),
-                new RadioNetwork.RadioDevice(UUID.randomUUID(), amListener, Level.OVERWORLD, amReceiver, am, false, true));
+                new RadioNetwork.RadioDevice(UUID.randomUUID(), speakerA, Level.OVERWORLD, Vec3.ZERO, am, true, true, amTower),
+                new RadioNetwork.RadioDevice(UUID.randomUUID(), speakerB, Level.OVERWORLD, new Vec3(2800, 64, 0), am, true, false, amTower),
+                new RadioNetwork.RadioDevice(UUID.randomUUID(), amListener, Level.OVERWORLD, amReceiver, am, false, true, amTower));
         RadioNetwork.Snapshot amSnapshot = RadioNetwork.Snapshot.of(amDevices, List.of(), model, LinkLosses.NONE);
         check(helper, !amSnapshot.linksOf(speakerA).isEmpty(), "AM does not capture");
         List<RadioNetwork.RadioDevice> amClean = List.of(
-                new RadioNetwork.RadioDevice(UUID.randomUUID(), speakerA, Level.OVERWORLD, Vec3.ZERO, am, true, true),
-                new RadioNetwork.RadioDevice(UUID.randomUUID(), amListener, Level.OVERWORLD, amReceiver, am, false, true));
+                new RadioNetwork.RadioDevice(UUID.randomUUID(), speakerA, Level.OVERWORLD, Vec3.ZERO, am, true, true, amTower),
+                new RadioNetwork.RadioDevice(UUID.randomUUID(), amListener, Level.OVERWORLD, amReceiver, am, false, true, amTower));
         float clean = RadioNetwork.Snapshot.of(amClean, List.of(), model, LinkLosses.NONE)
                 .linksOf(speakerA).getFirst().quality();
         float interfered = amSnapshot.linksOf(speakerA).getFirst().quality();

@@ -189,6 +189,8 @@ public final class RadioNetwork {
                 return signal.quality(from.position(), to.position(), loss - gain);
             }
             Frequency frequency = from.frequency();
+            double sizeLoss = signal.radioSizeLossDb(frequency);
+            gain -= sizeLoss;
             double desired = signal.receivedPowerDbm(from.position(), to.position(), loss, gain, frequency);
             double strongestOther = Double.NEGATIVE_INFINITY;
             double interferencePower = 0.0;
@@ -199,7 +201,7 @@ public final class RadioNetwork {
                 if (!other.dimension().equals(from.dimension())) continue;
                 if (other.id().equals(to.id()) || other.holder().equals(to.holder())) continue;
                 double otherPower = signal.receivedPowerDbm(other.position(), to.position(),
-                        losses.lossDb(other, to), other.gainDb() + to.gainDb(), frequency);
+                        losses.lossDb(other, to), other.gainDb() + to.gainDb() - sizeLoss, frequency);
                 if (!(otherPower > -300.0)) continue;
                 interfered = true;
                 strongestOther = Math.max(strongestOther, otherPower);

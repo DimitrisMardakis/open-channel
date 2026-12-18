@@ -99,7 +99,8 @@ public final class PathTrace {
             return BuildingTrace.lossDb(blocks, materials, a, b, traceBlocks, fanBlocks, capDb, budget, frequencyMhz);
         }
         TerrainProfile ground = new TerrainProfile(blocks, a, b, wavelengthBlocks, traceBlocks,
-                settings.coarseCellBlocks(), settings.farEdges(), settings.maxFarSamples(), budget);
+                settings.coarseCellBlocks(), settings.farEdges(), settings.maxFarSamples(), budget,
+                settings.worldRadiusBlocks());
         if (!ground.available()) {
             return BuildingTrace.lossDb(blocks, materials, a, b, traceBlocks, fanBlocks, capDb, budget, frequencyMhz);
         }

@@ -1,0 +1,41 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "openchannel:block/test_lattice"
+      }
+    },
+    {
+      "when": {
+        "cable": "thin|shielded|hardline"
+      },
+      "apply": {
+        "model": "openchannel:block/test_lattice_cable_frame"
+      }
+    },
+    {
+      "when": {
+        "cable": "thin"
+      },
+      "apply": {
+        "model": "openchannel:block/test_lattice_cable_vertical_thin"
+      }
+    },
+    {
+      "when": {
+        "cable": "shielded"
+      },
+      "apply": {
+        "model": "openchannel:block/test_lattice_cable_vertical_shielded"
+      }
+    },
+    {
+      "when": {
+        "cable": "hardline"
+      },
+      "apply": {
+        "model": "openchannel:block/test_lattice_cable_vertical_hardline"
+      }
+    }
+  ]
+}

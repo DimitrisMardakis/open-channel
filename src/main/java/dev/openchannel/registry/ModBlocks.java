@@ -13,6 +13,7 @@ import dev.openchannel.block.MainframeBlock;
 import dev.openchannel.block.MainframeBlockEntity;
 import dev.openchannel.block.RadioBlock;
 import dev.openchannel.block.RadioBlockEntity;
+import dev.openchannel.block.TestLatticeBlock;
 import dev.openchannel.signal.Feeder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.item.BlockItem;
@@ -167,6 +168,17 @@ public final class ModBlocks {
 
     public static final DeferredItem<BlockItem> EQUIPMENT_RACK_ITEM =
             ITEMS.registerSimpleBlockItem("equipment_rack", EQUIPMENT_RACK, new Item.Properties());
+
+    public static final DeferredBlock<TestLatticeBlock> TEST_LATTICE = BLOCKS.registerBlock("test_lattice",
+            TestLatticeBlock::new,
+            BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.METAL)
+                    .strength(1.5f)
+                    .sound(SoundType.METAL)
+                    .noOcclusion());
+
+    public static final DeferredItem<BlockItem> TEST_LATTICE_ITEM =
+            ITEMS.registerSimpleBlockItem("test_lattice", TEST_LATTICE, new Item.Properties());
 
     public static final DeferredItem<BlockItem> DUPLEXER_ITEM =
             ITEMS.registerSimpleBlockItem("duplexer", DUPLEXER, new Item.Properties());

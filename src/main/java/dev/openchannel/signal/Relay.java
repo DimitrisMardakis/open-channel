@@ -82,9 +82,12 @@ public final class Relay {
         boolean there = a.mode().sendsOutward() && b.mode().hearsFromAir();
         boolean back = b.mode().sendsOutward() && a.mode().hearsFromAir();
         if (!there && !back) return;
-        float q = hop(a, b, frequency);
+        float q = there ? hop(a, b, frequency) : 0f;
+        float qBack = !back ? 0f
+                : there && signal.mastSizeLossDb(a, frequency) == signal.mastSizeLossDb(b, frequency) ? q
+                : hop(b, a, frequency);
         if (there) matrix[i][j] = q * keptThrough(a);
-        if (back) matrix[j][i] = q * keptThrough(b);
+        if (back) matrix[j][i] = qBack * keptThrough(b);
     }
 
     private float[][] matrix(@Nullable Frequency frequency) {
@@ -146,6 +149,10 @@ public final class Relay {
         return mayTalk ? a.gainDb(receiver, signal) : 0.0;
     }
 
+    private double handOffSizeLossDb(Antenna a, @Nullable Frequency frequency) {
+        return signal.mastSizeLossDb(a, frequency);
+    }
+
     private float keptThrough(Antenna a) {
         return (float) (1.0 - (a.duplexed() ? settings.duplexedHopLoss() : settings.hopLoss()));
     }
@@ -162,6 +169,7 @@ public final class Relay {
         Vec3 from = a.tip(), to = b.tip();
         double gain = a.gainDb(to, signal) + b.gainDb(from, signal);
         if (frequency != null && signal.physical()) {
+            gain -= signal.mastSizeLossDb(a, frequency);
             return signal.quality(from, to, losses.lossDb(dimension, a, b), gain, frequency);
         }
         if (signal.quality(signal.marginDb(from, to, -gain)) <= 0f) return 0f;
@@ -221,8 +229,10 @@ public final class Relay {
         for (int i = 0; i < n; i++) {
             if (!carries[i] || !antennas.get(i).mode().takesFromRadio()) continue;
             Antenna a = antennas.get(i);
+            double sizeLoss = signal.radioSizeLossDb(frequency);
             for (Vec3 from : transmitters) {
-                float q = signal.quality(from, a.tip(), entryLoss.applyAsDouble(a), a.gainDb(from, signal), frequency);
+                float q = signal.quality(from, a.tip(), entryLoss.applyAsDouble(a),
+                        a.gainDb(from, signal) - sizeLoss, frequency);
                 if (q > reach[i]) reach[i] = q;
             }
         }
@@ -322,7 +332,7 @@ public final class Relay {
             if (reach[i] <= 0f || !antennas.get(i).mode().givesToRadio()) continue;
             Antenna a = antennas.get(i);
             float whole = reach[i] * signal.quality(a.tip(), receiver, exitLoss.applyAsDouble(a),
-                    handOffGainDb(a, receiver), frequency);
+                    handOffGainDb(a, receiver) - handOffSizeLossDb(a, frequency), frequency);
             if (whole > best) {
                 best = whole;
                 last = i;
@@ -406,7 +416,8 @@ public final class Relay {
             Antenna a = antennas.get(i);
             if (!a.mode().givesToRadio()) continue;
             Vec3 tip = a.tip();
-            float last = signal.quality(tip, receiver, exitLoss.applyAsDouble(a), handOffGainDb(a, receiver), frequency);
+            float last = signal.quality(tip, receiver, exitLoss.applyAsDouble(a),
+                    handOffGainDb(a, receiver) - handOffSizeLossDb(a, frequency), frequency);
             float whole = reach[i] * last;
             if (whole > best) best = whole;
         }

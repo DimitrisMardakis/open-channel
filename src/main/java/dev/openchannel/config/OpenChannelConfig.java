@@ -7,6 +7,7 @@ import dev.openchannel.radio.FrequencyBand;
 import dev.openchannel.signal.BlockLoss;
 import dev.openchannel.signal.Escape;
 import dev.openchannel.signal.PathLossCache;
+import dev.openchannel.signal.TerrainProfile;
 import dev.openchannel.signal.SignalModel;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
@@ -33,6 +34,7 @@ public final class OpenChannelConfig {
     public static final ModConfigSpec.IntValue TRACE_BUDGET;
     public static final ModConfigSpec.BooleanValue TERRAIN_ENABLED;
     public static final ModConfigSpec.DoubleValue WAVELENGTH_BLOCKS;
+    public static final ModConfigSpec.DoubleValue WORLD_RADIUS_BLOCKS;
     public static final ModConfigSpec.BooleanValue REMEMBER_GROUND;
     public static final ModConfigSpec.BooleanValue ESTIMATE_UNGENERATED;
     public static final ModConfigSpec.IntValue TERRAIN_CELL_BLOCKS;
@@ -155,6 +157,10 @@ public final class OpenChannelConfig {
         WAVELENGTH_BLOCKS = builder
                 .comment("Fallback wavelength")
                 .defineInRange("wavelengthBlocks", PathLossCache.Settings.DEFAULTS.wavelengthBlocks(), 0.5, 30.0);
+        WORLD_RADIUS_BLOCKS = builder
+                .comment("Signals above 3 MHz treat the world as a planet this many blocks in radius, so the ground",
+                        "curves away and even towers on mountains lose sight of each other. 0 keeps it flat.")
+                .defineInRange("worldRadiusBlocks", TerrainProfile.WORLD_RADIUS_BLOCKS, 0.0, 1.0e9);
         REMEMBER_GROUND = builder
                 .comment("Remember the height of the ground in chunks that are loaded, so a link longer than the",
                         "loaded area still meets the hills between its two ends. Without this, unloaded land counts",
@@ -283,7 +289,8 @@ public final class OpenChannelConfig {
                 new Escape.Search(ESCAPE_BLOCKS.get(), TUNNEL_LOSS_PER_BLOCK.get(), ESCAPE_READS.get(),
                         ESCAPE_HOLD_TICKS.get()),
                 SCATTER_FLOOR_DB.get(), defaults.moveShare(), defaults.moveCapBlocks(), defaults.ageCapTicks(),
-                defaults.idleShare(), defaults.mastsPerRadio(), GROUND_REFLECTION.get(), BUILDING_REFLECTION.get());
+                defaults.idleShare(), defaults.mastsPerRadio(), GROUND_REFLECTION.get(), BUILDING_REFLECTION.get(),
+                WORLD_RADIUS_BLOCKS.get() > 0 ? WORLD_RADIUS_BLOCKS.get() : Double.POSITIVE_INFINITY);
     }
 
     public static int terrainCellBlocks() {

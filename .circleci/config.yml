@@ -9,6 +9,10 @@ jobs:
     steps:
       - checkout
 
+      - run:
+          name: Make Gradle wrapper executable
+          command: chmod +x ./gradlew
+
       - restore_cache:
           keys:
             - gradle-v1-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}-{{ checksum "gradle.properties" }}-{{ checksum "build.gradle" }}

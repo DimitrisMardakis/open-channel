@@ -48,23 +48,79 @@ public final class Relay {
         int n = this.antennas.size();
         this.between = new float[n][n];
         for (int i = 0; i < n; i++) {
-            Antenna a = this.antennas.get(i);
-            for (int j = i + 1; j < n; j++) {
-                Antenna b = this.antennas.get(j);
-                if (a.sharesSiteWith(b)) {
-                    float wire = a.mode().carriesOnward() && b.mode().carriesOnward() ? downTheWire(a, b) : 0f;
-                    between[i][j] = wire;
-                    between[j][i] = wire;
-                    continue;
-                }
-                boolean there = a.mode().sendsOutward() && b.mode().hearsFromAir();
-                boolean back = b.mode().sendsOutward() && a.mode().hearsFromAir();
-                if (!there && !back) continue;
-                float q = hop(a, b);
-                if (there) between[i][j] = q * keptThrough(a);
-                if (back) between[j][i] = q * keptThrough(b);
+            for (int j = i + 1; j < n; j++) pair(i, j);
+        }
+    }
+
+    private Relay(Relay from, List<Antenna> antennas) {
+        this.antennas = List.copyOf(antennas);
+        this.dimension = from.dimension;
+        this.signal = from.signal;
+        this.losses = from.losses;
+        this.settings = from.settings;
+        this.between = new float[from.between.length][];
+        for (int i = 0; i < between.length; i++) between[i] = from.between[i].clone();
+    }
+
+    private void pair(int i, int j) {
+        Antenna a = antennas.get(i), b = antennas.get(j);
+        between[i][j] = 0f;
+        between[j][i] = 0f;
+        if (a.sharesSiteWith(b)) {
+            float wire = a.mode().carriesOnward() && b.mode().carriesOnward() ? downTheWire(a, b) : 0f;
+            between[i][j] = wire;
+            between[j][i] = wire;
+            return;
+        }
+        boolean there = a.mode().sendsOutward() && b.mode().hearsFromAir();
+        boolean back = b.mode().sendsOutward() && a.mode().hearsFromAir();
+        if (!there && !back) return;
+        float q = hop(a, b);
+        if (there) between[i][j] = q * keptThrough(a);
+        if (back) between[j][i] = q * keptThrough(b);
+    }
+
+    @Nullable
+    public Relay updated(List<Antenna> now, java.util.Set<UUID> lossesChanged) {
+        int n = antennas.size();
+        if (now.size() != n) return null;
+        boolean[] redo = new boolean[n];
+        List<Antenna> kept = new ArrayList<>(antennas);
+        boolean any = false;
+        for (int i = 0; i < n; i++) {
+            Antenna then = antennas.get(i), is = now.get(i);
+            if (!sameStanding(then, is)) return null;
+            if (movedApart(then, is, settings.restBlocks())) {
+                kept.set(i, is);
+                redo[i] = true;
+                any = true;
+            } else if (lossesChanged.contains(is.id())) {
+                redo[i] = true;
+                any = true;
             }
         }
+        if (!any) return this;
+        Relay next = new Relay(this, kept);
+        for (int i = 0; i < n; i++) {
+            if (!redo[i]) continue;
+            for (int j = 0; j < n; j++) {
+                if (j == i || (redo[j] && j < i)) continue;
+                if (i < j) next.pair(i, j);
+                else next.pair(j, i);
+            }
+        }
+        return next;
+    }
+
+    private static boolean sameStanding(Antenna then, Antenna is) {
+        return then.id().equals(is.id()) && then.mode() == is.mode() && then.duplexed() == is.duplexed()
+                && java.util.Objects.equals(then.cabled(), is.cabled());
+    }
+
+    public static boolean movedApart(Antenna then, Antenna is, double restBlocks) {
+        double slack = restBlocks * restBlocks;
+        return then.controller().distanceToSqr(is.controller()) > slack
+                || then.tip().distanceToSqr(is.tip()) > slack || !sameAim(then, is);
     }
 
     private double handOffGainDb(Antenna a, Vec3 receiver) {
@@ -89,14 +145,9 @@ public final class Relay {
 
     public static boolean stillDescribes(List<Antenna> was, List<Antenna> now, Settings settings) {
         if (was.size() != now.size()) return false;
-        double slack = settings.restBlocks() * settings.restBlocks();
         for (int i = 0; i < was.size(); i++) {
             Antenna then = was.get(i), is = now.get(i);
-            if (!then.id().equals(is.id())) return false;
-            if (then.controller().distanceToSqr(is.controller()) > slack) return false;
-            if (then.tip().distanceToSqr(is.tip()) > slack) return false;
-            if (!sameAim(then, is)) return false;
-            if (!java.util.Objects.equals(then.cabled(), is.cabled())) return false;
+            if (!sameStanding(then, is) || movedApart(then, is, settings.restBlocks())) return false;
         }
         return true;
     }
@@ -162,7 +213,7 @@ public final class Relay {
             Antenna a = antennas.get(i);
             carries[i] = a.passes(frequency);
             if (!carries[i] || a.cabled() == null || !a.cabled().siteId().equals(siteId)) continue;
-            if (!a.mode().carriesOnward()) continue;
+            if (!a.mode().carriesOnward() && a.mode() != AntennaMode.ENDPOINT) continue;
             reach[i] = signal.quality(signal.transmitPowerDb() - feedLossDb - a.landlineDb());
             byWire[i] = reach[i] > 0f;
         }

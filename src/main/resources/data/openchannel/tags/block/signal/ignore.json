@@ -1,5 +1,9 @@
 {
   "values": [
-    "openchannel:radio"
+    "openchannel:radio",
+    "openchannel:antenna",
+    "openchannel:antenna_mast",
+    "openchannel:shielded_mast",
+    "openchannel:hardline_mast"
   ]
 }

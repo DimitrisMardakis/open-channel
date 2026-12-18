@@ -23,12 +23,18 @@ import java.util.UUID;
 public final class AntennaWindow {
     private static final int REFRESH_TICKS = 20;
 
-    private static final Map<UUID, BlockPos> WATCHING = new java.util.HashMap<>();
+    private static final double FOLLOW_BLOCKS = 1.0;
+
+    private record Watch(BlockPos at, @Nullable Vec3 where) {}
+
+    private static final Map<UUID, Watch> WATCHING = new java.util.HashMap<>();
 
     private AntennaWindow() {}
 
     public static void open(ServerPlayer player, AntennaBlockEntity antenna) {
-        WATCHING.put(player.getUUID(), antenna.getBlockPos().immutable());
+        BlockPos at = antenna.getBlockPos().immutable();
+        WATCHING.put(player.getUUID(), new Watch(at,
+                dev.openchannel.world.BlockAnchors.current().worldPosition(player.serverLevel(), at)));
         send(player, antenna);
     }
 
@@ -43,8 +49,8 @@ public final class AntennaWindow {
 
     public static void refresh(ServerLevel level, BlockPos at) {
         if (WATCHING.isEmpty()) return;
-        for (Map.Entry<UUID, BlockPos> watching : WATCHING.entrySet()) {
-            if (!watching.getValue().equals(at)) continue;
+        for (Map.Entry<UUID, Watch> watching : WATCHING.entrySet()) {
+            if (!watching.getValue().at().equals(at)) continue;
             ServerPlayer player = level.getServer().getPlayerList().getPlayer(watching.getKey());
             if (player != null && level.getBlockEntity(at) instanceof AntennaBlockEntity antenna) {
                 send(player, antenna);
@@ -55,17 +61,31 @@ public final class AntennaWindow {
     public static void tick(net.minecraft.server.MinecraftServer server) {
         if (WATCHING.isEmpty() || server.getTickCount() % REFRESH_TICKS != 0) return;
         List<UUID> gone = new ArrayList<>();
-        for (Map.Entry<UUID, BlockPos> watching : WATCHING.entrySet()) {
+        for (Map.Entry<UUID, Watch> watching : WATCHING.entrySet()) {
             ServerPlayer player = server.getPlayerList().getPlayer(watching.getKey());
             if (player == null) {
                 gone.add(watching.getKey());
                 continue;
             }
-            AntennaView view = viewOf(player, player.serverLevel().getBlockEntity(watching.getValue())
-                    instanceof AntennaBlockEntity antenna ? antenna : null, watching.getValue());
+            Watch watch = follow(player.serverLevel(), watching.getValue());
+            watching.setValue(watch);
+            AntennaView view = viewOf(player, player.serverLevel().getBlockEntity(watch.at())
+                    instanceof AntennaBlockEntity antenna ? antenna : null, watch.at());
             if (view != null) PacketDistributor.sendToPlayer(player, view);
         }
         gone.forEach(WATCHING::remove);
+    }
+
+    private static Watch follow(ServerLevel level, Watch watch) {
+        dev.openchannel.world.BlockAnchor anchor = dev.openchannel.world.BlockAnchors.current();
+        if (level.getBlockEntity(watch.at()) instanceof AntennaBlockEntity) {
+            Vec3 where = anchor.worldPosition(level, watch.at());
+            return where == null ? watch : new Watch(watch.at(), where);
+        }
+        if (watch.where() == null) return watch;
+        BlockPos moved = AntennaStore.of(level).nearestTo(level, watch.where(), FOLLOW_BLOCKS);
+        if (moved == null || !(level.getBlockEntity(moved) instanceof AntennaBlockEntity)) return watch;
+        return new Watch(moved.immutable(), anchor.worldPosition(level, moved));
     }
 
     @Nullable

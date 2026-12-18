@@ -274,6 +274,12 @@ public final class AntennaStore extends SavedData {
         return withinCapacity(level, out);
     }
 
+    public List<UUID> ids() {
+        List<UUID> out = new ArrayList<>(byPos.size());
+        for (Entry entry : byPos.values()) out.add(entry.id());
+        return out;
+    }
+
     public boolean stationLeftOff(UUID station) {
         return stationsLeftOff.contains(station);
     }
@@ -363,6 +369,23 @@ public final class AntennaStore extends SavedData {
         List<Antenna> out = new ArrayList<>(all.size());
         for (Antenna antenna : all) out.add(evicted.contains(antenna.id()) ? antenna.standingAlone() : antenna);
         return out;
+    }
+
+    @Nullable
+    public BlockPos nearestTo(ServerLevel level, Vec3 where, double within) {
+        BlockAnchor anchor = BlockAnchors.current();
+        BlockPos best = null;
+        double bestSquared = within * within;
+        for (Entry entry : byPos.values()) {
+            Vec3 foot = anchor.worldPosition(level, entry.at());
+            if (foot == null) continue;
+            double apart = foot.distanceToSqr(where);
+            if (apart <= bestSquared) {
+                bestSquared = apart;
+                best = entry.at();
+            }
+        }
+        return best;
     }
 
     @Nullable

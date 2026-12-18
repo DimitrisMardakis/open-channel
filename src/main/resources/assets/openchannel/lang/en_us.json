@@ -64,7 +64,7 @@
   "mode.openchannel.relaying": "Relay",
   "mode.openchannel.off.hint": "Dead. Nothing reaches through it, into it, or out of it.",
   "mode.openchannel.listening.hint": "Hands what it hears to radios beside it, but sends nothing outward. A listening post.",
-  "mode.openchannel.endpoint.hint": "Serves the radios around it both ways, but will not carry anyone else's traffic onward.",
+  "mode.openchannel.endpoint.hint": "Serves the radios around it both ways, and plays its own mainframe's stations, but will not carry anyone else's traffic onward.",
   "mode.openchannel.relaying.hint": "Carries everything it is set to pass, to and from radios and onward along the chain.",
   "structure.openchannel.good": "Built properly.",
   "structure.openchannel.no_mast": "No mast: stack antenna mast on top of this block.",

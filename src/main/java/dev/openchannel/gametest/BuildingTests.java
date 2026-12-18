@@ -66,6 +66,13 @@ public final class BuildingTests {
         check(helper, LOSS.lossPerBlock(Blocks.WATER.defaultBlockState()) == 10f, "water");
         check(helper, LOSS.lossPerBlock(Blocks.SHORT_GRASS.defaultBlockState()) == 0f, "grass you walk through is free");
         check(helper, LOSS.lossPerBlock(ModBlocks.RADIO.get().defaultBlockState()) == 0f, "radios never block radios");
+        for (var mast : List.of(ModBlocks.ANTENNA.get(), ModBlocks.ANTENNA_MAST.get(), ModBlocks.SHIELDED_MAST.get(),
+                ModBlocks.HARDLINE_MAST.get())) {
+            check(helper, LOSS.lossPerBlock(mast.defaultBlockState()) == 0f,
+                    "a mast never shadows radio, not even its own: " + mast);
+        }
+        check(helper, LOSS.lossPerBlock(ModBlocks.SECTOR_PANEL.get().defaultBlockState()) > 0f,
+                "but a sector panel is a solid plate");
 
         BlockState slab = Blocks.STONE_SLAB.defaultBlockState();
         check(helper, LOSS.lossPerBlock(slab) == 8f, "a slab is stone where the line passes through it");
@@ -207,6 +214,53 @@ public final class BuildingTests {
     private static PathLossCache.Stats weigh(List<RadioDevice> devices) {
         return new PathLossCache().update(Snapshot.of(devices, List.of(), MODEL), d -> (x, y, z) -> Blocks.AIR.defaultBlockState(), LOSS,
                 ROOMY, id -> false, 0);
+    }
+
+    @GameTest(template = "empty")
+    public static void sealingARoomIsFeltOnTheNextTick(GameTestHelper helper) {
+        java.util.Set<BlockPos> walls = new java.util.HashSet<>();
+        BlockSource world = new BlockSource() {
+            @Override
+            public BlockState get(int x, int y, int z) {
+                return walls.contains(new BlockPos(x, y, z)) ? Blocks.IRON_BLOCK.defaultBlockState() : AIR;
+            }
+
+            @Override
+            public int surface(int x, int z) {
+                return walls.contains(new BlockPos(x, 68, z)) ? 69 : NO_SURFACE;
+            }
+        };
+        RadioDevice inside = new RadioDevice(UUID.randomUUID(), UUID.randomUUID(), Level.OVERWORLD,
+                new Vec3(0.5, 65.5, 0.5), Frequency.ofHundredths(5000), true, true);
+        dev.openchannel.signal.Antenna mast = dev.openchannel.signal.Antenna.upright(UUID.randomUUID(),
+                Level.OVERWORLD, new Vec3(200, 64, 0), 10, Set.of(Frequency.ofHundredths(5000)), false);
+        dev.openchannel.signal.Relay relay = new dev.openchannel.signal.Relay(List.of(mast), Level.OVERWORLD, MODEL,
+                dev.openchannel.signal.PathLosses.NONE, dev.openchannel.signal.Relay.Settings.DEFAULTS);
+        Snapshot snapshot = Snapshot.of(List.of(inside), List.of(), MODEL)
+                .withRelays(java.util.Map.of(Level.OVERWORLD, relay));
+        PathLossCache cache = new PathLossCache();
+        PathLossCache.Settings settings = PathLossCache.Settings.DEFAULTS;
+        cache.update(snapshot, d -> world, LOSS, settings, id -> false, 0);
+        check(helper, cache.coverLossDb(inside) == 0f, "in the open, no cover: " + cache.coverLossDb(inside));
+
+        for (int x = -2; x <= 2; x++) {
+            for (int y = 63; y <= 68; y++) {
+                for (int z = -2; z <= 2; z++) {
+                    if (Math.abs(x) == 2 || Math.abs(z) == 2 || y == 63 || y == 68) walls.add(new BlockPos(x, y, z));
+                }
+            }
+        }
+        cache.blockChanged(2, 65, 0, settings);
+        cache.update(snapshot, d -> world, LOSS, settings, id -> false, 1);
+        check(helper, cache.coverLossDb(inside) >= 30f, "sealed in iron, felt on the very next tick: "
+                + cache.coverLossDb(inside));
+
+        walls.remove(new BlockPos(2, 65, 0));
+        cache.blockChanged(2, 65, 0, settings);
+        cache.update(snapshot, d -> world, LOSS, settings, id -> false, 2);
+        check(helper, cache.coverLossDb(inside) < 30f, "and a block knocked out is felt as quickly: "
+                + cache.coverLossDb(inside));
+        helper.succeed();
     }
 
     @GameTest(template = "empty")

@@ -10,6 +10,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.UUID;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.ToDoubleFunction;
 
 public final class Relay {
@@ -37,6 +39,7 @@ public final class Relay {
     private final PathLosses losses;
     private final Settings settings;
     private final float[][] between;
+    private final Map<Frequency, float[][]> matrices = new ConcurrentHashMap<>();
 
     public Relay(List<Antenna> antennas, ResourceKey<Level> dimension, SignalModel signal, PathLosses losses,
                  Settings settings) {
@@ -63,21 +66,36 @@ public final class Relay {
     }
 
     private void pair(int i, int j) {
+        pair(between, i, j, null);
+    }
+
+    private void pair(float[][] matrix, int i, int j, @Nullable Frequency frequency) {
         Antenna a = antennas.get(i), b = antennas.get(j);
-        between[i][j] = 0f;
-        between[j][i] = 0f;
+        matrix[i][j] = 0f;
+        matrix[j][i] = 0f;
         if (a.sharesSiteWith(b)) {
             float wire = a.mode().carriesOnward() && b.mode().carriesOnward() ? downTheWire(a, b) : 0f;
-            between[i][j] = wire;
-            between[j][i] = wire;
+            matrix[i][j] = wire;
+            matrix[j][i] = wire;
             return;
         }
         boolean there = a.mode().sendsOutward() && b.mode().hearsFromAir();
         boolean back = b.mode().sendsOutward() && a.mode().hearsFromAir();
         if (!there && !back) return;
-        float q = hop(a, b);
-        if (there) between[i][j] = q * keptThrough(a);
-        if (back) between[j][i] = q * keptThrough(b);
+        float q = hop(a, b, frequency);
+        if (there) matrix[i][j] = q * keptThrough(a);
+        if (back) matrix[j][i] = q * keptThrough(b);
+    }
+
+    private float[][] matrix(@Nullable Frequency frequency) {
+        if (frequency == null || !signal.physical()) return between;
+        return matrices.computeIfAbsent(frequency, key -> {
+            float[][] out = new float[antennas.size()][antennas.size()];
+            for (int i = 0; i < antennas.size(); i++) {
+                for (int j = i + 1; j < antennas.size(); j++) pair(out, i, j, key);
+            }
+            return out;
+        });
     }
 
     @Nullable
@@ -137,8 +155,15 @@ public final class Relay {
     }
 
     private float hop(Antenna a, Antenna b) {
+        return hop(a, b, null);
+    }
+
+    private float hop(Antenna a, Antenna b, @Nullable Frequency frequency) {
         Vec3 from = a.tip(), to = b.tip();
         double gain = a.gainDb(to, signal) + b.gainDb(from, signal);
+        if (frequency != null && signal.physical()) {
+            return signal.quality(from, to, losses.lossDb(dimension, a, b), gain, frequency);
+        }
         if (signal.quality(signal.marginDb(from, to, -gain)) <= 0f) return 0f;
         return signal.quality(from, to, losses.lossDb(dimension, a, b), gain);
     }
@@ -197,11 +222,11 @@ public final class Relay {
             if (!carries[i] || !antennas.get(i).mode().takesFromRadio()) continue;
             Antenna a = antennas.get(i);
             for (Vec3 from : transmitters) {
-                float q = signal.quality(from, a.tip(), entryLoss.applyAsDouble(a), a.gainDb(from, signal));
+                float q = signal.quality(from, a.tip(), entryLoss.applyAsDouble(a), a.gainDb(from, signal), frequency);
                 if (q > reach[i]) reach[i] = q;
             }
         }
-        return spread(reach, byWire, carries, cameFrom);
+        return spread(reach, byWire, carries, cameFrom, frequency);
     }
 
     public float[] reachFromSite(UUID siteId, Frequency frequency, double feedLossDb) {
@@ -217,12 +242,14 @@ public final class Relay {
             reach[i] = signal.quality(signal.transmitPowerDb() - feedLossDb - a.landlineDb());
             byWire[i] = reach[i] > 0f;
         }
-        return spread(reach, byWire, carries, null);
+        return spread(reach, byWire, carries, null, frequency);
     }
 
-    private float[] spread(float[] reach, boolean[] byWire, boolean[] carries, int @Nullable [] cameFrom) {
+    private float[] spread(float[] reach, boolean[] byWire, boolean[] carries, int @Nullable [] cameFrom,
+                           Frequency frequency) {
         int n = antennas.size();
-        settleWires(reach, byWire, carries, cameFrom);
+        float[][] links = matrix(frequency);
+        settleWires(reach, byWire, carries, cameFrom, links);
 
         for (int hop = 0; hop < settings.maxHops(); hop++) {
             float[] next = reach.clone();
@@ -233,10 +260,10 @@ public final class Relay {
                 Antenna a = antennas.get(i);
                 boolean mayTalk = byWire[i] || a.duplexed();
                 for (int j = 0; j < n; j++) {
-                    if (i == j || !carries[j] || between[i][j] <= 0f) continue;
+                    if (i == j || !carries[j] || links[i][j] <= 0f) continue;
                     if (a.sharesSiteWith(antennas.get(j))) continue;
                     if (!mayTalk) continue;
-                    float through = reach[i] * between[i][j];
+                    float through = reach[i] * links[i][j];
                     if (through > next[j]) {
                         next[j] = through;
                         nextWire[j] = false;
@@ -247,13 +274,14 @@ public final class Relay {
             }
             reach = next;
             byWire = nextWire;
-            settleWires(reach, byWire, carries, cameFrom);
+            settleWires(reach, byWire, carries, cameFrom, links);
             if (!better) break;
         }
         return reach;
     }
 
-    private void settleWires(float[] reach, boolean[] byWire, boolean[] carries, int @Nullable [] cameFrom) {
+    private void settleWires(float[] reach, boolean[] byWire, boolean[] carries, int @Nullable [] cameFrom,
+                             float[][] links) {
         int n = antennas.size();
         boolean again = true;
         while (again) {
@@ -263,9 +291,9 @@ public final class Relay {
                 Antenna a = antennas.get(i);
                 if (a.cabled() == null) continue;
                 for (int j = 0; j < n; j++) {
-                    if (i == j || !carries[j] || between[i][j] <= 0f) continue;
+                    if (i == j || !carries[j] || links[i][j] <= 0f) continue;
                     if (!a.sharesSiteWith(antennas.get(j))) continue;
-                    float through = reach[i] * between[i][j];
+                    float through = reach[i] * links[i][j];
                     if (through > reach[j]) {
                         reach[j] = through;
                         byWire[j] = true;
@@ -294,7 +322,7 @@ public final class Relay {
             if (reach[i] <= 0f || !antennas.get(i).mode().givesToRadio()) continue;
             Antenna a = antennas.get(i);
             float whole = reach[i] * signal.quality(a.tip(), receiver, exitLoss.applyAsDouble(a),
-                    handOffGainDb(a, receiver));
+                    handOffGainDb(a, receiver), frequency);
             if (whole > best) {
                 best = whole;
                 last = i;
@@ -367,17 +395,26 @@ public final class Relay {
     }
 
     public float bestTo(float[] reach, Vec3 receiver, ToDoubleFunction<Antenna> exitLoss) {
+        return bestTo(reach, receiver, exitLoss, null);
+    }
+
+    public float bestTo(float[] reach, Vec3 receiver, ToDoubleFunction<Antenna> exitLoss,
+                        @Nullable Frequency frequency) {
         float best = 0f;
         for (int i = 0; i < antennas.size(); i++) {
             if (reach[i] <= best) continue;
             Antenna a = antennas.get(i);
             if (!a.mode().givesToRadio()) continue;
             Vec3 tip = a.tip();
-            float last = signal.quality(tip, receiver, exitLoss.applyAsDouble(a), handOffGainDb(a, receiver));
+            float last = signal.quality(tip, receiver, exitLoss.applyAsDouble(a), handOffGainDb(a, receiver), frequency);
             float whole = reach[i] * last;
             if (whole > best) best = whole;
         }
         return best;
+    }
+
+    public float bestTo(float[] reach, Vec3 receiver, Frequency frequency) {
+        return bestTo(reach, receiver, mast -> 0.0, frequency);
     }
 
     public List<Antenna> antennas() {

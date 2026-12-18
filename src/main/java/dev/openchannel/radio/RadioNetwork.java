@@ -130,16 +130,27 @@ public final class RadioNetwork {
 
             List<RadioDevice> transmitters = byHolder.getOrDefault(speaker, List.of());
             if (transmitters.isEmpty()) return List.of();
+            long now = System.currentTimeMillis();
+            Map<Frequency, List<RadioDevice>> active = new HashMap<>();
 
             Map<RadioDevice, LinkQuality> best = new HashMap<>();
             for (RadioDevice from : transmitters) {
                 if (!from.transmits()) continue;
+                List<RadioDevice> activeOnFrequency = signal.physical()
+                        ? active.computeIfAbsent(from.frequency(), frequency -> {
+                            List<RadioDevice> heard = new ArrayList<>();
+                            for (RadioDevice device : byFrequency.getOrDefault(frequency, List.of())) {
+                                if (device.transmits() && device.holder() != null
+                                        && SPEAKERS.isActive(device.holder(), now)) heard.add(device);
+                            }
+                            return heard;
+                        })
+                        : List.of();
                 for (RadioDevice to : byFrequency.getOrDefault(from.frequency(), List.of())) {
                     if (!to.receives()) continue;
                     if (speaker.equals(to.holder())) continue;
                     if (!to.dimension().equals(from.dimension())) continue;
-                    float quality = signal.quality(from.position(), to.position(),
-                            losses.lossDb(from, to) - from.gainDb() - to.gainDb());
+                    float quality = directQuality(from, to, activeOnFrequency);
                     if (quality > 0f) {
                         float pitch = RadioDoppler.audioPitch(from.position(), from.velocity(), to.position(),
                                 to.velocity(), dev.openchannel.config.OpenChannelConfig.audioPitchExaggeration());
@@ -156,7 +167,7 @@ public final class RadioNetwork {
                         if (speaker.equals(to.holder())) continue;
                         if (!to.dimension().equals(from.dimension())) continue;
                         float quality = relay.bestTo(reach, to.position(),
-                                mast -> losses.entryLossDb(to, mast) - to.gainDb());
+                                mast -> losses.entryLossDb(to, mast) - to.gainDb(), from.frequency());
                         if (quality > 0f) {
                             float pitch = RadioDoppler.audioPitch(from.position(), from.velocity(), to.position(),
                                     to.velocity(), dev.openchannel.config.OpenChannelConfig.audioPitchExaggeration());
@@ -169,6 +180,41 @@ public final class RadioNetwork {
             List<Link> links = new ArrayList<>(best.size());
             best.forEach((device, result) -> links.add(new Link(device, result.quality(), result.pitch())));
             return links;
+        }
+
+        private float directQuality(RadioDevice from, RadioDevice to, List<RadioDevice> activeTransmitters) {
+            double loss = losses.lossDb(from, to);
+            double gain = from.gainDb() + to.gainDb();
+            if (!signal.physical()) {
+                return signal.quality(from.position(), to.position(), loss - gain);
+            }
+            Frequency frequency = from.frequency();
+            double desired = signal.receivedPowerDbm(from.position(), to.position(), loss, gain, frequency);
+            double strongestOther = Double.NEGATIVE_INFINITY;
+            double interferencePower = 0.0;
+            boolean interfered = false;
+            for (RadioDevice other : activeTransmitters) {
+                if (!other.transmits() || other.holder() == null || other.id().equals(from.id())) continue;
+                if (other.holder().equals(from.holder())) continue;
+                if (!other.dimension().equals(from.dimension())) continue;
+                if (other.id().equals(to.id()) || other.holder().equals(to.holder())) continue;
+                double otherPower = signal.receivedPowerDbm(other.position(), to.position(),
+                        losses.lossDb(other, to), other.gainDb() + to.gainDb(), frequency);
+                if (!(otherPower > -300.0)) continue;
+                interfered = true;
+                strongestOther = Math.max(strongestOther, otherPower);
+                interferencePower += Math.pow(10.0, otherPower / 10.0);
+            }
+            if (!interfered) return signal.quality(from.position(), to.position(), loss, gain, frequency);
+            Modulation modulation = signal.modulation(frequency);
+            double capture = modulation.captureThresholdDb();
+            if (modulation.captures() && strongestOther > desired + capture) return 0f;
+            if (modulation.captures() && desired >= strongestOther + capture) {
+                return signal.quality(from.position(), to.position(), loss, gain, frequency);
+            }
+            double interferenceDbm = interferencePower <= 0.0 ? Double.NEGATIVE_INFINITY
+                    : 10.0 * Math.log10(interferencePower);
+            return signal.qualityWithInterference(desired, interferenceDbm, frequency);
         }
 
         public Set<UUID> listeningPlayersOf(UUID speaker) {

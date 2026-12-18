@@ -3,6 +3,7 @@ package dev.openchannel.client;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.network.RadioPayloads;
 import dev.openchannel.radio.Frequency;
+import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.FrequencyBand;
 import dev.openchannel.radio.FrequencyInput;
 import dev.openchannel.radio.RadioPresets;
@@ -179,7 +180,9 @@ public class FrequencyScreen extends Screen {
 
         graphics.drawString(font, title, centerX - font.width(title) / 2, y + 6, COLOR_LABEL, false);
 
-        String digits = input.display();
+        RadioState radio = radio();
+        Frequency shown = inputValid() ? input.frequency() : radio == null ? null : currentFrequency(radio);
+        String digits = inputValid() && shown != null ? BandPlan.DEFAULT.display(shown) : input.display();
         float scale = 2.0f;
         graphics.pose().pushPose();
         graphics.pose().translate(centerX - font.width(digits) * scale / 2f + 1,
@@ -188,11 +191,11 @@ public class FrequencyScreen extends Screen {
         graphics.drawString(font, digits, 0, 0, inputValid() ? COLOR_DIGITS : COLOR_DIGITS_INVALID, true);
         graphics.pose().popPose();
 
-        RadioState radio = radio();
         Component info = inputValid()
                 ? Component.translatable("screen.openchannel.current",
-                        radio == null ? "-" : currentFrequency(radio).toString())
-                : Component.translatable("screen.openchannel.band", band.minimum().toString(), band.maximum().toString());
+                        radio == null ? "-" : BandPlan.DEFAULT.display(currentFrequency(radio)))
+                : Component.translatable("screen.openchannel.band", BandPlan.DEFAULT.format(band.minimum()),
+                BandPlan.DEFAULT.format(band.maximum()));
         graphics.drawString(font, info, centerX - font.width(info) / 2, y + DISPLAY_TOP + DISPLAY_HEIGHT + 4,
                 inputValid() ? COLOR_LABEL : COLOR_LABEL_INVALID, false);
     }
@@ -264,7 +267,7 @@ public class FrequencyScreen extends Screen {
             Optional<Frequency> saved = saved();
             RadioState radio = radio();
             boolean tunedHere = saved.isPresent() && radio != null && saved.get().equals(currentFrequency(radio));
-            String text = saved.map(Frequency::toString).orElse("-");
+            String text = saved.map(BandPlan.DEFAULT::formatNumber).orElse("-");
             int color = saved.isEmpty() ? COLOR_PRESET_EMPTY : tunedHere ? COLOR_PRESET_ACTIVE : COLOR_DIGITS;
             graphics.drawString(font, text, getX() + (width - font.width(text)) / 2 + 1,
                     getY() + (height - font.lineHeight) / 2 + 1, color, saved.isPresent());
@@ -273,9 +276,10 @@ public class FrequencyScreen extends Screen {
         }
 
         private void updateTooltip(Optional<Frequency> saved) {
-            String save = toSave().map(Frequency::toString).orElse("-");
+            String save = toSave().map(BandPlan.DEFAULT::display).orElse("-");
             Component tooltip = saved.isPresent()
-                    ? Component.translatable("screen.openchannel.preset_filled", slot + 1, saved.get().toString(), save)
+                    ? Component.translatable("screen.openchannel.preset_filled", slot + 1,
+                    BandPlan.DEFAULT.display(saved.get()), save)
                     : Component.translatable("screen.openchannel.preset_empty", slot + 1, save);
             if (!tooltip.equals(lastTooltip)) {
                 setTooltip(Tooltip.create(tooltip));

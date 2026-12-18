@@ -1,5 +1,6 @@
 {
   "item.openchannel.handheld_radio": "Handheld Radio",
+  "itemGroup.openchannel": "Open Channel",
   "block.openchannel.radio": "Radio",
   "tooltip.openchannel.frequency": "Frequency: %s",
   "tooltip.openchannel.presets": "Presets: %s",

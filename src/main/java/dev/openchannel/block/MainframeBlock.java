@@ -1,12 +1,19 @@
 package dev.openchannel.block;
 
+import com.mojang.serialization.MapCodec;
+import dev.openchannel.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.LevelReader;
-import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.BaseEntityBlock;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -14,9 +21,35 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
-public class MainframeBlock extends Block {
+public class MainframeBlock extends BaseEntityBlock {
+    public static final MapCodec<MainframeBlock> CODEC = simpleCodec(MainframeBlock::new);
+
     public MainframeBlock(Properties properties) {
         super(properties);
+    }
+
+    @Override
+    protected MapCodec<? extends BaseEntityBlock> codec() {
+        return CODEC;
+    }
+
+    @Override
+    protected RenderShape getRenderShape(BlockState state) {
+        return RenderShape.MODEL;
+    }
+
+    @Nullable
+    @Override
+    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return new MainframeBlockEntity(pos, state);
+    }
+
+    @Nullable
+    @Override
+    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state,
+                                                                  BlockEntityType<T> type) {
+        if (level.isClientSide) return null;
+        return createTickerHelper(type, ModBlocks.MAINFRAME_BLOCK_ENTITY.get(), MainframeBlockEntity::serverTick);
     }
 
     public static UUID siteIdAt(ResourceKey<Level> dimension, BlockPos at) {
@@ -31,6 +64,23 @@ public class MainframeBlock extends Block {
 
     public static int capacityAt(LevelReader level, BlockPos mainframe) {
         if (!(level.getBlockState(mainframe).getBlock() instanceof MainframeBlock)) return 0;
+        int local = racksAt(level, mainframe);
+        if (!(level.getBlockEntity(mainframe) instanceof MainframeBlockEntity cabinet)) return local;
+        if (!cabinet.powered()) return 0;
+        return Math.min(MOST_RACKS, local + cabinet.wiredRacks());
+    }
+
+    public static int racksFor(LevelReader level, BlockPos mainframe) {
+        int local = racksAt(level, mainframe);
+        if (!(level.getBlockEntity(mainframe) instanceof MainframeBlockEntity cabinet)) return local;
+        return Math.min(MOST_RACKS, local + cabinet.wiredRacks());
+    }
+
+    public static int racksAt(LevelReader level, BlockPos mainframe) {
+        return localRacks(level, mainframe).size();
+    }
+
+    public static Set<BlockPos> localRacks(LevelReader level, BlockPos mainframe) {
         Set<BlockPos> racks = new HashSet<>();
         Deque<BlockPos> queue = new ArrayDeque<>();
         queue.add(mainframe);
@@ -43,7 +93,7 @@ public class MainframeBlock extends Block {
                 queue.add(next);
             }
         }
-        return racks.size();
+        return racks;
     }
 
     @Override

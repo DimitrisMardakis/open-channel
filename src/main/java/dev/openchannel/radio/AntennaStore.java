@@ -48,6 +48,7 @@ public final class AntennaStore extends SavedData {
     private static final String TAG_DUPLEXER = "duplexer";
     private static final String TAG_PANELS = "panels";
     private static final String TAG_SITE_LISTS = "site_lists";
+    private static final String TAG_UNPOWERED = "unpowered";
 
     public static final class SiteList {
         private final java.util.TreeSet<Frequency> allowed = new java.util.TreeSet<>();
@@ -84,6 +85,7 @@ public final class AntennaStore extends SavedData {
     private final Map<BlockPos, Entry> byPos = new HashMap<>();
     private final Map<Long, Integer> perChunk = new HashMap<>();
     private final Map<UUID, SiteList> siteLists = new HashMap<>();
+    private final Set<BlockPos> unpowered = new HashSet<>();
     private long revision;
     private volatile Set<UUID> stationsLeftOff = Set.of();
 
@@ -137,6 +139,7 @@ public final class AntennaStore extends SavedData {
             }
             store.siteLists.put(one.getUUID(TAG_SITE), new SiteList(allowed, blocked, one.getBoolean(TAG_EVERYTHING)));
         }
+        for (long at : tag.getLongArray(TAG_UNPOWERED)) store.unpowered.add(BlockPos.of(at));
         return store;
     }
 
@@ -182,6 +185,7 @@ public final class AntennaStore extends SavedData {
             sites.add(one);
         });
         if (!sites.isEmpty()) tag.put(TAG_SITE_LISTS, sites);
+        if (!unpowered.isEmpty()) tag.putLongArray(TAG_UNPOWERED, unpowered.stream().mapToLong(BlockPos::asLong).toArray());
         return tag;
     }
 
@@ -214,7 +218,20 @@ public final class AntennaStore extends SavedData {
         }
     }
 
+    //an antenna without power is left out of the network entirely, on a site or not
+    public void setPowered(BlockPos at, boolean powered) {
+        if (powered ? unpowered.remove(at) : unpowered.add(at.immutable())) {
+            revision++;
+            setDirty();
+        }
+    }
+
+    public boolean powered(BlockPos at) {
+        return !unpowered.contains(at);
+    }
+
     public void forget(BlockPos at) {
+        if (unpowered.remove(at)) setDirty();
         if (byPos.remove(at) != null) {
             countOut(at);
             revision++;
@@ -260,6 +277,7 @@ public final class AntennaStore extends SavedData {
         List<Antenna> out = new ArrayList<>(byPos.size());
         for (Entry entry : byPos.values()) {
             BlockPos at = entry.at();
+            if (unpowered.contains(at)) continue;
             Vec3 foot = anchor.worldPosition(level, at);
             if (foot == null) continue;
             Vec3 top = anchor.worldPosition(level, at.above(entry.mastBlocks()));
@@ -427,6 +445,16 @@ public final class AntennaStore extends SavedData {
             if (entry.cabled() != null && entry.cabled().siteId().equals(siteId)) count++;
         }
         return count;
+    }
+
+    public double wattsWiredTo(UUID siteId) {
+        double watts = 0;
+        for (Entry entry : byPos.values()) {
+            if (entry.cabled() != null && entry.cabled().siteId().equals(siteId)) {
+                watts += dev.openchannel.config.OpenChannelConfig.antennaWatts(entry.mastBlocks());
+            }
+        }
+        return watts;
     }
 
     public int wiredTo(UUID siteId, AntennaMode mode) {

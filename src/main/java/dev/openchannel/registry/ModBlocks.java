@@ -7,8 +7,10 @@ import dev.openchannel.block.DuplexerBlock;
 import dev.openchannel.block.PanelBlock;
 import dev.openchannel.block.MastBlock;
 import dev.openchannel.block.RackBlock;
+import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.block.LandlineBlock;
 import dev.openchannel.block.MainframeBlock;
+import dev.openchannel.block.MainframeBlockEntity;
 import dev.openchannel.block.RadioBlock;
 import dev.openchannel.block.RadioBlockEntity;
 import dev.openchannel.signal.Feeder;
@@ -86,6 +88,11 @@ public final class ModBlocks {
                     .sound(SoundType.METAL)
                     .requiresCorrectToolForDrops());
 
+    @SuppressWarnings("DataFlowIssue")
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<MainframeBlockEntity>>
+            MAINFRAME_BLOCK_ENTITY = BLOCK_ENTITIES.register("mainframe", () ->
+                    BlockEntityType.Builder.of(MainframeBlockEntity::new, MAINFRAME.get()).build(null));
+
     public static final DeferredBlock<RackBlock> EQUIPMENT_RACK = BLOCKS.registerBlock("equipment_rack",
             RackBlock::new,
             BlockBehaviour.Properties.of()
@@ -93,6 +100,11 @@ public final class ModBlocks {
                     .strength(1.5f)
                     .sound(SoundType.METAL)
                     .requiresCorrectToolForDrops());
+
+    @SuppressWarnings("DataFlowIssue")
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<RackBlockEntity>> RACK_BLOCK_ENTITY =
+            BLOCK_ENTITIES.register("equipment_rack", () ->
+                    BlockEntityType.Builder.of(RackBlockEntity::new, EQUIPMENT_RACK.get()).build(null));
 
     public static final DeferredBlock<DuplexerBlock> DUPLEXER = BLOCKS.registerBlock("duplexer",
             DuplexerBlock::new,

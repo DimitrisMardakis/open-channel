@@ -40,6 +40,19 @@ public final class OpenChannelConfig {
     public static final ModConfigSpec.BooleanValue GROUND_REFLECTION;
     public static final ModConfigSpec.BooleanValue BUILDING_REFLECTION;
     public static final ModConfigSpec.DoubleValue AUDIO_PITCH_EXAGGERATION;
+    public static final ModConfigSpec.DoubleValue MAINS_VOLTAGE;
+    public static final ModConfigSpec.DoubleValue MAINS_FREQUENCY;
+    public static final ModConfigSpec.DoubleValue JOULES_PER_FE;
+    public static final ModConfigSpec.DoubleValue MAINFRAME_WATTS;
+    public static final ModConfigSpec.DoubleValue MAINFRAME_WATTS_PER_RACK;
+    public static final ModConfigSpec.DoubleValue ANTENNA_WATTS;
+
+    public static final double DEFAULT_MAINS_VOLTAGE = 120.0;
+    public static final double DEFAULT_MAINS_FREQUENCY = 60.0;
+    public static final double DEFAULT_JOULES_PER_FE = 1.0;
+    public static final double DEFAULT_MAINFRAME_WATTS = 200.0;
+    public static final double DEFAULT_MAINFRAME_WATTS_PER_RACK = 100.0;
+    public static final double DEFAULT_ANTENNA_WATTS = 50.0;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -197,6 +210,34 @@ public final class OpenChannelConfig {
         builder.pop();
         builder.pop();
 
+        builder.comment("Mains power, only used when Create: Power Grid is installed. Devices such as the mainframe",
+                "then need FE fed into them, from a Power Grid device connector or anything else that supplies FE,",
+                "and switch off without it. Without Power Grid they always run.").push("power");
+        MAINS_VOLTAGE = builder
+                .comment("RMS voltage of the mains supply, in volts")
+                .defineInRange("voltage", DEFAULT_MAINS_VOLTAGE, 1.0, 1_000_000.0);
+        MAINS_FREQUENCY = builder
+                .comment("Mains frequency, in hertz")
+                .defineInRange("frequency", DEFAULT_MAINS_FREQUENCY, 1.0, 1_000.0);
+        JOULES_PER_FE = builder
+                .comment("Energy in one FE, in joules. At 1, a device drawing 20 W takes 1 FE a tick.")
+                .defineInRange("joulesPerFe", DEFAULT_JOULES_PER_FE, 0.001, 1_000_000.0);
+        MAINFRAME_WATTS = builder
+                .comment("What a mainframe draws on its own, in watts")
+                .defineInRange("mainframeWatts", DEFAULT_MAINFRAME_WATTS, 0.0, 1_000_000.0);
+        MAINFRAME_WATTS_PER_RACK = builder
+                .comment("What each equipment rack draws, in watts. Racks placed against each other draw as one group,",
+                        "through the mainframe when the group touches one or is wired to one over Power Grid cable",
+                        "(Device Connectors at both ends), otherwise through Device Connectors on any of its racks.")
+                .defineInRange("mainframeWattsPerRack", DEFAULT_MAINFRAME_WATTS_PER_RACK, 0.0, 1_000_000.0);
+        ANTENNA_WATTS = builder
+                .comment("What an antenna with one block of mast draws, in watts. The draw grows with the square of the",
+                        "mast: 3 blocks draw 9 times this, 5 blocks 25 times. Antennas on a site draw through its",
+                        "mainframe, which pays for all of them; an antenna on no site draws through its own Device",
+                        "Connector.")
+                .defineInRange("antennaWatts", DEFAULT_ANTENNA_WATTS, 0.0, 1_000_000.0);
+        builder.pop();
+
         SPEC = builder.build();
     }
 
@@ -246,5 +287,30 @@ public final class OpenChannelConfig {
 
     public static double audioPitchExaggeration() {
         return SPEC.isLoaded() ? AUDIO_PITCH_EXAGGERATION.get() : 100_000.0;
+    }
+
+    public static double mainsVoltage() {
+        return SPEC.isLoaded() ? MAINS_VOLTAGE.get() : DEFAULT_MAINS_VOLTAGE;
+    }
+
+    public static double mainsFrequency() {
+        return SPEC.isLoaded() ? MAINS_FREQUENCY.get() : DEFAULT_MAINS_FREQUENCY;
+    }
+
+    public static double joulesPerFe() {
+        return SPEC.isLoaded() ? JOULES_PER_FE.get() : DEFAULT_JOULES_PER_FE;
+    }
+
+    public static double mainframeWatts(int racks) {
+        return (SPEC.isLoaded() ? MAINFRAME_WATTS.get() : DEFAULT_MAINFRAME_WATTS) + rackWatts(racks);
+    }
+
+    public static double antennaWatts(int mastBlocks) {
+        int mast = Math.max(1, mastBlocks);
+        return (SPEC.isLoaded() ? ANTENNA_WATTS.get() : DEFAULT_ANTENNA_WATTS) * mast * mast;
+    }
+
+    public static double rackWatts(int racks) {
+        return (SPEC.isLoaded() ? MAINFRAME_WATTS_PER_RACK.get() : DEFAULT_MAINFRAME_WATTS_PER_RACK) * racks;
     }
 }

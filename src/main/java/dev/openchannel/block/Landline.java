@@ -1,10 +1,12 @@
 package dev.openchannel.block;
 
+import dev.openchannel.compat.PowerGridSupport;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.Feeder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
@@ -59,7 +61,20 @@ public final class Landline {
                 queue.add(next);
             }
         }
-        return null;
+        return overCable(level, dimension, controller);
+    }
+
+    @Nullable
+    private static Antenna.Cabled overCable(LevelReader level, ResourceKey<Level> dimension, BlockPos controller) {
+        if (!(level instanceof ServerLevel server) || !PowerGridSupport.isEnabled()) return null;
+        BlockPos best = null;
+        for (BlockPos at : PowerGridSupport.wiredTo(server, Set.of(controller))) {
+            BlockPos mainframe = level.getBlockState(at).getBlock() instanceof MainframeBlock ? at
+                    : level.getBlockEntity(at) instanceof RackBlockEntity rack ? rack.siteMainframe()
+                    : null;
+            if (mainframe != null && (best == null || mainframe.compareTo(best) < 0)) best = mainframe;
+        }
+        return best == null ? null : new Antenna.Cabled(MainframeBlock.siteIdAt(dimension, best), Feeder.NONE, 0);
     }
 
     public static void networkChangedAt(LevelAccessor level, BlockPos changed) {

@@ -120,10 +120,10 @@ public final class SiteTests {
     public static void aCableRunPutsTwoControllersOnOneSite(GameTestHelper helper) {
         BlockPos far = new BlockPos(0, 1, 0), cable = new BlockPos(1, 1, 0);
         BlockPos cabinet = new BlockPos(2, 1, 0), touching = new BlockPos(2, 1, 1);
-        helper.setBlock(far, ModBlocks.ANTENNA.get());
-        helper.setBlock(touching, ModBlocks.ANTENNA.get());
+        Checks.antenna(helper, far);
+        Checks.antenna(helper, touching);
         helper.setBlock(cable, ModBlocks.HARDLINE_LANDLINE.get());
-        helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
+        Checks.mainframe(helper, cabinet);
         racks(helper, cabinet, 2);
 
         helper.runAfterDelay(3, () -> {
@@ -143,10 +143,10 @@ public final class SiteTests {
     public static void aSiteSharesOneFrequencyList(GameTestHelper helper) {
         BlockPos far = new BlockPos(0, 1, 0), cable = new BlockPos(1, 1, 0);
         BlockPos cabinet = new BlockPos(2, 1, 0), touching = new BlockPos(2, 1, 1);
-        helper.setBlock(far, ModBlocks.ANTENNA.get());
-        helper.setBlock(touching, ModBlocks.ANTENNA.get());
+        Checks.antenna(helper, far);
+        Checks.antenna(helper, touching);
         helper.setBlock(cable, ModBlocks.HARDLINE_LANDLINE.get());
-        helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
+        Checks.mainframe(helper, cabinet);
         racks(helper, cabinet, 2);
         Frequency other = Frequency.ofHundredths(10110);
 
@@ -191,10 +191,10 @@ public final class SiteTests {
     public static void cuttingTheCableCutsTheSite(GameTestHelper helper) {
         BlockPos far = new BlockPos(0, 1, 0), cable = new BlockPos(1, 1, 0);
         BlockPos cabinet = new BlockPos(2, 1, 0), touching = new BlockPos(2, 1, 1);
-        helper.setBlock(far, ModBlocks.ANTENNA.get());
-        helper.setBlock(touching, ModBlocks.ANTENNA.get());
+        Checks.antenna(helper, far);
+        Checks.antenna(helper, touching);
         helper.setBlock(cable, ModBlocks.HARDLINE_LANDLINE.get());
-        helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
+        Checks.mainframe(helper, cabinet);
         racks(helper, cabinet, 2);
 
         helper.runAfterDelay(3, () -> {
@@ -212,10 +212,10 @@ public final class SiteTests {
     public static void aCabinetCarriesOneAntennaARack(GameTestHelper helper) {
         BlockPos far = new BlockPos(0, 1, 0), cable = new BlockPos(1, 1, 0);
         BlockPos cabinet = new BlockPos(2, 1, 0), touching = new BlockPos(2, 1, 1);
-        helper.setBlock(far, ModBlocks.ANTENNA.get());
-        helper.setBlock(touching, ModBlocks.ANTENNA.get());
+        Checks.antenna(helper, far);
+        Checks.antenna(helper, touching);
         helper.setBlock(cable, ModBlocks.HARDLINE_LANDLINE.get());
-        helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
+        Checks.mainframe(helper, cabinet);
         racks(helper, cabinet, 1);
 
         helper.runAfterDelay(3, () -> {
@@ -235,8 +235,8 @@ public final class SiteTests {
     @GameTest(template = "tall", timeoutTicks = 100)
     public static void aMainframeWithNoRacksCarriesNothing(GameTestHelper helper) {
         BlockPos cabinet = new BlockPos(1, 1, 0), touching = new BlockPos(1, 1, 1);
-        helper.setBlock(touching, ModBlocks.ANTENNA.get());
-        helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
+        Checks.antenna(helper, touching);
+        Checks.mainframe(helper, cabinet);
 
         helper.runAfterDelay(3, () -> {
             check(helper, wiring(helper, touching) != null, "it found the cabinet, which is a separate question");
@@ -248,7 +248,7 @@ public final class SiteTests {
     @GameTest(template = "tall", timeoutTicks = 100)
     public static void racksCountThroughEachOther(GameTestHelper helper) {
         BlockPos cabinet = new BlockPos(1, 1, 1);
-        helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
+        Checks.mainframe(helper, cabinet);
         racks(helper, cabinet, 5);
 
         helper.runAfterDelay(3, () -> {
@@ -345,8 +345,8 @@ public final class SiteTests {
     @GameTest(template = "tall", timeoutTicks = 100)
     public static void addingARackRebuildsTheNetwork(GameTestHelper helper) {
         BlockPos cabinet = new BlockPos(1, 1, 0), touching = new BlockPos(1, 1, 1);
-        helper.setBlock(touching, ModBlocks.ANTENNA.get());
-        helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
+        Checks.antenna(helper, touching);
+        Checks.mainframe(helper, cabinet);
         helper.runAfterDelay(3, () -> {
             AntennaStore store = AntennaStore.of(helper.getLevel());
             long before = store.revision();

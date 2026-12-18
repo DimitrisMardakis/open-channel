@@ -19,13 +19,38 @@ public record AntennaView(BlockPos at, String name, AntennaMode mode, int mastBl
                           boolean passesEverything, boolean siteList,
                           String key, boolean locked, boolean owned, boolean mayChange, boolean canRelay,
                           boolean duplexed, Structure structure, int siteRacks, int siteWired, int siteListen,
-                          int siteTransmit, int siteStations, boolean onSite,
+                          int siteTransmit, int siteStations, boolean onSite, Power power,
                           int panels, List<Aim> aims,
                           List<Neighbour> neighbours) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
     public static final int MAX_NEIGHBOURS = 128;
     public static final int MAX_FREQUENCIES = 64;
 
     public static final Type<AntennaView> TYPE = new Type<>(dev.openchannel.OpenChannel.id("antenna_view"));
+
+    //where the antenna's power comes from (its site's mainframe, or its own feed) and how that is going.
+    //needed is false without power grid, when nothing needs power
+    public record Power(boolean needed, boolean site, boolean powered, int demandFe, int intakeFe, int watts) {
+        public static final Power NONE = new Power(false, false, true, 0, 0, 0);
+
+        static final StreamCodec<ByteBuf, Power> STREAM_CODEC = new StreamCodec<>() {
+            @Override
+            public Power decode(ByteBuf buffer) {
+                return new Power(buffer.readBoolean(), buffer.readBoolean(), buffer.readBoolean(),
+                        ByteBufCodecs.VAR_INT.decode(buffer), ByteBufCodecs.VAR_INT.decode(buffer),
+                        ByteBufCodecs.VAR_INT.decode(buffer));
+            }
+
+            @Override
+            public void encode(ByteBuf buffer, Power power) {
+                buffer.writeBoolean(power.needed());
+                buffer.writeBoolean(power.site());
+                buffer.writeBoolean(power.powered());
+                ByteBufCodecs.VAR_INT.encode(buffer, power.demandFe());
+                ByteBufCodecs.VAR_INT.encode(buffer, power.intakeFe());
+                ByteBufCodecs.VAR_INT.encode(buffer, power.watts());
+            }
+        };
+    }
 
     public enum Structure {
         GOOD,
@@ -125,13 +150,14 @@ public record AntennaView(BlockPos at, String name, AntennaMode mode, int mastBl
             int siteStations = ByteBufCodecs.VAR_INT.decode(buffer);
             boolean duplexed = buffer.readBoolean();
             boolean onSite = buffer.readBoolean();
+            Power power = Power.STREAM_CODEC.decode(buffer);
             int panels = ByteBufCodecs.VAR_INT.decode(buffer);
             List<Aim> aims = Aim.STREAM_CODEC.apply(ByteBufCodecs.list(64)).decode(buffer);
             List<Neighbour> neighbours = Neighbour.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_NEIGHBOURS))
                     .decode(buffer);
             return new AntennaView(at, name, mode, mast, feeder, gain, feedline, reach, frequencies, blocked, everything, siteList,
                     key, locked, owned, mayChange, canRelay, duplexed, structure, siteRacks, siteWired, siteListen,
-                    siteTransmit, siteStations, onSite, panels,
+                    siteTransmit, siteStations, onSite, power, panels,
                     aims, neighbours);
         }
 
@@ -162,6 +188,7 @@ public record AntennaView(BlockPos at, String name, AntennaMode mode, int mastBl
             ByteBufCodecs.VAR_INT.encode(buffer, view.siteStations());
             buffer.writeBoolean(view.duplexed());
             buffer.writeBoolean(view.onSite());
+            Power.STREAM_CODEC.encode(buffer, view.power());
             ByteBufCodecs.VAR_INT.encode(buffer, view.panels());
             Aim.STREAM_CODEC.apply(ByteBufCodecs.list(64)).encode(buffer, view.aims());
             Neighbour.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_NEIGHBOURS)).encode(buffer, view.neighbours());

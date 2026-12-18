@@ -8,6 +8,7 @@ import dev.openchannel.network.ModNetwork;
 import dev.openchannel.power.ACDevices;
 import dev.openchannel.radio.RadioNetwork;
 import dev.openchannel.registry.ModBlocks;
+import dev.openchannel.registry.ModCreativeTabs;
 import dev.openchannel.registry.ModDataComponents;
 import dev.openchannel.registry.ModItems;
 import dev.openchannel.signal.SignalCommands;
@@ -33,6 +34,7 @@ public final class OpenChannel {
         ModItems.register(modBus);
         ModBlocks.register(modBus);
         ACDevices.register(modBus);
+        ModCreativeTabs.register(modBus);
         BlockRadioRegistry.init();
         AntennaUpkeep.init();
         ModNetwork.register(modBus);

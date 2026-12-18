@@ -4,6 +4,7 @@ import dev.openchannel.OpenChannel;
 import dev.openchannel.block.AntennaBlockEntity;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.radio.AntennaWindow;
+import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.CommandRateLimiter;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.FrequencyBand;
@@ -84,7 +85,7 @@ public final class AntennaPayloads {
             FrequencyBand band = OpenChannelConfig.band();
             if (!band.contains(payload.frequency())) {
                 context.player().displayClientMessage(Component.translatable("message.openchannel.out_of_band",
-                        band.minimum().toString(), band.maximum().toString())
+                        BandPlan.DEFAULT.format(band.minimum()), BandPlan.DEFAULT.format(band.maximum()))
                         .withStyle(ChatFormatting.RED), true);
                 return;
             }

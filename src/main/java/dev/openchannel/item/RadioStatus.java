@@ -1,6 +1,7 @@
 package dev.openchannel.item;
 
 import dev.openchannel.radio.Frequency;
+import dev.openchannel.radio.BandPlan;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -18,7 +19,7 @@ public final class RadioStatus {
         boolean on = HandheldRadioItem.isOn(radio);
         int preset = HandheldRadioItem.presets(radio).indexOf(frequency);
 
-        MutableComponent first = Component.literal(frequency.toString()).withStyle(ChatFormatting.WHITE);
+        MutableComponent first = Component.literal(BandPlan.DEFAULT.display(frequency)).withStyle(ChatFormatting.WHITE);
         if (preset >= 0) {
             first.append(Component.literal("  "))
                     .append(Component.translatable("hud.openchannel.preset", preset + 1).withStyle(ChatFormatting.YELLOW));

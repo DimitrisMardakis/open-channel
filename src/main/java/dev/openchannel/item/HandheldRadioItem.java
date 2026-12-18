@@ -1,6 +1,7 @@
 package dev.openchannel.item;
 
 import dev.openchannel.config.OpenChannelConfig;
+import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.RadioPresets;
 import dev.openchannel.registry.ModDataComponents;
@@ -47,7 +48,7 @@ public class HandheldRadioItem extends Item {
             level.playSound(null, player.getX(), player.getY(), player.getZ(),
                     SoundEvents.LEVER_CLICK, SoundSource.PLAYERS, 0.3f, on ? 0.9f : 0.6f);
             player.displayClientMessage(on
-                    ? Component.translatable("message.openchannel.radio_on", frequency(stack).toString())
+                    ? Component.translatable("message.openchannel.radio_on", BandPlan.DEFAULT.display(frequency(stack)))
                             .withStyle(ChatFormatting.GREEN)
                     : Component.translatable("message.openchannel.radio_off").withStyle(ChatFormatting.GRAY), true);
         }
@@ -62,13 +63,13 @@ public class HandheldRadioItem extends Item {
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         Frequency frequency = frequency(stack);
-        tooltip.add(Component.translatable("tooltip.openchannel.frequency", frequency.toString())
+        tooltip.add(Component.translatable("tooltip.openchannel.frequency", BandPlan.DEFAULT.display(frequency))
                 .withStyle(ChatFormatting.GRAY));
         RadioPresets presets = presets(stack);
         if (!presets.isEmpty()) {
             List<String> names = new java.util.ArrayList<>();
             for (int slot = 0; slot < RadioPresets.SLOTS; slot++) {
-                names.add((slot + 1) + ": " + presets.get(slot).map(Frequency::toString).orElse("-"));
+                names.add((slot + 1) + ": " + presets.get(slot).map(BandPlan.DEFAULT::display).orElse("-"));
             }
             tooltip.add(Component.translatable("tooltip.openchannel.presets", String.join("  ", names))
                     .withStyle(ChatFormatting.GRAY));

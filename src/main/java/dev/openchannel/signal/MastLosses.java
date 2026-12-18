@@ -123,7 +123,8 @@ public final class MastLosses implements PathLosses {
         Pair pair = Pair.of(one.id(), two.id());
         Antenna a = pair.low().equals(one.id()) ? one : two, b = a == one ? two : one;
         Vec3 from = a.tip(), to = b.tip();
-        if (signal.quality(signal.marginDb(from, to, -(a.gainDb(to, signal) + b.gainDb(from, signal)))) <= 0f) {
+        if (!signal.physical()
+                && signal.quality(signal.marginDb(from, to, -(a.gainDb(to, signal) + b.gainDb(from, signal)))) <= 0f) {
             return 0;
         }
         Entry entry = byPair.computeIfAbsent(pair, key -> new Entry());

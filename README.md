@@ -41,6 +41,7 @@ Your location matters. Various geological features affect signals differently.
 - **Indoors vs. outdoors:** being in a building matters and how many paths of escape to open air play a role to signal quality.
 - **Static:** signals get weaker progressivelly, adding hiss and break up instead of cutting out at once.
 - **Doppler:** fast-moving radio signals shift in pitch.
+- **Band plan:** AM broadcast, FM broadcast, aviation AM and marine FM, with radios and screens showing the mode and switching between kHz and MHz.
 
 ## Airships and moving builds
 Works with **Sable** and mods built on it, such as Aeronautics. Radios and antennas on a moving ship send from wherever the ship really is: range and height update as it flies, and panels turn with it.
@@ -51,7 +52,6 @@ The signal model is designed to stay cheap with many players and large antenna n
 ---
 
 ## Planned features
-- **AM and FM** and frequency bands, each with their own up and downsides.
 - **Antenna tuning:** IRL antennas work best at the frequency they're tuned to.
 - **Band-specific panels:** antenna panels designed for particular bands, each with its own beam shape, strengths and weaknesses.
 - **Towers:** large multiblock antennas, where tower height, ground radials and multiple towers shape how far and where the signal goes.

@@ -1,6 +1,7 @@
 package dev.openchannel.config;
 
 import dev.openchannel.OpenChannel;
+import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.FrequencyBand;
 import dev.openchannel.signal.BlockLoss;
@@ -53,6 +54,10 @@ public final class OpenChannelConfig {
     public static final double DEFAULT_MAINFRAME_WATTS = 200.0;
     public static final double DEFAULT_MAINFRAME_WATTS_PER_RACK = 100.0;
     public static final double DEFAULT_ANTENNA_WATTS = 50.0;
+  
+    public static final ModConfigSpec.DoubleValue TRANSMIT_POWER_DBM;
+    public static final ModConfigSpec.DoubleValue RECEIVER_NOISE_FIGURE_DB;
+    public static final ModConfigSpec.DoubleValue RECEIVER_SENSITIVITY_DBM;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -63,7 +68,7 @@ public final class OpenChannelConfig {
                 .defineInRange("minimum", 0.0, 0.0, 9999.99);
         FREQUENCY_MAXIMUM = builder
                 .comment("Highest frequency")
-                .defineInRange("maximum", 99.99, 0.0, 9999.99);
+                .defineInRange("maximum", 162.02, 0.0, 9999.99);
         builder.pop();
 
         builder.push("handheld");
@@ -86,6 +91,12 @@ public final class OpenChannelConfig {
                         "while a handheld 100 blocks away has only 8 dB of distance margin left. Lower means terrain",
                         "and buildings matter more; 0 means anything in the way at all cuts the signal.")
                 .defineInRange("obstructionRangeDb", SignalModel.DEFAULT_OBSTRUCTION_RANGE_DB, 0.0, 200.0);
+        TRANSMIT_POWER_DBM = builder
+                .defineInRange("transmitPowerDbm", SignalModel.DEFAULT_TRANSMIT_POWER_DBM, -80.0, 40.0);
+        RECEIVER_NOISE_FIGURE_DB = builder
+                .defineInRange("noiseFigureDb", SignalModel.DEFAULT_NOISE_FIGURE_DB, 0.0, 30.0);
+        RECEIVER_SENSITIVITY_DBM = builder
+                .defineInRange("sensitivityDbm", SignalModel.DEFAULT_SENSITIVITY_DBM, -150.0, -40.0);
         SCATTER_FLOOR_DB = builder
                 .comment("Most the ground between two radios in the open can take away, in dB, however much of it",
                         "there is. The line between them is one path of many: a real signal also arrives around the",
@@ -244,14 +255,18 @@ public final class OpenChannelConfig {
     private OpenChannelConfig() {}
 
     public static final FrequencyBand DEFAULT_BAND =
-            new FrequencyBand(Frequency.ofHundredths(0), Frequency.ofHundredths(9999));
+            new FrequencyBand(Frequency.ofHundredths(0), Frequency.ofHundredths(16202));
 
     public static FrequencyBand bandOrDefault() {
         return SPEC.isLoaded() ? band() : DEFAULT_BAND;
     }
 
     public static SignalModel signalModel() {
-        return SignalModel.forRange(HANDHELD_RANGE_BLOCKS.get(), CLEAR_MARGIN_DB.get(), OBSTRUCTION_RANGE_DB.get());
+        SignalModel legacy = SignalModel.forRange(HANDHELD_RANGE_BLOCKS.get(), CLEAR_MARGIN_DB.get(),
+                OBSTRUCTION_RANGE_DB.get());
+        return SignalModel.physical(legacy.transmitPowerDb(), CLEAR_MARGIN_DB.get(), OBSTRUCTION_RANGE_DB.get(),
+                BandPlan.DEFAULT, new SignalModel.Receiver(TRANSMIT_POWER_DBM.get(), RECEIVER_NOISE_FIGURE_DB.get(),
+                        RECEIVER_SENSITIVITY_DBM.get()));
     }
 
     public static BlockLoss.Materials blockMaterials() {

@@ -1,0 +1,44 @@
+package dev.openchannel.registry;
+
+import dev.openchannel.OpenChannel;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+public final class ModCreativeTabs {
+    private static final DeferredRegister<CreativeModeTab> TABS =
+            DeferredRegister.create(Registries.CREATIVE_MODE_TAB, OpenChannel.MOD_ID);
+
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> OPEN_CHANNEL = TABS.register("open_channel",
+            () -> CreativeModeTab.builder()
+                    .title(Component.translatable("itemGroup.openchannel"))
+                    .withTabsBefore(CreativeModeTabs.TOOLS_AND_UTILITIES)
+                    .icon(() -> ModItems.HANDHELD_RADIO.get().getDefaultInstance())
+                    .displayItems((parameters, output) -> {
+                        output.accept(ModItems.HANDHELD_RADIO.get());
+                        output.accept(ModBlocks.RADIO_ITEM.get());
+                        output.accept(ModBlocks.ANTENNA_ITEM.get());
+                        output.accept(ModBlocks.ANTENNA_MAST_ITEM.get());
+                        output.accept(ModBlocks.SHIELDED_MAST_ITEM.get());
+                        output.accept(ModBlocks.HARDLINE_MAST_ITEM.get());
+                        output.accept(ModBlocks.MAINFRAME_ITEM.get());
+                        output.accept(ModBlocks.EQUIPMENT_RACK_ITEM.get());
+                        output.accept(ModBlocks.DUPLEXER_ITEM.get());
+                        output.accept(ModBlocks.SECTOR_PANEL_ITEM.get());
+                        output.accept(ModBlocks.STATION_ITEM.get());
+                        output.accept(ModBlocks.LANDLINE_ITEM.get());
+                        output.accept(ModBlocks.SHIELDED_LANDLINE_ITEM.get());
+                        output.accept(ModBlocks.HARDLINE_LANDLINE_ITEM.get());
+                    })
+                    .build());
+
+    private ModCreativeTabs() {}
+
+    public static void register(IEventBus modBus) {
+        TABS.register(modBus);
+    }
+}

@@ -243,7 +243,7 @@ public final class AntennaPayloads {
     private static AntennaBlockEntity reachable(IPayloadContext context, BlockPos at) {
         if (!(context.player() instanceof ServerPlayer player)) return null;
         if (!RATE_LIMITER.tryAcquire(player.getUUID(), player.level().getGameTime())) return null;
-        if (player.distanceToSqr(at.getCenter()) > REACH * REACH) return null;
+        if (!dev.openchannel.world.BlockAnchors.within(player, at, REACH)) return null;
         return player.serverLevel().getBlockEntity(at) instanceof AntennaBlockEntity antenna ? antenna : null;
     }
 

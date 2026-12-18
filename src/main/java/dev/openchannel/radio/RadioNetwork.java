@@ -238,6 +238,7 @@ public final class RadioNetwork {
                                                         Function<ResourceKey<Level>, @Nullable BlockSource> worlds,
                                                         BlockLoss materials) {
         Map<ResourceKey<Level>, Relay> out = new HashMap<>();
+        Set<UUID> everyAntenna = server.getTickCount() % 200 == 0 ? new HashSet<>() : null;
         for (ServerLevel level : server.getAllLevels()) {
             AntennaStore store = AntennaStore.of(level);
             ResourceKey<Level> dimension = level.dimension();
@@ -246,6 +247,7 @@ public final class RadioNetwork {
                 continue;
             }
             List<Antenna> standing = store.antennas(level);
+            if (everyAntenna != null) store.ids().forEach(everyAntenna::add);
             Relay.Settings how = Relay.Settings.DEFAULTS;
 
             PathLossCache.Settings tracing = OpenChannelConfig.pathLossSettings();
@@ -253,21 +255,25 @@ public final class RadioNetwork {
             MAST_LOSSES.update(dimension, standing, signal, blocks, materials, tracing,
                     MastLosses.budgetFrom(tracing));
 
+            java.util.Set<UUID> lossesChanged = MAST_LOSSES.drainChanged(dimension);
+
             CachedRelay cached = RELAYS.get(dimension);
-            if (cached == null || cached.revision() != store.revision() || !cached.signal().equals(signal)
-                    || cached.ground() != MAST_LOSSES.generation()
-                    || !Relay.stillDescribes(cached.antennas(), standing, how)) {
-                cached = new CachedRelay(store.revision(), signal, MAST_LOSSES.generation(), standing,
-                        new Relay(standing, dimension, signal, MAST_LOSSES, how));
-                RELAYS.put(dimension, cached);
+            Relay relay = null;
+            if (cached != null && cached.revision() == store.revision() && cached.signal().equals(signal)
+                    && cached.ground() == MAST_LOSSES.generation()) {
+                relay = cached.relay().updated(standing, lossesChanged);
             }
-            out.put(dimension, cached.relay());
+            if (relay == null) relay = new Relay(standing, dimension, signal, MAST_LOSSES, how);
+            if (cached == null || relay != cached.relay()) {
+                RELAYS.put(dimension, new CachedRelay(store.revision(), signal, MAST_LOSSES.generation(), relay));
+            }
+            out.put(dimension, relay);
         }
+        if (everyAntenna != null) MAST_LOSSES.forgetAllBut(everyAntenna);
         return out;
     }
 
-    private record CachedRelay(long revision, SignalModel signal, long ground, List<Antenna> antennas,
-                               Relay relay) {}
+    private record CachedRelay(long revision, SignalModel signal, long ground, Relay relay) {}
 
     private static BlockLoss blockLoss() {
         BlockLoss.Materials materials = OpenChannelConfig.blockMaterials();

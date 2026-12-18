@@ -471,11 +471,12 @@ public final class AntennaTests {
         check(helper, ground.lossDb(Level.OVERWORLD, two.get(0), two.get(1)) == 0f,
                 "nothing traced yet, so the hop flies in open air");
 
-        long before = ground.generation();
         check(helper, look(ground, two, ridge) == 1, "one pair worth looking at, so one traced");
         float cost = ground.lossDb(Level.OVERWORLD, two.get(0), two.get(1));
         check(helper, cost > 10f, "the ridge between them costs the hop plenty: " + cost + " dB");
-        check(helper, ground.generation() != before, "and the chain is told to work itself out again");
+        check(helper, ground.drainChanged(Level.OVERWORLD).equals(java.util.Set.of(two.get(0).id(), two.get(1).id())),
+                "and the chain is told both masts' hops changed");
+        check(helper, ground.drainChanged(Level.OVERWORLD).isEmpty(), "told once");
 
         check(helper, look(ground, two, ridge) == 0, "asking again traces nothing at all");
 
@@ -550,6 +551,70 @@ public final class AntennaTests {
             BlockAnchors.reset();
         }
         check(helper, standingAt(helper, foot) != null, "and it is back where it was once the anchor is");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aMovedMastOnlyRedoesItsOwnHops(GameTestHelper helper) {
+        java.util.Random random = new java.util.Random(7);
+        List<Antenna> was = new java.util.ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            Antenna one = mast(random.nextDouble() * 6000, 16 + random.nextInt(24), F);
+            was.add(i % 5 == 0 ? one.cabledTo(new UUID(0, i / 10), Feeder.NONE, 0) : one);
+        }
+        Relay.Settings how = Relay.Settings.DEFAULTS;
+        Relay before = new Relay(was, Level.OVERWORLD, MODEL, PathLosses.NONE, how);
+        check(helper, before.updated(was, java.util.Set.of()) == before, "nothing moved, the same network");
+
+        List<Antenna> now = new java.util.ArrayList<>(was);
+        for (int k : new int[]{3, 17}) {
+            Antenna old = was.get(k);
+            now.set(k, Antenna.upright(old.id(), Level.OVERWORLD, old.controller().add(900, 30, 400), old.mastBlocks(),
+                    Set.of(F), false));
+        }
+        Relay partly = before.updated(now, java.util.Set.of());
+        Relay whole = new Relay(now, Level.OVERWORLD, MODEL, PathLosses.NONE, how);
+        check(helper, partly != null && partly != before, "two masts flew off, so the network changes");
+        for (Antenna a : now) {
+            check(helper, partly.neighbours(a.id()).equals(whole.neighbours(a.id())),
+                    "and it is exactly what a full rebuild gives, for " + a.id());
+        }
+
+        List<Antenna> recabled = new java.util.ArrayList<>(now);
+        recabled.set(1, now.get(1).cabledTo(UUID.randomUUID(), Feeder.NONE, 0));
+        check(helper, partly.updated(recabled, java.util.Set.of()) == null, "a new landline means a full rebuild");
+        check(helper, partly.updated(now.subList(0, 39), java.util.Set.of()) == null, "and so does a mast less");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void aShipsAntennaIsFoundAndReachedWhereTheShipIs(GameTestHelper helper) {
+        BlockPos stored = new BlockPos(1, 1, 1);
+        putUp(helper, stored, 6);
+        BlockPos absolute = helper.absolutePos(stored);
+        Vec3 shift = new Vec3(3000, 40, -2000);
+        Vec3 flying = absolute.getCenter().add(shift);
+        Vec3 besideShip = flying.add(3, 0, 0), besideStore = absolute.getCenter().add(0, 0, 2);
+        try {
+            BlockAnchors.install((level, at) -> at.getCenter().add(shift));
+            AntennaStore store = AntennaStore.of(helper.getLevel());
+            check(helper, absolute.equals(store.nearestTo(helper.getLevel(), flying, 1.0)),
+                    "looking where the ship really is finds the antenna stored far away");
+            check(helper, store.nearestTo(helper.getLevel(), absolute.getCenter(), 1.0) == null,
+                    "and nothing is left standing where it was stored");
+            check(helper, BlockAnchors.within(helper.getLevel(), besideShip, absolute, 8),
+                    "someone beside the ship can work its antenna");
+            check(helper, !BlockAnchors.within(helper.getLevel(), besideStore, absolute, 8),
+                    "and someone beside where it is stored cannot");
+
+            BlockAnchors.install((level, at) -> null);
+            check(helper, !BlockAnchors.within(helper.getLevel(), besideShip, absolute, 8),
+                    "nor can anyone while the ship is not loaded");
+        } finally {
+            BlockAnchors.reset();
+        }
+        check(helper, BlockAnchors.within(helper.getLevel(), besideStore, absolute, 8),
+                "with no ship at all, reach is measured as it always was");
         helper.succeed();
     }
 

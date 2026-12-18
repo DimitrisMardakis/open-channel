@@ -109,6 +109,8 @@ public final class PathLossCache implements LinkLosses {
         Vec3 at = new Vec3(x + 0.5, y + 0.5, z + 0.5);
         double near = Math.max(settings.traceBlocks(), settings.coarseCellBlocks());
         double nearSquared = near * near;
+        double coverNear = Math.max(near, settings.escape().blocks());
+        coverLoss.values().removeIf(cover -> cover.at().distanceToSqr(at) <= coverNear * coverNear);
         for (Map<UUID, Entry> inner : entries.values()) {
             for (Entry entry : inner.values()) {
                 if (!entry.changed && distanceToPathSquared(at, entry.first, entry.second) <= nearSquared) {

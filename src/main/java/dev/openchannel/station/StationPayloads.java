@@ -40,7 +40,7 @@ public final class StationPayloads {
         public static void handle(Apply payload, IPayloadContext context) {
             if (!(context.player() instanceof ServerPlayer player)) return;
             if (!RATE_LIMITER.tryAcquire(player.getUUID(), player.level().getGameTime())) return;
-            if (player.distanceToSqr(payload.at().getCenter()) > REACH * REACH) return;
+            if (!dev.openchannel.world.BlockAnchors.within(player, payload.at(), REACH)) return;
             if (!(player.serverLevel().getBlockEntity(payload.at()) instanceof StationBlockEntity station)) return;
             FrequencyBand band = OpenChannelConfig.band();
             Frequency frequency = payload.frequency();
@@ -68,7 +68,7 @@ public final class StationPayloads {
 
         public static void handle(Peek payload, IPayloadContext context) {
             if (!(context.player() instanceof ServerPlayer player)) return;
-            if (player.distanceToSqr(payload.at().getCenter()) > REACH * REACH) return;
+            if (!dev.openchannel.world.BlockAnchors.within(player, payload.at(), REACH)) return;
             if (player.serverLevel().getBlockEntity(payload.at()) instanceof StationBlockEntity station) {
                 StationView.open(player, station);
             }
@@ -91,7 +91,7 @@ public final class StationPayloads {
         public static void handle(Control payload, IPayloadContext context) {
             if (!(context.player() instanceof ServerPlayer player)) return;
             if (!RATE_LIMITER.tryAcquire(player.getUUID(), player.level().getGameTime())) return;
-            if (player.distanceToSqr(payload.at().getCenter()) > REACH * REACH) return;
+            if (!dev.openchannel.world.BlockAnchors.within(player, payload.at(), REACH)) return;
             if (!(player.serverLevel().getBlockEntity(payload.at()) instanceof StationBlockEntity station)) return;
             station.control(payload.running(), payload.positionMillis());
             StationView.open(player, station);
@@ -143,7 +143,7 @@ public final class StationPayloads {
     private static StationBlockEntity reachable(BlockPos at, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player)) return null;
         if (!RATE_LIMITER.tryAcquire(player.getUUID(), player.level().getGameTime())) return null;
-        if (player.distanceToSqr(at.getCenter()) > REACH * REACH) return null;
+        if (!dev.openchannel.world.BlockAnchors.within(player, at, REACH)) return null;
         return player.serverLevel().getBlockEntity(at) instanceof StationBlockEntity station ? station : null;
     }
 
@@ -197,7 +197,7 @@ public final class StationPayloads {
                     player.displayClientMessage(Component.translatable("message.openchannel.link_refused_"
                             + refused.reason(), refused.detail()).withStyle(ChatFormatting.RED), true);
                 }
-                if (!player.hasDisconnected() && player.distanceToSqr(payload.at().getCenter()) <= REACH * REACH
+                if (!player.hasDisconnected() && dev.openchannel.world.BlockAnchors.within(player, payload.at(), REACH)
                         && player.serverLevel().getBlockEntity(payload.at()) instanceof StationBlockEntity here) {
                     StationView.open(player, here);
                 }

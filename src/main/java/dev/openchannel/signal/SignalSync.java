@@ -1,6 +1,7 @@
 package dev.openchannel.signal;
 
 import dev.openchannel.network.SignalPayload;
+import dev.openchannel.network.SignalPitchPayload;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.common.NeoForge;
@@ -37,6 +38,16 @@ public final class SignalSync {
             for (int from = 0; from < list.size(); from += SignalPayload.MAX_UPDATES) {
                 List<SignalReports.Update> part = list.subList(from, Math.min(list.size(), from + SignalPayload.MAX_UPDATES));
                 PacketDistributor.sendToPlayer(player, new SignalPayload(List.copyOf(part)));
+            }
+        });
+        Map<UUID, List<SignalReports.PitchUpdate>> pitches = REPORTS.collectPitchUpdates(System.currentTimeMillis());
+        pitches.forEach((listener, list) -> {
+            ServerPlayer player = server.getPlayerList().getPlayer(listener);
+            if (player == null) return;
+            for (int from = 0; from < list.size(); from += SignalPitchPayload.MAX_UPDATES) {
+                List<SignalReports.PitchUpdate> part =
+                        list.subList(from, Math.min(list.size(), from + SignalPitchPayload.MAX_UPDATES));
+                PacketDistributor.sendToPlayer(player, new SignalPitchPayload(List.copyOf(part)));
             }
         });
     }

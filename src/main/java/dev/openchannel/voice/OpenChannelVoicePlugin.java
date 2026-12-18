@@ -18,6 +18,7 @@ import de.maxhenkel.voicechat.api.packets.StaticSoundPacket;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.radio.RadioNetwork;
 import dev.openchannel.signal.SignalStrength;
+import dev.openchannel.signal.SignalPitch;
 import dev.openchannel.signal.SignalSync;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -61,18 +62,24 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
         registration.registerEvent(ClientReceiveSoundEvent.StaticSound.class, event -> {
             if (!isRadioChannel(event.getId())) return;
             SignalStrength.Frame quality = SignalStrength.nextFrame(event.getId());
+            SignalPitch.Frame pitch = SignalPitch.nextFrame(event.getId());
             RadioActivity.received(quality.end());
-            applyStatic(event, quality);
+            applyStatic(event, quality, pitch);
         });
         registration.registerEvent(ClientReceiveSoundEvent.LocationalSound.class, event -> {
-            if (isSpeakerChannel(event.getId())) applyStatic(event, SignalStrength.nextFrame(event.getId()));
+            if (!isSpeakerChannel(event.getId())) return;
+            SignalStrength.Frame quality = SignalStrength.nextFrame(event.getId());
+            SignalPitch.Frame pitch = SignalPitch.nextFrame(event.getId());
+            applyStatic(event, quality, pitch);
         });
     }
 
-    private static void applyStatic(ClientReceiveSoundEvent event, SignalStrength.Frame quality) {
+    private static void applyStatic(ClientReceiveSoundEvent event, SignalStrength.Frame quality,
+                                    SignalPitch.Frame pitch) {
         short[] audio = event.getRawAudio();
-        if (audio == null || (quality.start() >= 1f && quality.end() >= 1f)) return;
-        event.setRawAudio(RadioStatic.apply(audio, quality.start(), quality.end()));
+        if (audio == null) return;
+        if (quality.start() >= 1f && quality.end() >= 1f && Math.abs(pitch.end() - 1f) < 0.0001f) return;
+        event.setRawAudio(RadioStatic.apply(audio, quality.start(), quality.end(), pitch.end()));
     }
 
     private void onServerStarted(VoicechatServerStartedEvent event) {
@@ -109,6 +116,8 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                 if (connection == null) continue;
                 api.sendStaticSoundPacketTo(connection, packet);
                 SignalSync.REPORTS.report(receiver.getKey(), channel, receiver.getValue(), now);
+                SignalSync.REPORTS.reportPitch(receiver.getKey(), channel,
+                        plan.inEarPitch().getOrDefault(receiver.getKey(), 1f), now);
             }
         }
 
@@ -126,6 +135,7 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                 if (connection == null) continue;
                 api.sendLocationalSoundPacketTo(connection, packet);
                 SignalSync.REPORTS.report(listener, channel, speaker.quality(), now);
+                SignalSync.REPORTS.reportPitch(listener, channel, speaker.pitch(), now);
             }
         }
     }

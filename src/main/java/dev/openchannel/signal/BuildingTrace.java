@@ -36,59 +36,65 @@ public final class BuildingTrace {
 
     public static float lossDb(BlockSource blocks, BlockLoss materials, Vec3 a, Vec3 b, double traceBlocks,
                                double fanBlocks, Budget budget) {
-        return lossDb(blocks, materials, a, b, traceBlocks, fanBlocks, Float.POSITIVE_INFINITY, budget);
+        return lossDb(blocks, materials, a, b, traceBlocks, fanBlocks, Float.POSITIVE_INFINITY, budget, 0.0);
     }
 
     public static float lossDb(BlockSource blocks, BlockLoss materials, Vec3 a, Vec3 b, double traceBlocks,
                                double fanBlocks, float capDb, Budget budget) {
+        return lossDb(blocks, materials, a, b, traceBlocks, fanBlocks, capDb, budget, 0.0);
+    }
+
+    public static float lossDb(BlockSource blocks, BlockLoss materials, Vec3 a, Vec3 b, double traceBlocks,
+                               double fanBlocks, float capDb, Budget budget, double frequencyMhz) {
+        BlockLoss.Scales scales = materials.scales(frequencyMhz);
         double length = a.distanceTo(b);
         if (length < 1e-6 || traceBlocks <= 0) return 0f;
         Cells skip = new Cells(a, b);
         double fan = Math.min(Math.max(fanBlocks, 0), traceBlocks);
-        if (length <= fan * 2) return wholeLink(blocks, materials, a, b, length, capDb, skip, budget);
+        if (length <= fan * 2) return wholeLink(blocks, materials, a, b, length, capDb, skip, budget, scales);
 
         double reach = length <= traceBlocks * 2 ? length / 2 : traceBlocks;
-        float nearA = end(blocks, materials, a, b, length, reach, fan, capDb, skip, budget);
+        float nearA = end(blocks, materials, a, b, length, reach, fan, capDb, skip, budget, scales);
         if (nearA >= capDb) return nearA;
-        return nearA + end(blocks, materials, b, a, length, reach, fan, capDb - nearA, skip, budget);
+        return nearA + end(blocks, materials, b, a, length, reach, fan, capDb - nearA, skip, budget, scales);
     }
 
     static float wholeLink(BlockSource blocks, BlockLoss materials, Vec3 a, Vec3 b, double length, float capDb,
-                                   Cells skip, Budget budget) {
+                                   Cells skip, Budget budget, BlockLoss.Scales scales) {
         Vec3 dir = b.subtract(a).scale(1.0 / length);
-        float straight = line(blocks, materials, a, b, dir, skip, capDb, budget);
+        float straight = line(blocks, materials, a, b, dir, skip, capDb, budget, scales);
         if (straight == 0f || straight >= capDb || length <= FAN_RAMP_BLOCKS * 2) return straight;
         return fan(dir, straight, offset -> {
             Vec3 out = a.add(dir.scale(FAN_RAMP_BLOCKS)).add(offset);
             Vec3 back = b.subtract(dir.scale(FAN_RAMP_BLOCKS)).add(offset);
-            float loss = line(blocks, materials, a, out, dir, skip, MAX_LINE_DB, budget);
-            if (loss < MAX_LINE_DB) loss += line(blocks, materials, out, back, dir, skip, MAX_LINE_DB - loss, budget);
-            if (loss < MAX_LINE_DB) loss += line(blocks, materials, back, b, dir, skip, MAX_LINE_DB - loss, budget);
+            float loss = line(blocks, materials, a, out, dir, skip, MAX_LINE_DB, budget, scales);
+            if (loss < MAX_LINE_DB) loss += line(blocks, materials, out, back, dir, skip, MAX_LINE_DB - loss, budget, scales);
+            if (loss < MAX_LINE_DB) loss += line(blocks, materials, back, b, dir, skip, MAX_LINE_DB - loss, budget, scales);
             return loss;
         });
     }
 
     static float end(BlockSource blocks, BlockLoss materials, Vec3 from, Vec3 to, double length, double reach,
-                             double fanBlocks, float capDb, Cells skip, Budget budget) {
+                             double fanBlocks, float capDb, Cells skip, Budget budget, BlockLoss.Scales scales) {
         Vec3 dir = to.subtract(from).scale(1.0 / length);
         double fan = Math.min(fanBlocks, reach);
 
-        float near = line(blocks, materials, from, from.add(dir.scale(fan)), dir, skip, capDb, budget);
+        float near = line(blocks, materials, from, from.add(dir.scale(fan)), dir, skip, capDb, budget, scales);
         if (near > 0f && near < capDb && fan > FAN_RAMP_BLOCKS) {
             float straight = near;
             near = fan(dir, straight, offset -> {
                 Vec3 turn = from.add(dir.scale(FAN_RAMP_BLOCKS)).add(offset);
-                float loss = line(blocks, materials, from, turn, dir, skip, MAX_LINE_DB, budget);
+                float loss = line(blocks, materials, from, turn, dir, skip, MAX_LINE_DB, budget, scales);
                 if (loss < MAX_LINE_DB) {
                     loss += line(blocks, materials, turn, turn.add(dir.scale(fan - FAN_RAMP_BLOCKS)), dir, skip,
-                            MAX_LINE_DB - loss, budget);
+                            MAX_LINE_DB - loss, budget, scales);
                 }
                 return loss;
             });
         }
         if (near >= capDb || fan >= reach) return near;
         return near + line(blocks, materials, from.add(dir.scale(fan)), from.add(dir.scale(reach)), dir, skip,
-                capDb - near, budget);
+                capDb - near, budget, scales);
     }
 
     @FunctionalInterface
@@ -126,7 +132,7 @@ public final class BuildingTrace {
     }
 
     static float line(BlockSource blocks, BlockLoss materials, Vec3 p, Vec3 q, Vec3 dir, Cells skip,
-                              float capDb, Budget budget) {
+                              float capDb, Budget budget, BlockLoss.Scales scales) {
         double dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z;
         double segment = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (segment < 1e-9) return 0f;
@@ -151,7 +157,7 @@ public final class BuildingTrace {
             if (exit > t && !skip.contains(x, y, z)) {
                 budget.reads++;
                 BlockState state = blocks.get(x, y, z);
-                if (state != null) loss += cellLoss(materials.profile(state), p, dx, dy, dz, x, y, z, t, exit, along);
+                if (state != null) loss += cellLoss(materials.profile(state), p, dx, dy, dz, x, y, z, t, exit, along, scales);
             }
             t = next;
             if (next == nextX) {
@@ -169,18 +175,26 @@ public final class BuildingTrace {
     }
 
     static float cellLoss(BlockLoss.Profile profile, Vec3 p, double dx, double dy, double dz,
-                                  int x, int y, int z, double t0, double t1, double along) {
+                                  int x, int y, int z, double t0, double t1, double along,
+                                  BlockLoss.Scales scales) {
         double distance = (t1 - t0) * along;
-        if (profile.boxes() == null) return (float) (Math.max(profile.materialDb(), profile.fluidDb()) * distance);
+        float material = profile.materialDb() * scales.of(profile.materialKind());
+        float fluid = profile.fluidDb() * scales.of(profile.fluidKind());
+        if (profile.boxes() == null) return (float) (Math.max(material, fluid) * distance);
         float panel = 0f;
         for (AABB box : profile.boxes()) {
             double middle = crossingMiddle(box, p, dx, dy, dz, x, y, z);
             if (middle >= t0 && middle < t1) {
-                panel = profile.materialDb();
+                panel = material;
                 break;
             }
         }
-        return Math.max(panel, (float) (profile.fluidDb() * distance));
+        return Math.max(panel, (float) (fluid * distance));
+    }
+
+    static float cellLoss(BlockLoss.Profile profile, Vec3 p, double dx, double dy, double dz,
+                          int x, int y, int z, double t0, double t1, double along) {
+        return cellLoss(profile, p, dx, dy, dz, x, y, z, t0, t1, along, BlockLoss.Scales.NEUTRAL);
     }
 
     private static double crossingMiddle(AABB box, Vec3 p, double dx, double dy, double dz, int x, int y, int z) {

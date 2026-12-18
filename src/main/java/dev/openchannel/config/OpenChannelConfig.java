@@ -37,6 +37,9 @@ public final class OpenChannelConfig {
     public static final ModConfigSpec.IntValue TERRAIN_CELL_BLOCKS;
     public static final ModConfigSpec.IntValue FAR_EDGES;
     public static final ModConfigSpec.IntValue HEIGHT_READS_PER_LINK;
+    public static final ModConfigSpec.BooleanValue GROUND_REFLECTION;
+    public static final ModConfigSpec.BooleanValue BUILDING_REFLECTION;
+    public static final ModConfigSpec.DoubleValue AUDIO_PITCH_EXAGGERATION;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -108,6 +111,15 @@ public final class OpenChannelConfig {
                 .defineInRange("waterLossDb", (double) materials.waterDb(), 0.0, 200.0);
         builder.pop();
 
+        builder.comment("Reflections").push("reflection");
+        GROUND_REFLECTION = builder
+                .comment("Ground bounce")
+                .define("ground", true);
+        BUILDING_REFLECTION = builder
+                .comment("Wall bounce")
+                .define("building", true);
+        builder.pop();
+
         builder.comment("Hills, ridges and anything tall between two radios. Signals bend over the top of what is in the",
                 "way, losing more the further it rises into the line of sight and the closer it stands to a radio.",
                 "Each stretch of a link takes the easier way: through the blocks or over the top. A radio with",
@@ -117,8 +129,7 @@ public final class OpenChannelConfig {
                 .comment("Off: only blocks near the radios count, as building loss.")
                 .define("enabled", true);
         WAVELENGTH_BLOCKS = builder
-                .comment("Length of the radio waves, in blocks. Longer waves bend over hills more easily. 3 is about",
-                        "100 MHz (FM broadcast, marine and air radio bands are near).")
+                .comment("Fallback wavelength")
                 .defineInRange("wavelengthBlocks", PathLossCache.Settings.DEFAULTS.wavelengthBlocks(), 0.5, 30.0);
         REMEMBER_GROUND = builder
                 .comment("Remember the height of the ground in chunks that are loaded, so a link longer than the",
@@ -141,6 +152,12 @@ public final class OpenChannelConfig {
                         "worst ridges on a path, not by every bump: over thousands of blocks, adding up every hill",
                         "would kill any link. The worst this many are counted.")
                 .defineInRange("farEdges", PathLossCache.Settings.DEFAULTS.farEdges(), 1, 16);
+        builder.pop();
+
+        builder.comment("Audio pitch").push("audio");
+        AUDIO_PITCH_EXAGGERATION = builder
+                .comment("Pitch exaggeration")
+                .defineInRange("pitchExaggeration", 100_000.0, 0.0, 10_000_000.0);
         builder.pop();
 
         builder.comment("Limits that keep the simulation cheap on busy servers").push("performance");
@@ -210,7 +227,7 @@ public final class OpenChannelConfig {
                 new Escape.Search(ESCAPE_BLOCKS.get(), TUNNEL_LOSS_PER_BLOCK.get(), ESCAPE_READS.get(),
                         ESCAPE_HOLD_TICKS.get()),
                 SCATTER_FLOOR_DB.get(), defaults.moveShare(), defaults.moveCapBlocks(), defaults.ageCapTicks(),
-                defaults.idleShare(), defaults.mastsPerRadio());
+                defaults.idleShare(), defaults.mastsPerRadio(), GROUND_REFLECTION.get(), BUILDING_REFLECTION.get());
     }
 
     public static int terrainCellBlocks() {
@@ -225,5 +242,9 @@ public final class OpenChannelConfig {
             return new FrequencyBand(b, a);
         }
         return new FrequencyBand(a, b);
+    }
+
+    public static double audioPitchExaggeration() {
+        return SPEC.isLoaded() ? AUDIO_PITCH_EXAGGERATION.get() : 100_000.0;
     }
 }

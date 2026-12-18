@@ -26,9 +26,19 @@ public final class PathLossCache implements LinkLosses {
     public record Settings(double traceBlocks, double fanBlocks, double wavelengthBlocks, int coarseCellBlocks,
                            int farEdges, int maxFarSamples, int readBudget, int maxAgeTicks, double moveBlocks,
                            Escape.Search escape, double scatterFloorDb, double moveShare, double moveCapBlocks,
-                           int ageCapTicks, double idleShare, int mastsPerRadio) {
+                           int ageCapTicks, double idleShare, int mastsPerRadio,
+                           boolean groundReflection, boolean buildingReflection) {
+        public Settings(double traceBlocks, double fanBlocks, double wavelengthBlocks, int coarseCellBlocks,
+                        int farEdges, int maxFarSamples, int readBudget, int maxAgeTicks, double moveBlocks,
+                        Escape.Search escape, double scatterFloorDb, double moveShare, double moveCapBlocks,
+                        int ageCapTicks, double idleShare, int mastsPerRadio) {
+            this(traceBlocks, fanBlocks, wavelengthBlocks, coarseCellBlocks, farEdges, maxFarSamples, readBudget,
+                    maxAgeTicks, moveBlocks, escape, scatterFloorDb, moveShare, moveCapBlocks, ageCapTicks, idleShare,
+                    mastsPerRadio, false, false);
+        }
+
         public static final Settings DEFAULTS = new Settings(24, 8, 3.0, 8, 3, 512, 4_000, 40, 1.0,
-                Escape.Search.DEFAULTS, 30.0, 0.031_25, 4.0, 400, 0.25, 3);
+                Escape.Search.DEFAULTS, 30.0, 0.031_25, 4.0, 400, 0.25, 3, false, false);
 
         public double moveBlocksFor(double linkBlocks) {
             return Mth.clamp(linkBlocks * moveShare, moveBlocks, Math.max(moveBlocks, moveCapBlocks));
@@ -42,7 +52,7 @@ public final class PathLossCache implements LinkLosses {
         public Settings withoutScatterFloor() {
             return new Settings(traceBlocks, fanBlocks, wavelengthBlocks, coarseCellBlocks, farEdges,
                     maxFarSamples, readBudget, maxAgeTicks, moveBlocks, escape, 0, moveShare, moveCapBlocks,
-                    ageCapTicks, idleShare, mastsPerRadio);
+                    ageCapTicks, idleShare, mastsPerRadio, groundReflection, buildingReflection);
         }
     }
 
@@ -50,13 +60,15 @@ public final class PathLossCache implements LinkLosses {
 
     private static final class Entry {
         volatile float lossDb = Float.NaN;
+        volatile Frequency frequency;
         Vec3 first = Vec3.ZERO, second = Vec3.ZERO;
         long tracedTick = Long.MIN_VALUE;
         long seenTick;
         volatile boolean changed;
     }
 
-    private record Work(Entry entry, ResourceKey<Level> dimension, Vec3 from, Vec3 to, float capDb) {}
+    private record Work(Entry entry, ResourceKey<Level> dimension, Vec3 from, Vec3 to, Frequency frequency,
+                        float capDb) {}
 
     private static final int URGENCY_LEVELS = 6;
     private static final int PRUNE_EVERY_TICKS = 20;
@@ -71,6 +83,7 @@ public final class PathLossCache implements LinkLosses {
     public float lossDb(RadioDevice a, RadioDevice b) {
         Entry entry = find(a.id(), b.id());
         if (entry == null) return 0f;
+        if (entry.frequency == null || !entry.frequency.equals(a.frequency())) return 0f;
         float loss = entry.lossDb;
         return Float.isNaN(loss) ? 0f : loss;
     }
@@ -142,12 +155,13 @@ public final class PathLossCache implements LinkLosses {
                 double moved = settings.moveBlocksFor(apart);
                 int urgency;
                 if (entry.tracedTick == Long.MIN_VALUE) urgency = 0;
-                else if (entry.changed || entry.first.distanceToSqr(radio.position()) >= moved * moved) urgency = 2;
+                else if (entry.changed || entry.first.distanceToSqr(radio.position()) >= moved * moved
+                        || entry.frequency == null || !entry.frequency.equals(radio.frequency())) urgency = 2;
                 else if (tick - entry.tracedTick >= settings.maxAgeFor(apart)) urgency = 4;
                 else continue;
                 boolean active = isSpeaking(radio, speaking);
                 queue.get(active ? urgency : urgency + 1)
-                        .add(new Work(entry, radio.dimension(), radio.position(), mast.tip(), capDb));
+                        .add(new Work(entry, radio.dimension(), radio.position(), mast.tip(), radio.frequency(), capDb));
             }
         }
     }
@@ -176,7 +190,8 @@ public final class PathLossCache implements LinkLosses {
     public float entryLossDb(RadioDevice radio, Antenna mast) {
         Map<UUID, Entry> mine = entryLinks.get(radio.id());
         Entry entry = mine == null ? null : mine.get(mast.id());
-        if (entry == null || Float.isNaN(entry.lossDb)) return coverLossDb(radio);
+        if (entry == null || Float.isNaN(entry.lossDb) || entry.frequency == null
+                || !entry.frequency.equals(radio.frequency())) return coverLossDb(radio);
         return entry.lossDb;
     }
 
@@ -220,12 +235,13 @@ public final class PathLossCache implements LinkLosses {
                     if (entry.tracedTick == Long.MIN_VALUE) urgency = 0;
                     else if (entry.changed
                             || entry.first.distanceToSqr(first.position()) >= moveSquared
-                            || entry.second.distanceToSqr(second.position()) >= moveSquared) urgency = 2;
+                            || entry.second.distanceToSqr(second.position()) >= moveSquared
+                            || entry.frequency == null || !entry.frequency.equals(first.frequency())) urgency = 2;
                     else if (tick - entry.tracedTick >= settings.maxAgeFor(apart)) urgency = 4;
                     else continue;
                     boolean active = isSpeaking(a, speaking) || isSpeaking(b, speaking);
                     queue.get(active ? urgency : urgency + 1).add(new Work(entry, first.dimension(),
-                            first.position(), second.position(),
+                            first.position(), second.position(), first.frequency(),
                             (float) snapshot.signal().obstructionRangeDb() + 1f));
                 }
             }
@@ -253,12 +269,18 @@ public final class PathLossCache implements LinkLosses {
                             settings.escape(), work.capDb(), budget, tick);
                     Escape second = waysOut.at(blocks, materials, work.to(), work.from(),
                             settings.escape(), work.capDb(), budget, tick);
+                    double frequencyMhz = work.frequency().megahertz();
+                    double wavelength = settings.wavelengthBlocks() > 0.0 ? work.frequency().wavelengthBlocks() : 0.0;
+                    if (!(wavelength > 0.0) || !Double.isFinite(wavelength)) wavelength = settings.wavelengthBlocks();
                     loss = PathTrace.lossDb(blocks, materials, work.from(), work.to(),
-                            settings, work.capDb(), budget, first, second);
+                            settings, work.capDb(), budget, first, second, frequencyMhz, wavelength);
+                    loss = Reflections.effectiveLoss(blocks, materials, work.from(), work.to(), frequencyMhz, wavelength,
+                            loss, settings, budget);
                 }
                 Entry entry = work.entry();
                 entry.first = work.from();
                 entry.second = work.to();
+                entry.frequency = work.frequency();
                 entry.tracedTick = tick;
                 entry.lossDb = loss;
                 entry.changed = false;

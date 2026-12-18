@@ -4,6 +4,7 @@ import dev.openchannel.radio.FrequencyBand;
 import dev.openchannel.world.BlockAnchor;
 import dev.openchannel.world.BlockAnchors;
 import dev.openchannel.radio.RadioNetwork.RadioDevice;
+import dev.openchannel.signal.MotionTracker;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
@@ -68,8 +69,9 @@ public final class BlockRadioRegistry {
             if (radio.isRemoved() || !radio.isOn() || !(radio.getLevel() instanceof ServerLevel level)) continue;
             Vec3 where = anchor.worldPosition(level, radio.getBlockPos());
             if (where == null) continue;
+            Vec3 velocity = MotionTracker.velocity(radio.radioId(), level.dimension(), where);
             devices.add(new RadioDevice(radio.radioId(), null, level.dimension(), where,
-                    band.clamp(radio.storedFrequency()), false, true));
+                    band.clamp(radio.storedFrequency()), false, true, 0.0, velocity));
         }
         return devices;
     }

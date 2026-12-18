@@ -12,6 +12,7 @@ import dev.openchannel.registry.ModItems;
 import dev.openchannel.signal.SignalCommands;
 import dev.openchannel.signal.SignalSync;
 import dev.openchannel.signal.WorldTerrain;
+import dev.openchannel.world.SableSupport;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -39,6 +40,7 @@ public final class OpenChannel {
         SignalCommands.register();
         dev.openchannel.station.StationBroadcaster.register();
         dev.openchannel.station.StationBlock.init();
+        SableSupport.install();
 
         LOGGER.info("Open Channel {} loading", container.getModInfo().getVersion());
     }

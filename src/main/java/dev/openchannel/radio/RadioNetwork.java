@@ -14,8 +14,11 @@ import dev.openchannel.signal.PathLosses;
 import dev.openchannel.signal.Relay;
 import dev.openchannel.signal.PathLossCache;
 import dev.openchannel.signal.SignalModel;
+import dev.openchannel.signal.MotionTracker;
+import dev.openchannel.signal.RadioDoppler;
 import dev.openchannel.signal.SpeakerActivity;
 import dev.openchannel.signal.WorldTerrain;
+import dev.openchannel.world.SableSupport;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -43,14 +46,19 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class RadioNetwork {
     public record RadioDevice(UUID id, @Nullable UUID holder, ResourceKey<Level> dimension, Vec3 position,
-                              Frequency frequency, boolean transmits, boolean receives, double gainDb) {
+                              Frequency frequency, boolean transmits, boolean receives, double gainDb, Vec3 velocity) {
+        public RadioDevice(UUID id, @Nullable UUID holder, ResourceKey<Level> dimension, Vec3 position,
+                           Frequency frequency, boolean transmits, boolean receives, double gainDb) {
+            this(id, holder, dimension, position, frequency, transmits, receives, gainDb, Vec3.ZERO);
+        }
+
         public RadioDevice(UUID id, @Nullable UUID holder, ResourceKey<Level> dimension, Vec3 position,
                            Frequency frequency, boolean transmits, boolean receives) {
-            this(id, holder, dimension, position, frequency, transmits, receives, 0.0);
+            this(id, holder, dimension, position, frequency, transmits, receives, 0.0, Vec3.ZERO);
         }
 
         public RadioDevice at(Vec3 position) {
-            return new RadioDevice(id, holder, dimension, position, frequency, transmits, receives, gainDb);
+            return new RadioDevice(id, holder, dimension, position, frequency, transmits, receives, gainDb, velocity);
         }
 
         public double gainDb() {
@@ -60,7 +68,11 @@ public final class RadioNetwork {
 
     public record Listener(UUID player, ResourceKey<Level> dimension, Vec3 position) {}
 
-    public record Link(RadioDevice receiver, float quality) {}
+    public record Link(RadioDevice receiver, float quality, float pitch) {
+        public Link(RadioDevice receiver, float quality) {
+            this(receiver, quality, 1.0f);
+        }
+    }
 
     public record Snapshot(Map<UUID, RadioDevice> byId, Map<Frequency, List<RadioDevice>> byFrequency,
                            Map<UUID, List<RadioDevice>> byHolder, List<Listener> listeners, SignalModel signal,
@@ -114,10 +126,12 @@ public final class RadioNetwork {
         }
 
         public List<Link> linksOf(UUID speaker) {
+            record LinkQuality(float quality, float pitch) {}
+
             List<RadioDevice> transmitters = byHolder.getOrDefault(speaker, List.of());
             if (transmitters.isEmpty()) return List.of();
 
-            Map<RadioDevice, Float> best = new HashMap<>();
+            Map<RadioDevice, LinkQuality> best = new HashMap<>();
             for (RadioDevice from : transmitters) {
                 if (!from.transmits()) continue;
                 for (RadioDevice to : byFrequency.getOrDefault(from.frequency(), List.of())) {
@@ -126,7 +140,12 @@ public final class RadioNetwork {
                     if (!to.dimension().equals(from.dimension())) continue;
                     float quality = signal.quality(from.position(), to.position(),
                             losses.lossDb(from, to) - from.gainDb() - to.gainDb());
-                    if (quality > 0f) best.merge(to, quality, Math::max);
+                    if (quality > 0f) {
+                        float pitch = RadioDoppler.audioPitch(from.position(), from.velocity(), to.position(),
+                                to.velocity(), dev.openchannel.config.OpenChannelConfig.audioPitchExaggeration());
+                        best.merge(to, new LinkQuality(quality, pitch),
+                                (a, b) -> a.quality() >= b.quality() ? a : b);
+                    }
                 }
 
                 Relay relay = relays.get(from.dimension());
@@ -138,12 +157,17 @@ public final class RadioNetwork {
                         if (!to.dimension().equals(from.dimension())) continue;
                         float quality = relay.bestTo(reach, to.position(),
                                 mast -> losses.entryLossDb(to, mast) - to.gainDb());
-                        if (quality > 0f) best.merge(to, quality, Math::max);
+                        if (quality > 0f) {
+                            float pitch = RadioDoppler.audioPitch(from.position(), from.velocity(), to.position(),
+                                    to.velocity(), dev.openchannel.config.OpenChannelConfig.audioPitchExaggeration());
+                            best.merge(to, new LinkQuality(quality, pitch),
+                                    (a, b) -> a.quality() >= b.quality() ? a : b);
+                        }
                     }
                 }
             }
             List<Link> links = new ArrayList<>(best.size());
-            best.forEach((device, quality) -> links.add(new Link(device, quality)));
+            best.forEach((device, result) -> links.add(new Link(device, result.quality(), result.pitch())));
             return links;
         }
 
@@ -262,6 +286,7 @@ public final class RadioNetwork {
         SPEAKERS.clear();
         RELAYS.clear();
         MAST_LOSSES.clear();
+        MotionTracker.clear();
     }
 
     public static Snapshot build(Collection<? extends Player> players, FrequencyBand band, int rangeBlocks) {
@@ -292,8 +317,11 @@ public final class RadioNetwork {
         RadioIdentity.forEachRadio(player, stack -> {
             UUID id = stack.get(ModDataComponents.RADIO_ID.get());
             if (id == null || !HandheldRadioItem.isOn(stack)) return;
-            devices.add(new RadioDevice(id, player.getUUID(), player.level().dimension(), player.getEyePosition(),
-                    band.clamp(HandheldRadioItem.storedFrequency(stack)), true, true));
+            Level level = player.level();
+            Vec3 eye = SableSupport.project(level, player.getEyePosition());
+            Vec3 velocity = MotionTracker.velocity(id, level.dimension(), eye);
+            devices.add(new RadioDevice(id, player.getUUID(), level.dimension(), eye,
+                    band.clamp(HandheldRadioItem.storedFrequency(stack)), true, true, 0.0, velocity));
         });
         return devices;
     }

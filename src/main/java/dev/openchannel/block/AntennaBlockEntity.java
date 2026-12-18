@@ -1,5 +1,9 @@
 package dev.openchannel.block;
 
+import dev.openchannel.compat.PowerGridSupport;
+import dev.openchannel.config.OpenChannelConfig;
+import dev.openchannel.power.ACDevice;
+import dev.openchannel.power.ACPowerInput;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.signal.Antenna;
@@ -13,8 +17,10 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.energy.IEnergyStorage;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -23,7 +29,10 @@ import java.util.LinkedHashSet;
 import java.util.TreeSet;
 import java.util.UUID;
 
-public class AntennaBlockEntity extends BlockEntity {
+public class AntennaBlockEntity extends BlockEntity implements ACDevice {
+    private static final double POWER_FACTOR = 0.8;
+    private static final int RELINK_TICKS = 20;
+
     private static final String TAG_FREQUENCIES = "frequencies";
     private static final String TAG_EVERYTHING = "everything";
     private static final String TAG_BLOCKED = "blocked";
@@ -63,9 +72,59 @@ public class AntennaBlockEntity extends BlockEntity {
     private final Set<UUID> trusted = new LinkedHashSet<>();
     private String key = "";
     private boolean locked;
+    private final ACPowerInput power = new ACPowerInput(this, POWER_FACTOR);
 
     public AntennaBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlocks.ANTENNA_BLOCK_ENTITY.get(), pos, state);
+    }
+
+    public static void serverTick(Level level, BlockPos pos, BlockState state, AntennaBlockEntity antenna) {
+        if (!(level instanceof ServerLevel server)) return;
+        if (PowerGridSupport.isEnabled() && Math.floorMod(level.getGameTime() + pos.hashCode(), RELINK_TICKS) == 0) {
+            antenna.relinkIfCableChanged();
+        }
+        if (antenna.cabled == null && antenna.power.tick()) antenna.setChanged();
+        Boolean on = antenna.on();
+        AntennaStore store = AntennaStore.of(server);
+        if (on != null && store.powered(pos) != on) store.setPowered(pos, on);
+    }
+
+    private void relinkIfCableChanged() {
+        if (level == null) return;
+        if (level instanceof ServerLevel debugLevel) dev.openchannel.OpenChannel.LOGGER.info("DEBUGCABLE antenna {} cabled={} trace={} wired={}",
+                worldPosition, cabled, Landline.traceFrom(level, level.dimension(), worldPosition),
+                PowerGridSupport.wiredTo(debugLevel, java.util.Set.of(worldPosition)));
+        if (!java.util.Objects.equals(Landline.traceFrom(level, level.dimension(), worldPosition), cabled)) remeasure();
+    }
+
+    @Nullable
+    private Boolean on() {
+        if (!PowerGridSupport.isEnabled() || level == null) return true;
+        if (cabled == null) return power.powered();
+        BlockPos mainframe = MainframeBlock.positionOf(cabled.siteId());
+        if (!level.isLoaded(mainframe)) return null;
+        return level.getBlockEntity(mainframe) instanceof MainframeBlockEntity cabinet && cabinet.powered();
+    }
+
+    @Override
+    public ACPowerInput power() {
+        return power;
+    }
+
+    @Override
+    public double requestedWatts() {
+        return cabled == null ? OpenChannelConfig.antennaWatts(mastBlocks) : 0;
+    }
+
+    @Override
+    public IEnergyStorage energyInput() {
+        if (cabled != null && level != null) {
+            BlockPos mainframe = MainframeBlock.positionOf(cabled.siteId());
+            if (level.isLoaded(mainframe) && level.getBlockEntity(mainframe) instanceof MainframeBlockEntity cabinet) {
+                return cabinet.energyInput();
+            }
+        }
+        return power.energy();
     }
 
     @Nullable
@@ -330,6 +389,7 @@ public class AntennaBlockEntity extends BlockEntity {
     @Override
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
+        power.save(tag);
         int[] out = new int[frequencies.size()];
         int i = 0;
         for (Frequency frequency : frequencies) out[i++] = frequency.hundredths();
@@ -365,6 +425,7 @@ public class AntennaBlockEntity extends BlockEntity {
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
+        power.load(tag);
         frequencies.clear();
         for (int hundredths : tag.getIntArray(TAG_FREQUENCIES)) {
             if (hundredths >= 0) frequencies.add(Frequency.ofHundredths(hundredths));

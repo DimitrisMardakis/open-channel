@@ -119,6 +119,7 @@ neoForge {
         server {
             server()
             programArgument '--nogui'
+            if (project.hasProperty('serverDir')) gameDirectory = project.file(project.serverDir)
         }
         gameTestServer {
             type = 'gameTestServer'
@@ -158,6 +159,15 @@ dependencies {
     localRuntime("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}")
     localRuntime("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
     localRuntime("com.tterrag.registrate:Registrate:${registrate_version}")
+
+    compileOnly("com.simibubi.create:create-${minecraft_version}:${create_version}") {
+        transitive = false
+    }
+    compileOnly "maven.modrinth:power-grid:${power_grid_version}"
+    if (!project.hasProperty('noPowerGrid')) {
+        localRuntime "maven.modrinth:power-grid:${power_grid_version}"
+        localRuntime "maven.modrinth:architectury-api:${architectury_version}"
+    }
 }
 
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {

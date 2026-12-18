@@ -33,7 +33,8 @@ import static dev.openchannel.gametest.Checks.check;
 @GameTestHolder(OpenChannel.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class SwitchingTests {
-    private static final FrequencyBand BAND = OpenChannelConfig.DEFAULT_BAND;
+    private static final FrequencyBand BAND = new FrequencyBand(Frequency.ofHundredths(0),
+            Frequency.ofHundredths(9999));
 
     private static Frequency f(int hundredths) {
         return Frequency.ofHundredths(hundredths);
@@ -141,7 +142,8 @@ public final class SwitchingTests {
         c.radio().set(ModDataComponents.PRESETS.get(), RadioPresets.EMPTY.with(1, f(9835)));
 
         List<Component> off = RadioStatus.lines(c.radio(), true, true, 1f);
-        check(helper, off.get(0).getString().equals("98.35  P2"), "line 1 shows frequency and preset: " + off.get(0).getString());
+        check(helper, off.get(0).getString().equals("FM 98.35 MHz  P2"),
+                "line 1 shows frequency and preset: " + off.get(0).getString());
         check(helper, off.get(1).getString().equals("OFF"), "switched off: no TX/RX even while audio flows: " + off.get(1).getString());
 
         c.radio().set(ModDataComponents.RADIO_ON.get(), true);
@@ -155,7 +157,8 @@ public final class SwitchingTests {
         check(helper, RadioStatus.lines(c.radio(), false, false, 1f).get(1).getString().equals("ON"), "quiet shows just ON");
 
         c.radio().set(ModDataComponents.FREQUENCY.get(), f(1234));
-        check(helper, RadioStatus.lines(c.radio(), false, false, 1f).get(0).getString().equals("12.34"), "off-preset shows no P");
+        check(helper, RadioStatus.lines(c.radio(), false, false, 1f).get(0).getString().equals("FM 12.34 MHz"),
+                "off-preset shows no P");
         helper.succeed();
     }
 }

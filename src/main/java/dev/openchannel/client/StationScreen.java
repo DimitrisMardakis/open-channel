@@ -2,6 +2,7 @@ package dev.openchannel.client;
 
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.radio.Frequency;
+import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.FrequencyBand;
 import dev.openchannel.radio.FrequencyInput;
 import dev.openchannel.station.StationPayloads;
@@ -269,7 +270,9 @@ public class StationScreen extends Screen {
         graphics.drawString(font, Component.translatable("screen.openchannel.station_name"), left + 8, top + 22,
                 COLOR_LABEL, false);
 
-        String digits = typing ? input.display() : view.frequency().format(band.wholeDigits());
+        String digits = typing
+                ? (inputValid() ? BandPlan.DEFAULT.display(input.frequency()) : input.display())
+                : BandPlan.DEFAULT.display(view.frequency());
         int colour = typing ? (inputValid() ? COLOR_TYPING : COLOR_DIGITS_INVALID) : COLOR_DIGITS;
         float scale = 2.0f;
         int centerX = left + PANEL_WIDTH / 2;
@@ -281,8 +284,8 @@ public class StationScreen extends Screen {
         graphics.pose().popPose();
         Component hint = typing
                 ? (inputValid() ? Component.translatable("screen.openchannel.station_enter")
-                        : Component.translatable("screen.openchannel.band", band.minimum().toString(),
-                                band.maximum().toString()))
+                        : Component.translatable("screen.openchannel.band", BandPlan.DEFAULT.format(band.minimum()),
+                        BandPlan.DEFAULT.format(band.maximum())))
                 : Component.translatable("screen.openchannel.station_click_to_tune");
         graphics.drawString(font, hint, centerX - font.width(hint) / 2, top + DISPLAY_TOP + DISPLAY_HEIGHT + 2,
                 typing && !inputValid() ? 0xFFAA0000 : COLOR_LABEL, false);
@@ -298,7 +301,7 @@ public class StationScreen extends Screen {
             case LEFT_OFF -> Component.translatable("screen.openchannel.station_status_left_off")
                     .withStyle(ChatFormatting.GOLD);
             case QUIET -> Component.translatable("screen.openchannel.station_status_quiet",
-                    view.frequency().format(band.wholeDigits())).withStyle(ChatFormatting.YELLOW);
+                    BandPlan.DEFAULT.display(view.frequency())).withStyle(ChatFormatting.YELLOW);
             case ON_AIR -> Component.translatable("screen.openchannel.station_status_on_air", view.listeners())
                     .withStyle(ChatFormatting.GREEN);
         };

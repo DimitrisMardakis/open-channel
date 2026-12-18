@@ -25,7 +25,7 @@ public final class StationRouting {
         for (RadioDevice to : snapshot.byFrequency().getOrDefault(station.frequency(), List.of())) {
             if (!to.receives() || !to.dimension().equals(station.dimension())) continue;
             float quality = relay.bestTo(reach, to.position(),
-                    mast -> snapshot.losses().entryLossDb(to, mast) - to.gainDb());
+                    mast -> snapshot.losses().entryLossDb(to, mast) - to.gainDb(), station.frequency());
             if (quality > 0f) links.add(new Link(to, quality));
         }
         return links;

@@ -3,6 +3,7 @@ package dev.openchannel.station;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.radio.CommandRateLimiter;
+import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.FrequencyBand;
 import io.netty.buffer.ByteBuf;
@@ -46,7 +47,8 @@ public final class StationPayloads {
             Frequency frequency = payload.frequency();
             if (!band.contains(frequency)) {
                 player.displayClientMessage(Component.translatable("message.openchannel.out_of_band",
-                        band.minimum().toString(), band.maximum().toString()).withStyle(ChatFormatting.RED), true);
+                        BandPlan.DEFAULT.format(band.minimum()), BandPlan.DEFAULT.format(band.maximum()))
+                        .withStyle(ChatFormatting.RED), true);
                 frequency = station.frequency();
             }
             String source = payload.source().isBlank()

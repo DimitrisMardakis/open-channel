@@ -4,6 +4,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.radio.RadioNetwork;
+import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -148,11 +149,11 @@ public final class SignalCommands {
             }
         }
         if (!route.carries()) {
-            say(source, "  masts on " + frequency.format(3) + ": none of them carry it this far");
+        say(source, "  masts on " + BandPlan.DEFAULT.display(frequency) + ": none of them carry it this far");
             return;
         }
         int hops = Math.max(0, route.through().size() - 1);
-        say(source, "  masts on " + frequency.format(3) + ": " + percent(route.quality()) + " through "
+        say(source, "  masts on " + BandPlan.DEFAULT.display(frequency) + ": " + percent(route.quality()) + " through "
                 + route.through().size() + " antenna" + (route.through().size() == 1 ? "" : "s")
                 + " (" + hops + " hop" + (hops == 1 ? "" : "s") + ")");
         for (Antenna one : route.through()) {

@@ -69,7 +69,7 @@ public final class FrequencyTests {
         check(helper, band.step(Frequency.ofHundredths(10005), 22).hundredths() == 10005, "two full turns end where they started");
         check(helper, band.step(Frequency.ofHundredths(50000), 0).hundredths() == 10010, "out-of-band values are clamped first");
         check(helper, band.wholeDigits() == 3, "a band up to 100.10 needs 3 whole digits");
-        check(helper, OpenChannelConfig.DEFAULT_BAND.wholeDigits() == 2, "the default band (to 99.99) needs 2");
+        check(helper, OpenChannelConfig.DEFAULT_BAND.wholeDigits() == 3, "the default band (to 162.02) needs 3");
         helper.succeed();
     }
 

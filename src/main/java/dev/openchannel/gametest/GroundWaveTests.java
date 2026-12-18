@@ -67,7 +67,8 @@ public final class GroundWaveTests {
              hundredths <= BandPlan.AM_BROADCAST.maximum().hundredths(); hundredths++) {
             Frequency frequency = Frequency.ofHundredths(hundredths);
             double spare = signal.marginDb(Vec3.ZERO, across, 0.0,
-                    bestEndDb(frequency, true) + bestEndDb(frequency, false), frequency)
+                    bestEndDb(frequency, true) + bestEndDb(frequency, false) + signal.stationPowerDb(frequency),
+                    frequency)
                     - signal.clearMarginDb();
             if (spare > worst) {
                 worst = spare;
@@ -86,9 +87,10 @@ public final class GroundWaveTests {
         Antenna tower = Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, Vec3.ZERO, 50, Set.of(am), true,
                 Feeder.HARDLINE);
         double towerEnd = tower.gainDb() - AntennaSize.mastLossDb(50, am);
-        float nearby = signal.quality(Vec3.ZERO, new Vec3(2000, 0, 0), 0.0, towerEnd, am);
+        double power = signal.stationPowerDb(am);
+        float nearby = signal.quality(Vec3.ZERO, new Vec3(2000, 0, 0), 0.0, towerEnd + power, am);
         check(helper, nearby > 0f, "a radio 2000 blocks from a 50 block tower on 1000 kHz hears it: " + nearby);
-        float towers = signal.quality(Vec3.ZERO, new Vec3(5000, 0, 0), 0.0, 2 * towerEnd, am);
+        float towers = signal.quality(Vec3.ZERO, new Vec3(5000, 0, 0), 0.0, 2 * towerEnd + power, am);
         check(helper, towers > 0f, "two such towers 5000 blocks apart hear each other: " + towers);
         helper.succeed();
     }

@@ -66,11 +66,10 @@ public final class AntennaSizeTests {
         for (int hundredths : new int[]{53, 100, 170}) {
             Frequency am = Frequency.ofHundredths(hundredths);
             double sent = reach(signal, am, -signal.radioSizeLossDb(am));
-            double heard = reach(signal, am, 0.0);
-            check(helper, sent < fm / 2, "a handheld sends AM on " + am + " MHz less than half as far as FM: "
-                    + Math.round(sent) + " vs " + Math.round(fm));
-            check(helper, heard > sent * 4, "the same handheld hears a full size AM antenna far further: "
-                    + Math.round(heard) + " vs " + Math.round(sent));
+            double heard = reach(signal, am, signal.stationPowerDb(am));
+            check(helper, sent < 16, "a handheld cannot send AM on " + am + " MHz: " + Math.round(sent) + " blocks");
+            check(helper, heard > fm, "but hears a full size AM station further than an FM handheld reaches: "
+                    + Math.round(heard) + " vs " + Math.round(fm));
         }
         helper.succeed();
     }

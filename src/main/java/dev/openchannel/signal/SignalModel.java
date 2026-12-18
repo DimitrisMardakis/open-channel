@@ -15,6 +15,8 @@ public record SignalModel(double transmitPowerDb, double clearMarginDb, double o
     public static final double DEFAULT_TRANSMIT_POWER_DBM = -46.5;
     public static final double DEFAULT_NOISE_FIGURE_DB = 6.0;
     public static final double DEFAULT_SENSITIVITY_DBM = -110.0;
+    public static final double MEDIUM_WAVE_NOISE_DB = 45.0;
+    public static final double STATION_POWER_DB = 32.0;
     private static final double BOLTZMANN = 1.380649e-23;
     private static final double NOISE_TEMPERATURE = 290.0;
 
@@ -95,7 +97,15 @@ public record SignalModel(double transmitPowerDb, double clearMarginDb, double o
         double bandwidth = Math.max(1.0, band(frequency).receiverBandwidthHz());
         double watts = BOLTZMANN * NOISE_TEMPERATURE * bandwidth * 1000.0;
         double noiseFigure = receiver == null ? DEFAULT_NOISE_FIGURE_DB : receiver.noiseFigureDb();
-        return 10.0 * Math.log10(watts) + noiseFigure;
+        return 10.0 * Math.log10(watts) + noiseFigure + (mediumWave(frequency) ? MEDIUM_WAVE_NOISE_DB : 0.0);
+    }
+
+    public static boolean mediumWave(@Nullable Frequency frequency) {
+        return frequency != null && frequency.hertz() > 0.0 && frequency.hertz() < GroundWave.TOP_HERTZ;
+    }
+
+    public double stationPowerDb(@Nullable Frequency frequency) {
+        return physical() && mediumWave(frequency) ? STATION_POWER_DB : 0.0;
     }
 
     public double receivedPowerDbm(Vec3 from, Vec3 to, double obstructionDb, double gainDb, Frequency frequency) {

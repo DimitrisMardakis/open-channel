@@ -150,7 +150,7 @@ public final class Relay {
     }
 
     private double handOffSizeLossDb(Antenna a, @Nullable Frequency frequency) {
-        return signal.mastSizeLossDb(a, frequency);
+        return signal.mastSizeLossDb(a, frequency) - signal.stationPowerDb(frequency);
     }
 
     private float keptThrough(Antenna a) {
@@ -169,7 +169,7 @@ public final class Relay {
         Vec3 from = a.tip(), to = b.tip();
         double gain = a.gainDb(to, signal) + b.gainDb(from, signal);
         if (frequency != null && signal.physical()) {
-            gain -= signal.mastSizeLossDb(a, frequency);
+            gain -= signal.mastSizeLossDb(a, frequency) - signal.stationPowerDb(frequency);
             return signal.quality(from, to, losses.lossDb(dimension, a, b), gain, frequency);
         }
         if (signal.quality(signal.marginDb(from, to, -gain)) <= 0f) return 0f;

@@ -132,7 +132,7 @@ public final class StationTests {
         BlockPos at = new BlockPos(1, 2, 1), cable = new BlockPos(2, 2, 1), cabinet = new BlockPos(3, 2, 1);
         helper.setBlock(at, ModBlocks.STATION.get());
         helper.setBlock(cable, ModBlocks.HARDLINE_LANDLINE.get());
-        helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
+        Checks.mainframe(helper, cabinet);
         helper.runAfterDelay(2, () -> {
             StationBlockEntity block = (StationBlockEntity) helper.getBlockEntity(at);
             StationStore store = StationStore.of(helper.getLevel().getServer());
@@ -166,10 +166,10 @@ public final class StationTests {
     public static void aStationTakesARackFromAnAntenna(GameTestHelper helper) {
         BlockPos cabinet = new BlockPos(2, 1, 2), station = new BlockPos(3, 1, 2);
         BlockPos cable = new BlockPos(1, 1, 2), antenna = new BlockPos(0, 1, 2);
-        helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
+        Checks.mainframe(helper, cabinet);
         helper.setBlock(cabinet.above(), ModBlocks.EQUIPMENT_RACK.get());
         helper.setBlock(cable, ModBlocks.HARDLINE_LANDLINE.get());
-        helper.setBlock(antenna, ModBlocks.ANTENNA.get());
+        Checks.antenna(helper, antenna);
         helper.setBlock(station, ModBlocks.STATION.get());
         helper.runAfterDelay(3, () -> {
             net.minecraft.server.level.ServerLevel level = helper.getLevel();

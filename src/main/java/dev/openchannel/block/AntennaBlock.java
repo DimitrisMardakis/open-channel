@@ -3,6 +3,7 @@ package dev.openchannel.block;
 import com.mojang.serialization.MapCodec;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.AntennaWindow;
+import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.registry.ModDataComponents;
 import dev.openchannel.signal.Antenna;
 import net.minecraft.core.BlockPos;
@@ -19,9 +20,12 @@ import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
@@ -31,6 +35,9 @@ public class AntennaBlock extends BaseEntityBlock {
     public static final MapCodec<AntennaBlock> CODEC = simpleCodec(AntennaBlock::new);
 
     private static final VoxelShape SHAPE = Block.box(2, 0, 2, 14, 12, 14);
+    private static final VoxelShape PLUGGABLE = Shapes.or(SHAPE,
+            Block.box(0, 6, 6, 2, 10, 10), Block.box(14, 6, 6, 16, 10, 10),
+            Block.box(6, 6, 0, 10, 10, 2), Block.box(6, 6, 14, 10, 10, 16));
 
     public AntennaBlock(Properties properties) {
         super(properties);
@@ -47,6 +54,12 @@ public class AntennaBlock extends BaseEntityBlock {
     }
 
     @Override
+    protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos,
+                                           CollisionContext context) {
+        return PLUGGABLE;
+    }
+
+    @Override
     protected RenderShape getRenderShape(BlockState state) {
         return RenderShape.MODEL;
     }
@@ -55,6 +68,14 @@ public class AntennaBlock extends BaseEntityBlock {
     @Override
     public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new AntennaBlockEntity(pos, state);
+    }
+
+    @Nullable
+    @Override
+    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state,
+                                                                  BlockEntityType<T> type) {
+        if (level.isClientSide) return null;
+        return createTickerHelper(type, ModBlocks.ANTENNA_BLOCK_ENTITY.get(), AntennaBlockEntity::serverTick);
     }
 
     @Override

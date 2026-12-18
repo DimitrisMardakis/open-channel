@@ -227,7 +227,7 @@ public final class PanelTests {
     @GameTest(template = "empty", timeoutTicks = 100)
     public static void aPanelHungNearTheTopIsPartOfTheAntenna(GameTestHelper helper) {
         int height = 8;
-        helper.setBlock(FOOT, ModBlocks.ANTENNA.get());
+        Checks.antenna(helper, FOOT);
         for (int i = 1; i <= height; i++) helper.setBlock(FOOT.above(i), ModBlocks.ANTENNA_MAST.get());
         BlockPos top = FOOT.above(height).north(), low = FOOT.above(2).east();
         helper.runAfterDelay(2, () -> {

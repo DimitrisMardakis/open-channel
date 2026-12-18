@@ -50,7 +50,7 @@ public final class FrequencyListTests {
 
     @GameTest(template = "empty")
     public static void theListKeepsItsRulesWhenEdited(GameTestHelper helper) {
-        helper.setBlock(FOOT, ModBlocks.ANTENNA.get());
+        Checks.antenna(helper, FOOT);
         AntennaBlockEntity antenna = (AntennaBlockEntity) helper.getBlockEntity(FOOT);
 
         check(helper, antenna.put(null, A) == AntennaBlockEntity.Put.DONE, "a new entry goes in");
@@ -80,7 +80,7 @@ public final class FrequencyListTests {
 
     @GameTest(template = "empty")
     public static void blockedEntriesAreSavedAndOldSavesKeepTheirList(GameTestHelper helper) {
-        helper.setBlock(FOOT, ModBlocks.ANTENNA.get());
+        Checks.antenna(helper, FOOT);
         AntennaBlockEntity antenna = (AntennaBlockEntity) helper.getBlockEntity(FOOT);
         antenna.put(null, A);
         antenna.put(null, B);

@@ -673,7 +673,7 @@ public final class AntennaTests {
     }
 
     private static void putUp(GameTestHelper helper, BlockPos foot, int mast, net.minecraft.world.level.block.Block of) {
-        helper.setBlock(foot, ModBlocks.ANTENNA.get());
+        Checks.antenna(helper, foot);
         for (int i = 1; i <= mast; i++) helper.setBlock(foot.above(i), of);
     }
 

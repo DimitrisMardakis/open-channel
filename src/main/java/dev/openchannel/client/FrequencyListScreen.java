@@ -4,6 +4,7 @@ import dev.openchannel.block.AntennaBlockEntity;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.network.AntennaPayloads;
 import dev.openchannel.radio.AntennaView;
+import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.FrequencyBand;
 import dev.openchannel.radio.FrequencyInput;
@@ -248,17 +249,18 @@ public class FrequencyListScreen extends Screen {
             int textY = y + (ROW_HEIGHT - font.lineHeight) / 2 + 1;
             if (index == editing) {
                 boolean valid = band.contains(input.frequency());
-                String digits = input.display() + ((System.currentTimeMillis() / 500) % 2 == 0 ? "_" : " ");
+                String digits = (valid ? BandPlan.DEFAULT.display(input.frequency()) : input.display())
+                        + ((System.currentTimeMillis() / 500) % 2 == 0 ? "_" : " ");
                 graphics.drawString(font, digits, left + 16, textY, valid ? COLOR_WHITE : COLOR_INVALID, true);
                 Component hint = valid
                         ? Component.translatable("screen.openchannel.frequency_list_enter")
-                        : Component.translatable("screen.openchannel.band", band.minimum().toString(),
-                                band.maximum().toString());
+                        : Component.translatable("screen.openchannel.band", BandPlan.DEFAULT.format(band.minimum()),
+                        BandPlan.DEFAULT.format(band.maximum()));
                 int hintRight = index < entries.size() ? left + PANEL_WIDTH - 106 : left + PANEL_WIDTH - 16;
                 graphics.drawString(font, hint, hintRight - font.width(hint), textY,
                         valid ? COLOR_PLACEHOLDER : COLOR_INVALID, false);
             } else if (index < entries.size()) {
-                graphics.drawString(font, entries.get(index).frequency().format(band.wholeDigits()), left + 16, textY,
+                graphics.drawString(font, BandPlan.DEFAULT.display(entries.get(index).frequency()), left + 16, textY,
                         COLOR_WHITE, true);
             } else {
                 graphics.drawString(font, Component.translatable("screen.openchannel.frequency_list_new")

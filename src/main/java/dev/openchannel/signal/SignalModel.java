@@ -1,20 +1,47 @@
 package dev.openchannel.signal;
 
+import dev.openchannel.radio.BandPlan;
+import dev.openchannel.radio.Frequency;
+import dev.openchannel.radio.Modulation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
-public record SignalModel(double transmitPowerDb, double clearMarginDb, double obstructionRangeDb) {
+public record SignalModel(double transmitPowerDb, double clearMarginDb, double obstructionRangeDb,
+                          @Nullable BandPlan bandPlan, @Nullable Receiver receiver) {
     public static final double DEFAULT_CLEAR_MARGIN_DB = 12.0;
     public static final double DEFAULT_OBSTRUCTION_RANGE_DB = 40.0;
     public static final double MOST_A_HOP_MAY_REACH = 15_000;
+    public static final double DEFAULT_TRANSMIT_POWER_DBM = -46.5;
+    public static final double DEFAULT_NOISE_FIGURE_DB = 6.0;
+    public static final double DEFAULT_SENSITIVITY_DBM = -110.0;
+    private static final double BOLTZMANN = 1.380649e-23;
+    private static final double NOISE_TEMPERATURE = 290.0;
+
+    public record Receiver(double transmitPowerDbm, double noiseFigureDb, double sensitivityDbm) {
+        public Receiver {
+            if (!Double.isFinite(transmitPowerDbm) || !Double.isFinite(noiseFigureDb) || !Double.isFinite(sensitivityDbm)) {
+                throw new IllegalArgumentException("Invalid receiver");
+            }
+        }
+    }
 
     public SignalModel {
         clearMarginDb = Math.max(0.0, clearMarginDb);
         obstructionRangeDb = Math.max(0.0, obstructionRangeDb);
     }
 
+    public SignalModel(double transmitPowerDb, double clearMarginDb, double obstructionRangeDb) {
+        this(transmitPowerDb, clearMarginDb, obstructionRangeDb, null, null);
+    }
+
     public SignalModel(double transmitPowerDb, double clearMarginDb) {
-        this(transmitPowerDb, clearMarginDb, DEFAULT_OBSTRUCTION_RANGE_DB);
+        this(transmitPowerDb, clearMarginDb, DEFAULT_OBSTRUCTION_RANGE_DB, null, null);
+    }
+
+    public static SignalModel physical(double transmitPowerDb, double clearMarginDb, double obstructionRangeDb,
+                                       BandPlan bandPlan, Receiver receiver) {
+        return new SignalModel(transmitPowerDb, clearMarginDb, obstructionRangeDb, bandPlan, receiver);
     }
 
     public static SignalModel forRange(double rangeBlocks, double clearMarginDb) {
@@ -23,6 +50,18 @@ public record SignalModel(double transmitPowerDb, double clearMarginDb, double o
 
     public static SignalModel forRange(double rangeBlocks, double clearMarginDb, double obstructionRangeDb) {
         return new SignalModel(pathLossDb(rangeBlocks), clearMarginDb, obstructionRangeDb);
+    }
+
+    public boolean physical() {
+        return bandPlan != null && receiver != null;
+    }
+
+    public BandPlan.Band band(Frequency frequency) {
+        return (bandPlan == null ? BandPlan.DEFAULT : bandPlan).band(frequency);
+    }
+
+    public Modulation modulation(Frequency frequency) {
+        return band(frequency).modulation();
     }
 
     public double mostGainPerEndDb() {
@@ -35,6 +74,39 @@ public record SignalModel(double transmitPowerDb, double clearMarginDb, double o
 
     public static double pathLossDbSquared(double distanceSquared) {
         return 10.0 * Math.log10(Math.max(1.0, distanceSquared));
+    }
+
+    public double freeSpaceLossDb(double distanceBlocks, Frequency frequency) {
+        if (frequency == null || !(frequency.hertz() > 0.0)) return pathLossDb(distanceBlocks);
+        double distance = Math.max(1.0, distanceBlocks);
+        return 20.0 * Math.log10(4.0 * Math.PI * distance * frequency.hertz()
+                / Frequency.SPEED_OF_LIGHT_BLOCKS_PER_SECOND);
+    }
+
+    public double noiseFloorDbm(Frequency frequency) {
+        double bandwidth = Math.max(1.0, band(frequency).receiverBandwidthHz());
+        double watts = BOLTZMANN * NOISE_TEMPERATURE * bandwidth * 1000.0;
+        double noiseFigure = receiver == null ? DEFAULT_NOISE_FIGURE_DB : receiver.noiseFigureDb();
+        return 10.0 * Math.log10(watts) + noiseFigure;
+    }
+
+    public double receivedPowerDbm(Vec3 from, Vec3 to, double obstructionDb, double gainDb, Frequency frequency) {
+        double distanceSquared = from.distanceToSqr(to);
+        if (!physical()) {
+            return transmitPowerDb - pathLossDbSquared(distanceSquared) - obstructionDb + gainDb;
+        }
+        return receiver.transmitPowerDbm() + gainDb - freeSpaceLossDb(Math.sqrt(distanceSquared), frequency)
+                - obstructionDb;
+    }
+
+    public double marginDb(Vec3 from, Vec3 to, double obstructionDb, double gainDb, Frequency frequency) {
+        if (!physical() || frequency == null) {
+            return transmitPowerDb - pathLossDbSquared(from.distanceToSqr(to)) - obstructionDb + gainDb;
+        }
+        double received = receivedPowerDbm(from, to, obstructionDb, gainDb, frequency);
+        double noiseMargin = received - noiseFloorDbm(frequency) - modulation(frequency).minimumSnrDb();
+        double sensitivityMargin = received - receiver.sensitivityDbm();
+        return Math.min(noiseMargin, sensitivityMargin);
     }
 
     public double rangeBlocks() {
@@ -67,6 +139,26 @@ public record SignalModel(double transmitPowerDb, double clearMarginDb, double o
     public float quality(Vec3 from, Vec3 to, double obstructionDb, double gainDb) {
         float open = quality(marginDb(from, to, -gainDb));
         return open <= 0f ? 0f : open * throughFactor(obstructionDb);
+    }
+
+    public float quality(Vec3 from, Vec3 to, double obstructionDb, double gainDb, Frequency frequency) {
+        if (!physical() || frequency == null) return quality(from, to, obstructionDb, gainDb);
+        return modulation(frequency).quality(marginDb(from, to, obstructionDb, gainDb, frequency), clearMarginDb);
+    }
+
+    public float quality(double marginDb, Frequency frequency) {
+        if (!physical() || frequency == null) return quality(marginDb);
+        return modulation(frequency).quality(marginDb, clearMarginDb);
+    }
+
+    public float qualityWithInterference(double receivedPowerDbm, double interferencePowerDbm, Frequency frequency) {
+        if (!physical() || frequency == null) return quality(receivedPowerDbm);
+        double interference = interferencePowerDbm <= -300.0 ? 0.0 : Math.pow(10.0, interferencePowerDbm / 10.0);
+        double total = Math.pow(10.0, noiseFloorDbm(frequency) / 10.0) + interference;
+        double combinedDbm = 10.0 * Math.log10(total);
+        double noiseMargin = receivedPowerDbm - combinedDbm - modulation(frequency).minimumSnrDb();
+        double sensitivityMargin = receivedPowerDbm - receiver.sensitivityDbm();
+        return modulation(frequency).quality(Math.min(noiseMargin, sensitivityMargin), clearMarginDb);
     }
 
     public float quality(double marginDb) {

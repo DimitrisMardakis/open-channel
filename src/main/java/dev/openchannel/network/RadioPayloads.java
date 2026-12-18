@@ -3,6 +3,7 @@ package dev.openchannel.network;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.radio.CommandRateLimiter;
+import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.FrequencyBand;
 import dev.openchannel.radio.RadioCommands;
@@ -41,7 +42,7 @@ public final class RadioPayloads {
             Result result = RadioCommands.setFrequency(player, payload.target(), payload.frequency(), band);
             if (result == Result.OK) {
                 player.displayClientMessage(Component.translatable("message.openchannel.tuned",
-                        payload.frequency().toString()).withStyle(ChatFormatting.AQUA), true);
+                        BandPlan.DEFAULT.display(payload.frequency())).withStyle(ChatFormatting.AQUA), true);
             } else {
                 report(player, result, band);
             }
@@ -84,7 +85,8 @@ public final class RadioPayloads {
             Result result = RadioCommands.setPreset(player, payload.target(), payload.slot(), payload.frequency(), band);
             if (result == Result.OK) {
                 player.displayClientMessage(payload.frequency()
-                        .map(f -> Component.translatable("message.openchannel.preset_saved", payload.slot() + 1, f.toString()))
+                        .map(f -> Component.translatable("message.openchannel.preset_saved", payload.slot() + 1,
+                                BandPlan.DEFAULT.display(f)))
                         .orElse(Component.translatable("message.openchannel.preset_cleared", payload.slot() + 1))
                         .withStyle(ChatFormatting.AQUA), true);
             } else {
@@ -140,7 +142,7 @@ public final class RadioPayloads {
     private static void report(Player player, Result result, FrequencyBand band) {
         Component message = switch (result) {
             case OUT_OF_BAND -> Component.translatable("message.openchannel.out_of_band",
-                    band.minimum().toString(), band.maximum().toString());
+                    BandPlan.DEFAULT.format(band.minimum()), BandPlan.DEFAULT.format(band.maximum()));
             case NO_PRESETS -> Component.translatable("message.openchannel.no_presets");
             case INVALID -> Component.translatable("message.openchannel.invalid");
             case TOO_FAR -> Component.translatable("message.openchannel.too_far");

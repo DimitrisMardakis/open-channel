@@ -4,6 +4,7 @@ import com.mojang.serialization.MapCodec;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.AntennaWindow;
 import dev.openchannel.registry.ModDataComponents;
+import dev.openchannel.radio.BandPlan;
 import dev.openchannel.signal.Antenna;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -75,7 +76,7 @@ public class AntennaBlock extends BaseEntityBlock {
                 message = antenna.put(null, frequency) == AntennaBlockEntity.Put.FULL
                         ? "message.openchannel.antenna_list_full" : "message.openchannel.antenna_passes";
             }
-            player.displayClientMessage(Component.translatable(message, frequency.format(3)), true);
+            player.displayClientMessage(Component.translatable(message, BandPlan.DEFAULT.display(frequency)), true);
         }
         return ItemInteractionResult.sidedSuccess(level.isClientSide);
     }
@@ -100,7 +101,7 @@ public class AntennaBlock extends BaseEntityBlock {
         String gain = String.format("%.1f", Antenna.gainOf(mast) - antenna.feeder().lossDb(mast));
         if (mast == 0) return Component.translatable("message.openchannel.antenna_no_mast");
         StringJoiner blocking = new StringJoiner(", ");
-        new java.util.TreeSet<>(antenna.blocked()).forEach(frequency -> blocking.add(frequency.format(3)));
+        new java.util.TreeSet<>(antenna.blocked()).forEach(frequency -> blocking.add(BandPlan.DEFAULT.display(frequency)));
         Component passing;
         if (antenna.passesEverything()) {
             passing = Component.translatable("message.openchannel.antenna_everything", mast, gain);
@@ -108,7 +109,7 @@ public class AntennaBlock extends BaseEntityBlock {
             passing = Component.translatable("message.openchannel.antenna_nothing", mast, gain);
         } else {
             StringJoiner list = new StringJoiner(", ");
-            new java.util.TreeSet<>(antenna.frequencies()).forEach(frequency -> list.add(frequency.format(3)));
+            new java.util.TreeSet<>(antenna.frequencies()).forEach(frequency -> list.add(BandPlan.DEFAULT.display(frequency)));
             passing = Component.translatable("message.openchannel.antenna_some", mast, gain, list.toString());
         }
         if (antenna.blocked().isEmpty()) return passing;

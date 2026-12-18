@@ -118,6 +118,8 @@
   "screen.openchannel.antenna_status_duplexer": "Duplexer detected: hears and talks at once",
   "screen.openchannel.antenna_status_site": "Mainframe detected, %s listen and %s transmit antennas connected",
   "screen.openchannel.antenna_status_site_two_way": "Mainframe detected, %s listen, %s transmit and %s two-way antennas connected",
+  "screen.openchannel.antenna_status_site_unpowered": "Mainframe has no power: the site draws %s W, %s FE a tick, and is getting %s. Feed it more, or at a higher voltage",
+  "screen.openchannel.antenna_status_unpowered": "No power: this antenna draws %s W, %s FE a tick, and is getting %s. Give it a Device Connector on a powered grid",
   "screen.openchannel.antenna_status_left_off": "Mainframe detected, but this antenna is left off: %s wired, racks for %s. Add a rack",
   "screen.openchannel.antenna_status_half_duplex": "Cannot hear and talk at once: passes voices only to radios nearby. Add a duplexer, or wire it to a mainframe",
   "screen.openchannel.antenna_status_transmit_alone": "Transmit hears nothing: wire it to a mainframe with a Listen antenna",

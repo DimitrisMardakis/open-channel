@@ -1,0 +1,121 @@
+package dev.openchannel.block;
+
+import dev.openchannel.compat.PowerGridSupport;
+import dev.openchannel.config.OpenChannelConfig;
+import dev.openchannel.power.ACDevice;
+import dev.openchannel.power.ACPowerInput;
+import dev.openchannel.radio.AntennaStore;
+import dev.openchannel.registry.ModBlocks;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+
+public class MainframeBlockEntity extends BlockEntity implements ACDevice {
+    private static final double POWER_FACTOR = 0.9;
+    private static final int RECOUNT_TICKS = 20;
+
+    private final ACPowerInput power = new ACPowerInput(this, POWER_FACTOR);
+    private int racks = -1;
+    private int wiredRacks;
+    private int antennas;
+    private double antennaWatts;
+
+    public MainframeBlockEntity(BlockPos pos, BlockState state) {
+        super(ModBlocks.MAINFRAME_BLOCK_ENTITY.get(), pos, state);
+    }
+
+    public static void serverTick(Level level, BlockPos pos, BlockState state, MainframeBlockEntity mainframe) {
+        if (mainframe.racks < 0 || level.getGameTime() % RECOUNT_TICKS == 0) {
+            mainframe.racks = MainframeBlock.racksAt(level, pos);
+            if (level instanceof ServerLevel server) {
+                mainframe.findWiredRacks(server);
+                mainframe.countAntennas(server);
+            }
+        }
+        if (mainframe.power.tick()) mainframe.setChanged();
+    }
+
+    private void findWiredRacks(ServerLevel level) {
+        int found = 0;
+        if (PowerGridSupport.isEnabled()) {
+            Set<BlockPos> site = new HashSet<>(MainframeBlock.localRacks(level, worldPosition));
+            site.add(worldPosition);
+            Set<BlockPos> ports = Set.copyOf(site);
+            int room = MainframeBlock.MOST_RACKS - racks;
+            while (!ports.isEmpty() && found < room) {
+                Set<BlockPos> next = new HashSet<>();
+                for (BlockPos at : PowerGridSupport.wiredTo(level, ports)) {
+                    if (site.contains(at) || !(level.getBlockEntity(at) instanceof RackBlockEntity rack)) continue;
+                    RackGroup group = rack.group();
+                    if (group.mainframe() != null) continue;
+                    site.addAll(group.racks());
+                    if (!(level.getBlockEntity(group.lead()) instanceof RackBlockEntity lead)) continue;
+                    BlockPos other = lead.servedBy();
+                    if (other != null && !other.equals(worldPosition)) continue;
+                    lead.serveFrom(worldPosition, level.getGameTime() + RECOUNT_TICKS * 2L + 5);
+                    found += group.size();
+                    next.addAll(group.racks());
+                }
+                ports = next;
+            }
+            found = Math.min(found, Math.max(0, room));
+        }
+        if (found != wiredRacks) {
+            wiredRacks = found;
+            Landline.networkChangedAt(level, worldPosition);
+        }
+    }
+
+    private void countAntennas(ServerLevel level) {
+        UUID site = MainframeBlock.siteIdAt(level.dimension(), worldPosition);
+        antennas = AntennaStore.of(level).wiredTo(site);
+        antennaWatts = AntennaStore.of(level).wattsWiredTo(site);
+    }
+
+    public int antennas() {
+        return antennas;
+    }
+
+    public int wiredRacks() {
+        return wiredRacks;
+    }
+
+    public boolean powered() {
+        return power.powered();
+    }
+
+    @Override
+    public ACPowerInput power() {
+        return power;
+    }
+
+    @Override
+    public double requestedWatts() {
+        return OpenChannelConfig.mainframeWatts(Math.max(0, racks) + wiredRacks) + antennaWatts;
+    }
+
+    @Override
+    public void onPowerChanged(boolean powered) {
+        if (level != null) Landline.networkChangedAt(level, worldPosition);
+    }
+
+    @Override
+    protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        super.saveAdditional(tag, registries);
+        power.save(tag);
+    }
+
+    @Override
+    protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        super.loadAdditional(tag, registries);
+        power.load(tag);
+    }
+}

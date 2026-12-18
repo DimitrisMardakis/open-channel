@@ -229,6 +229,15 @@ public class AntennaScreen extends Screen {
             lines.add(Component.translatable("screen.openchannel.antenna_status_duplexer")
                     .withStyle(ChatFormatting.GREEN));
         }
+        AntennaView.Power power = view.power();
+        if (power.needed() && !power.powered()) {
+            lines.add(Component.translatable(power.site() ? "screen.openchannel.antenna_status_site_unpowered"
+                            : "screen.openchannel.antenna_status_unpowered",
+                    power.watts(), power.demandFe(), power.intakeFe()).withStyle(ChatFormatting.RED));
+        }
+        if (view.siteRacks() >= 0 && power.needed() && !power.powered()) {
+            return lines;
+        }
         if (view.siteRacks() >= 0) {
             int twoWay = view.siteWired() - view.siteListen() - view.siteTransmit();
             if (!view.onSite()) {

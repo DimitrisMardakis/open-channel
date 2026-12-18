@@ -98,7 +98,8 @@ public final class AntennaWindow {
         SignalModel signal = OpenChannelConfig.signalModel();
         if (antenna == null) {
             return new AntennaView(at, "", dev.openchannel.signal.AntennaMode.OFF, 0, Feeder.NONE, 0, 0, 0,
-                    List.of(), List.of(), false, false, "", false, false, false, false, false, AntennaView.Structure.GONE, -1, 0, 0, 0, 0, false, 0,
+                    List.of(), List.of(), false, false, "", false, false, false, false, false, AntennaView.Structure.GONE, -1, 0, 0, 0, 0, false,
+                    AntennaView.Power.NONE, 0,
                     List.of(),
                     List.of());
         }
@@ -133,7 +134,7 @@ public final class AntennaWindow {
                 - (antenna.duplexed() ? Antenna.DUPLEXER_DB : 0.0);
         int siteRacks = -1, siteWired = 0, siteListen = 0, siteTransmit = 0, siteStations = 0;
         if (antenna.cabled() != null) {
-            siteRacks = dev.openchannel.block.MainframeBlock.capacityAt(level,
+            siteRacks = dev.openchannel.block.MainframeBlock.racksFor(level,
                     dev.openchannel.block.MainframeBlock.positionOf(antenna.cabled().siteId()));
             siteWired = AntennaStore.of(level).wiredTo(antenna.cabled().siteId());
             siteListen = AntennaStore.of(level).wiredTo(antenna.cabled().siteId(),
@@ -143,7 +144,8 @@ public final class AntennaWindow {
             siteStations = dev.openchannel.station.StationStore.of(level.getServer())
                     .wiredTo(antenna.cabled().siteId());
         }
-        boolean onSite = antenna.cabled() != null
+        AntennaView.Power power = powerOf(level, antenna);
+        boolean onSite = antenna.cabled() != null && power.powered()
                 && (self != null ? self.cabled() != null : siteWired + siteStations <= siteRacks);
         boolean canRelay = antenna.duplexed() || onSite;
         double reach = self != null ? self.fullQualityBlocks(signal)
@@ -156,7 +158,24 @@ public final class AntennaWindow {
                 antenna.sharesSiteList(),
                 antenna.key(), antenna.locked(), antenna.owner() != null,
                 antenna.mayChange(player.getUUID()), canRelay, antenna.duplexed(), structure, siteRacks, siteWired, siteListen,
-                siteTransmit, siteStations, onSite, mast.panels().size(), aims, neighbours);
+                siteTransmit, siteStations, onSite, power, mast.panels().size(), aims, neighbours);
+    }
+
+    private static AntennaView.Power powerOf(ServerLevel level, AntennaBlockEntity antenna) {
+        if (!dev.openchannel.compat.PowerGridSupport.isEnabled()) return AntennaView.Power.NONE;
+        if (antenna.cabled() != null) {
+            BlockPos at = dev.openchannel.block.MainframeBlock.positionOf(antenna.cabled().siteId());
+            if (level.isLoaded(at) && level.getBlockEntity(at) instanceof dev.openchannel.block.MainframeBlockEntity
+                    mainframe) {
+                return powerOf(true, mainframe.powered(), mainframe.power());
+            }
+        }
+        return powerOf(false, AntennaStore.of(level).powered(antenna.getBlockPos()), antenna.power());
+    }
+
+    private static AntennaView.Power powerOf(boolean site, boolean powered, dev.openchannel.power.ACPowerInput input) {
+        return new AntennaView.Power(true, site, powered, input.demandFe(), input.intakeFe(),
+                (int) Math.round(input.demand().realPower()));
     }
 
     private static void couldBeAimedAt(Antenna self, List<Antenna> all, SignalModel signal, java.util.Set<UUID> aimAt,

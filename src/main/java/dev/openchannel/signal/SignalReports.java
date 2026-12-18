@@ -10,23 +10,38 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class SignalReports {
     public static final int MIN_CHANGE_PERCENT = 2;
+    public static final int MIN_CHANGE_PERMILLE = 2;
     public static final long FORGET_AFTER_MILLIS = 5_000;
 
     private record Key(UUID listener, UUID channel) {}
 
     private record Report(float quality, long millis) {}
 
+    private record PitchReport(float pitch, long millis) {}
+
     public record Update(UUID channel, int percent) {}
+
+    public record PitchUpdate(UUID channel, int permille) {}
 
     private final Map<Key, Report> latest = new ConcurrentHashMap<>();
     private final Map<Key, Integer> sent = new HashMap<>();
+    private final Map<Key, PitchReport> latestPitch = new ConcurrentHashMap<>();
+    private final Map<Key, Integer> sentPitch = new HashMap<>();
 
     public void report(UUID listener, UUID channel, float quality, long nowMillis) {
         latest.put(new Key(listener, channel), new Report(quality, nowMillis));
     }
 
+    public void reportPitch(UUID listener, UUID channel, float pitch, long nowMillis) {
+        latestPitch.put(new Key(listener, channel), new PitchReport(pitch, nowMillis));
+    }
+
     public static int percent(float quality) {
         return Math.clamp(Math.round(quality * 100f), 1, 100);
+    }
+
+    public static int permille(float pitch) {
+        return Math.clamp(Math.round(pitch * 1000f), 500, 1500);
     }
 
     public Map<UUID, List<Update>> collectUpdates(long nowMillis) {
@@ -51,13 +66,39 @@ public final class SignalReports {
         return updates;
     }
 
+    public Map<UUID, List<PitchUpdate>> collectPitchUpdates(long nowMillis) {
+        Map<UUID, List<PitchUpdate>> updates = new HashMap<>();
+        Iterator<Map.Entry<Key, PitchReport>> it = latestPitch.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<Key, PitchReport> entry = it.next();
+            Key key = entry.getKey();
+            PitchReport report = entry.getValue();
+            if (nowMillis - report.millis() > FORGET_AFTER_MILLIS) {
+                it.remove();
+                sentPitch.remove(key);
+                continue;
+            }
+            int permille = permille(report.pitch());
+            Integer last = sentPitch.get(key);
+            if (last != null && Math.abs(last - permille) < MIN_CHANGE_PERMILLE) continue;
+            sentPitch.put(key, permille);
+            updates.computeIfAbsent(key.listener(), l -> new ArrayList<>()).add(new PitchUpdate(key.channel(), permille));
+        }
+        sentPitch.keySet().retainAll(latestPitch.keySet());
+        return updates;
+    }
+
     public void forget(UUID listener) {
         latest.keySet().removeIf(key -> key.listener().equals(listener));
         sent.keySet().removeIf(key -> key.listener().equals(listener));
+        latestPitch.keySet().removeIf(key -> key.listener().equals(listener));
+        sentPitch.keySet().removeIf(key -> key.listener().equals(listener));
     }
 
     public void clear() {
         latest.clear();
         sent.clear();
+        latestPitch.clear();
+        sentPitch.clear();
     }
 }

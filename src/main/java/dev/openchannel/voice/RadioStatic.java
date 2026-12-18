@@ -31,4 +31,31 @@ public final class RadioStatic {
         }
         return out;
     }
+
+    public static short[] apply(short[] audio, float startQuality, float endQuality, float pitch) {
+        boolean clear = startQuality >= 1f && endQuality >= 1f;
+        boolean unity = Math.abs(pitch - 1f) < 0.0001f;
+        if (clear && unity) return audio;
+        short[] source = unity ? audio : resample(audio, pitch);
+        return clear ? source : apply(source, startQuality, endQuality);
+    }
+
+    private static short[] resample(short[] audio, float pitch) {
+        int length = audio.length;
+        short[] out = new short[length];
+        if (length == 0) return out;
+        double position = 0.0;
+        for (int i = 0; i < length; i++) {
+            int index = (int) position;
+            if (index >= length - 1) {
+                out[i] = 0;
+            } else {
+                double fraction = position - index;
+                double sample = audio[index] + (audio[index + 1] - audio[index]) * fraction;
+                out[i] = (short) Math.clamp(Math.round(sample), Short.MIN_VALUE, Short.MAX_VALUE);
+            }
+            position += pitch;
+        }
+        return out;
+    }
 }

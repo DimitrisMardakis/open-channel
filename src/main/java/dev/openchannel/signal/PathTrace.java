@@ -19,11 +19,13 @@ public final class PathTrace {
     private final TerrainProfile ground;
     private final int buckets;
     private final float[] capOf;
+    private final BlockLoss.Scales scales;
 
     private PathTrace(BlockSource blocks, BlockLoss materials, Vec3 a, Vec3 b, double length, float capDb,
-                      TerrainProfile ground, BuildingTrace.Budget budget) {
+                      TerrainProfile ground, BuildingTrace.Budget budget, double frequencyMhz) {
         this.blocks = blocks;
         this.materials = materials;
+        this.scales = materials.scales(frequencyMhz);
         this.a = a;
         this.b = b;
         this.length = length;
@@ -44,6 +46,13 @@ public final class PathTrace {
     public static float lossDb(BlockSource blocks, BlockLoss materials, Vec3 a, Vec3 b, PathLossCache.Settings settings,
                                float capDb, BuildingTrace.Budget budget, @Nullable Escape escapeA,
                                @Nullable Escape escapeB) {
+        return lossDb(blocks, materials, a, b, settings, capDb, budget, escapeA, escapeB, 0.0,
+                settings.wavelengthBlocks());
+    }
+
+    public static float lossDb(BlockSource blocks, BlockLoss materials, Vec3 a, Vec3 b, PathLossCache.Settings settings,
+                               float capDb, BuildingTrace.Budget budget, @Nullable Escape escapeA,
+                               @Nullable Escape escapeB, double frequencyMhz, double wavelengthBlocks) {
         double floor = settings.scatterFloorDb();
         float raw = rawCap(capDb, floor);
         Escape first = escapeA != null ? escapeA
@@ -52,13 +61,15 @@ public final class PathTrace {
                 : Escape.from(blocks, materials, b, a, settings.escape(), capDb, budget);
         boolean bothInTheOpen = !first.moved() && !second.moved();
 
-        float straight = between(blocks, materials, a, b, settings, bothInTheOpen ? raw : capDb, budget);
+        float straight = between(blocks, materials, a, b, settings, bothInTheOpen ? raw : capDb, budget,
+                frequencyMhz, wavelengthBlocks);
         float direct = bothInTheOpen ? scattered(straight, floor) : straight;
         if (bothInTheOpen || direct <= 0f) return direct;
 
         float openings = first.lossDb() + second.lossDb();
         if (openings >= direct) return direct;
-        float between = between(blocks, materials, first.at(), second.at(), settings, raw, budget);
+        float between = between(blocks, materials, first.at(), second.at(), settings, raw, budget,
+                frequencyMhz, wavelengthBlocks);
         return Math.min(direct, openings + scattered(between, floor));
     }
 
@@ -73,25 +84,27 @@ public final class PathTrace {
 
     public static float lossDb(BlockSource blocks, BlockLoss materials, Vec3 a, Vec3 b, PathLossCache.Settings settings,
                                float capDb, BuildingTrace.Budget budget) {
-        return lossDb(blocks, materials, a, b, settings, capDb, budget, null, null);
+        return lossDb(blocks, materials, a, b, settings, capDb, budget, null, null, 0.0,
+                settings.wavelengthBlocks());
     }
 
     private static float between(BlockSource blocks, BlockLoss materials, Vec3 a, Vec3 b,
-                                 PathLossCache.Settings settings, float capDb, BuildingTrace.Budget budget) {
+                                 PathLossCache.Settings settings, float capDb, BuildingTrace.Budget budget,
+                                 double frequencyMhz, double wavelengthBlocks) {
         double length = a.distanceTo(b);
         double traceBlocks = settings.traceBlocks();
         double fanBlocks = settings.fanBlocks();
         if (length < 1e-6 || traceBlocks <= 0) return 0f;
-        if (settings.wavelengthBlocks() <= 0) {
-            return BuildingTrace.lossDb(blocks, materials, a, b, traceBlocks, fanBlocks, capDb, budget);
+        if (wavelengthBlocks <= 0) {
+            return BuildingTrace.lossDb(blocks, materials, a, b, traceBlocks, fanBlocks, capDb, budget, frequencyMhz);
         }
-        TerrainProfile ground = new TerrainProfile(blocks, a, b, settings.wavelengthBlocks(), traceBlocks,
+        TerrainProfile ground = new TerrainProfile(blocks, a, b, wavelengthBlocks, traceBlocks,
                 settings.coarseCellBlocks(), settings.farEdges(), settings.maxFarSamples(), budget);
         if (!ground.available()) {
-            return BuildingTrace.lossDb(blocks, materials, a, b, traceBlocks, fanBlocks, capDb, budget);
+            return BuildingTrace.lossDb(blocks, materials, a, b, traceBlocks, fanBlocks, capDb, budget, frequencyMhz);
         }
         if (ground.obstacles().isEmpty()) return 0f;
-        return new PathTrace(blocks, materials, a, b, length, capDb, ground, budget)
+        return new PathTrace(blocks, materials, a, b, length, capDb, ground, budget, frequencyMhz)
                 .trace(Math.min(traceBlocks, length / 2), fanBlocks);
     }
 
@@ -209,7 +222,7 @@ public final class PathTrace {
                     BlockState state = blocks.get(x, y, z);
                     if (state != null) {
                         float loss = BuildingTrace.cellLoss(materials.profile(state), p, dx, dy, dz, x, y, z, t, exit,
-                                along);
+                                along, scales);
                         into[bucket] += loss;
                         lineTotal += loss;
                     }

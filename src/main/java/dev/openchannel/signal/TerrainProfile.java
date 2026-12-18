@@ -17,6 +17,7 @@ public final class TerrainProfile {
     private final double horizontal;
     private final double stretch;
     private final double wavelength;
+    private final double waveScale;
     private final double nearBlocks;
     private final int farEdges;
     private final boolean available;
@@ -34,6 +35,7 @@ public final class TerrainProfile {
         this.uz = horizontal > 0 ? dz / horizontal : 0;
         this.stretch = horizontal > 0 ? a.distanceTo(b) / horizontal : 1;
         this.wavelength = wavelength;
+        this.waveScale = wavelength > 0 ? Math.sqrt(2.0 / wavelength) : 0.0;
         this.nearBlocks = nearBlocks;
         this.farEdges = Math.max(1, farEdges);
 
@@ -145,7 +147,7 @@ public final class TerrainProfile {
     }
 
     private double v(double height, double d1, double d2) {
-        return height * Math.sqrt(2 * (d1 + d2) / (wavelength * d1 * d2));
+        return height * waveScale * Math.sqrt((d1 + d2) / (d1 * d2));
     }
 
     public static double edgeLossDb(double v) {

@@ -14,10 +14,73 @@ base {
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 repositories {
+    mavenCentral()
+
     maven {
         name = 'henkelmax'
         url = 'https://maven.maxhenkel.de/repository/public'
     }
+
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'RyanHCode Maven'
+                url = 'https://maven.ryanhcode.dev/releases'
+            }
+        }
+        filter {
+            includeGroup 'dev.ryanhcode.sable'
+            includeGroup 'dev.ryanhcode.sable-companion'
+        }
+    }
+
+    maven {
+        name = 'JitPack'
+        url = 'https://jitpack.io'
+        content {
+            includeGroup 'com.github.Rubydesic'
+        }
+    }
+
+    maven {
+        name = 'Valkyrien Skies'
+        url = 'https://maven.valkyrienskies.org'
+        content {
+            includeGroupAndSubgroups 'org.valkyrienskies'
+        }
+    }
+
+    maven {
+        name = 'Kotlin for Forge'
+        url = 'https://thedarkcolour.github.io/KotlinForForge/'
+        content {
+            includeGroup 'thedarkcolour'
+        }
+    }
+
+    maven {
+        name = 'Curse Maven'
+        url = 'https://cursemaven.com'
+        content {
+            includeGroup 'curse.maven'
+        }
+    }
+
+    maven {
+        name = 'BlameJared Maven'
+        url = 'https://maven.blamejared.com'
+    }
+
+    maven {
+        name = 'Create Maven'
+        url = 'https://maven.createmod.net'
+    }
+
+    maven {
+        name = 'iThundxr Maven'
+        url = 'https://maven.ithundxr.dev/snapshots'
+    }
+
     exclusiveContent {
         forRepository {
             maven {
@@ -78,6 +141,23 @@ dependencies {
     compileOnly "de.maxhenkel.voicechat:voicechat-api:${voicechat_api_version}"
     compileOnly "maven.modrinth:simple-voice-chat:${voicechat_version}"
     localRuntime "maven.modrinth:simple-voice-chat:${voicechat_version}"
+
+    compileOnly("dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}") {
+        exclude group: "foundry.veil"
+    }
+    localRuntime("dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}") {
+        exclude group: "foundry.veil"
+    }
+    localRuntime("foundry.veil:veil-neoforge-${minecraft_version}:${veil_version}") {
+        exclude group: "maven.modrinth"
+        exclude group: "me.fallenbreath"
+    }
+    localRuntime("com.simibubi.create:create-${minecraft_version}:${create_version}") {
+        transitive = false
+    }
+    localRuntime("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}")
+    localRuntime("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
+    localRuntime("com.tterrag.registrate:Registrate:${registrate_version}")
 }
 
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {

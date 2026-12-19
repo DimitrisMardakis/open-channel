@@ -43,6 +43,12 @@ Your location matters. Various geological features affect signals differently.
 - **Doppler:** fast-moving radio signals shift in pitch.
 - **Band plan:** AM broadcast, FM broadcast, aviation AM and marine FM, with radios and screens showing the mode and switching between kHz and MHz.
 
+## AM and FM range
+The two broadcast bands behave differently, like real radio.
+- **FM and up** travel in straight lines. The world curves away like a small planet (configurable), so even towers on mountains lose sight of each other after a few kilometres. Two 32-block masts on shielded cable link up to about 1,500 blocks apart, so 6 to 8 of them can relay across roughly 10 km. Handhelds reach each other at about 250 blocks.
+- **AM** follows the ground instead, fading with distance, and lower frequencies carry further. An AM station can be heard from thousands of blocks away.
+- **Antenna size matters on AM.** An AM antenna works best a quarter wave tall, about 50 blocks at 1000 kHz. Antennas also send with far more power than a handheld, so a handheld radio can listen to AM stations but can't send on AM.
+
 ## Airships and moving builds
 Works with **Sable** and mods built on it, such as Aeronautics. Radios and antennas on a moving ship send from wherever the ship really is: range and height update as it flies, and panels turn with it.
 

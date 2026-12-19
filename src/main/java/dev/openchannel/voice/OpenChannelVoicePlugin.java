@@ -23,6 +23,7 @@ import dev.openchannel.signal.SignalSync;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -78,7 +79,12 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                                     SignalPitch.Frame pitch) {
         short[] audio = event.getRawAudio();
         if (audio == null) return;
-        if (quality.start() >= 1f && quality.end() >= 1f && Math.abs(pitch.end() - 1f) < 0.0001f) return;
+        boolean modules = ChannelAudio.has(event.getId());
+        if (modules) audio = ChannelAudio.apply(event.getId(), audio);
+        if (quality.start() >= 1f && quality.end() >= 1f && Math.abs(pitch.end() - 1f) < 0.0001f) {
+            if (modules) event.setRawAudio(audio);
+            return;
+        }
         event.setRawAudio(RadioStatic.apply(audio, quality.start(), quality.end(), pitch.end()));
     }
 
@@ -118,6 +124,8 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                 SignalSync.REPORTS.report(receiver.getKey(), channel, receiver.getValue(), now);
                 SignalSync.REPORTS.reportPitch(receiver.getKey(), channel,
                         plan.inEarPitch().getOrDefault(receiver.getKey(), 1f), now);
+                SignalSync.REPORTS.reportAudio(receiver.getKey(), channel,
+                        plan.inEarAudio().getOrDefault(receiver.getKey(), List.of()), now);
             }
         }
 
@@ -136,6 +144,7 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                 api.sendLocationalSoundPacketTo(connection, packet);
                 SignalSync.REPORTS.report(listener, channel, speaker.quality(), now);
                 SignalSync.REPORTS.reportPitch(listener, channel, speaker.pitch(), now);
+                SignalSync.REPORTS.reportAudio(listener, channel, speaker.audio(), now);
             }
         }
     }

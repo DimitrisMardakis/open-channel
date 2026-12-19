@@ -1,0 +1,41 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#module",
+    "module": "openchannel:block/rack_module"
+  },
+  "elements": [
+    {
+      "from": [
+        1,
+        1,
+        0
+      ],
+      "to": [
+        15,
+        4,
+        14
+      ],
+      "faces": {
+        "north": {
+          "texture": "#module"
+        },
+        "east": {
+          "texture": "#module"
+        },
+        "south": {
+          "texture": "#module"
+        },
+        "west": {
+          "texture": "#module"
+        },
+        "up": {
+          "texture": "#module"
+        },
+        "down": {
+          "texture": "#module"
+        }
+      }
+    }
+  ]
+}

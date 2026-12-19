@@ -124,6 +124,8 @@ public final class StationBroadcaster {
                 }
                 ears.add(new Ear(player, inEar, connection, api.fromServerLevel(online.serverLevel())));
                 SignalSync.REPORTS.report(player, inEar, heard.getValue(), now);
+                SignalSync.REPORTS.reportPitch(player, inEar, plan.inEarPitch().getOrDefault(player, 1f), now);
+                SignalSync.REPORTS.reportAudio(player, inEar, plan.inEarAudio().getOrDefault(player, List.of()), now);
             }
             List<Speaker> speakers = new ArrayList<>();
             for (AudioRouting.SpeakerOutput speaker : plan.speakers()) {
@@ -134,6 +136,8 @@ public final class StationBroadcaster {
                 speakers.add(new Speaker(channel, api.fromServerLevel(level), api.createPosition(at.x, at.y, at.z)));
                 for (UUID listener : speaker.listeners()) {
                     SignalSync.REPORTS.report(listener, channel, speaker.quality(), now);
+                    SignalSync.REPORTS.reportPitch(listener, channel, speaker.pitch(), now);
+                    SignalSync.REPORTS.reportAudio(listener, channel, speaker.audio(), now);
                 }
             }
             if (!ears.isEmpty() || !speakers.isEmpty()) {

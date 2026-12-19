@@ -1,5 +1,6 @@
 package dev.openchannel.signal;
 
+import dev.openchannel.network.SignalAudioPayload;
 import dev.openchannel.network.SignalPayload;
 import dev.openchannel.network.SignalPitchPayload;
 import net.minecraft.server.MinecraftServer;
@@ -48,6 +49,16 @@ public final class SignalSync {
                 List<SignalReports.PitchUpdate> part =
                         list.subList(from, Math.min(list.size(), from + SignalPitchPayload.MAX_UPDATES));
                 PacketDistributor.sendToPlayer(player, new SignalPitchPayload(List.copyOf(part)));
+            }
+        });
+        Map<UUID, List<SignalReports.AudioUpdate>> audio = REPORTS.collectAudioUpdates(System.currentTimeMillis());
+        audio.forEach((listener, list) -> {
+            ServerPlayer player = server.getPlayerList().getPlayer(listener);
+            if (player == null) return;
+            for (int from = 0; from < list.size(); from += SignalAudioPayload.MAX_UPDATES) {
+                List<SignalReports.AudioUpdate> part =
+                        list.subList(from, Math.min(list.size(), from + SignalAudioPayload.MAX_UPDATES));
+                PacketDistributor.sendToPlayer(player, new SignalAudioPayload(List.copyOf(part)));
             }
         });
     }

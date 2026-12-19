@@ -1,7 +1,156 @@
 {
-  "variants": {
-    "": {
-      "model": "openchannel:block/equipment_rack"
+  "multipart": [
+    {
+      "when": {
+        "facing": "north"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_frame"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "bay_1": "empty|quarter|half|full"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_shelf_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "bay_2": "empty|quarter|half|full"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_shelf_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "bay_3": "empty|quarter|half|full"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_shelf_3"
+      }
+    },
+    {
+      "when": {
+        "facing": "east"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_frame",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "bay_1": "empty|quarter|half|full"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_shelf_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "bay_2": "empty|quarter|half|full"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_shelf_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "bay_3": "empty|quarter|half|full"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_shelf_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_frame",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "bay_1": "empty|quarter|half|full"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_shelf_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "bay_2": "empty|quarter|half|full"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_shelf_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "bay_3": "empty|quarter|half|full"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_shelf_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_frame",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "bay_1": "empty|quarter|half|full"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_shelf_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "bay_2": "empty|quarter|half|full"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_shelf_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "bay_3": "empty|quarter|half|full"
+      },
+      "apply": {
+        "model": "openchannel:block/equipment_rack_shelf_3",
+        "y": 270
+      }
     }
-  }
+  ]
 }

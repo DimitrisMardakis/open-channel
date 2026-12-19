@@ -37,6 +37,7 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.TEST_CABLE_THIN.get());
                         output.accept(ModItems.TEST_CABLE_SHIELDED.get());
                         output.accept(ModItems.TEST_CABLE_HARDLINE.get());
+                        ModItems.RACK_MODULES.forEach(module -> output.accept(module.get()));
                     })
                     .build());
 

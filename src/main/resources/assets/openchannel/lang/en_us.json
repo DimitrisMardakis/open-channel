@@ -209,5 +209,9 @@
   "block.openchannel.test_lattice": "Test Lattice",
   "item.openchannel.test_cable_thin": "Test Thin Cable",
   "item.openchannel.test_cable_shielded": "Test Shielded Cable",
-  "item.openchannel.test_cable_hardline": "Test Hardline Cable"
+  "item.openchannel.test_cable_hardline": "Test Hardline Cable",
+  "item.openchannel.quarter_module": "Quarter Module",
+  "item.openchannel.half_module": "Half Module",
+  "item.openchannel.full_module": "Full Module",
+  "item.openchannel.robot_voice": "Robot Voice Module"
 }

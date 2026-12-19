@@ -47,7 +47,6 @@ final class PowerGridBridge {
             graph.getTransmissionLineConnectedNodes(node).forEach(walk::visit);
             for (ICouplingNode coupling : graph.getCouplings(node)) coupling.coupledNodes().forEach(walk::visit);
         }
-        dev.openchannel.OpenChannel.LOGGER.info("DEBUGCABLE walk from {} blocks={} nodes={} found={}", from, walk.blocks, walk.seen.size(), walk.found);
         return walk.found;
     }
 
@@ -93,7 +92,6 @@ final class PowerGridBridge {
             BlockPos attached = attachedTo(level, at);
             if (attached != null && !from.contains(attached)) found.add(attached.immutable());
             ElectricBehaviour electric = BlockEntityBehaviour.get(level, at, ElectricBehaviour.TYPE);
-            dev.openchannel.OpenChannel.LOGGER.info("DEBUGCABLE enter {} state={} attached={} behaviour={} ext={} int={}", at, level.getBlockState(at), attached, electric == null ? null : electric.getClass().getSimpleName(), electric == null ? -1 : electric.getExternalNodes().size(), electric == null ? -1 : electric.getInternalNodes().size());
             if (electric == null) return;
             electric.getExternalNodes().forEach(this::visit);
             for (INode node : electric.getInternalNodes()) {

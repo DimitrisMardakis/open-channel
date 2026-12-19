@@ -27,7 +27,17 @@ public final class PathLossCache implements LinkLosses {
                            int farEdges, int maxFarSamples, int readBudget, int maxAgeTicks, double moveBlocks,
                            Escape.Search escape, double scatterFloorDb, double moveShare, double moveCapBlocks,
                            int ageCapTicks, double idleShare, int mastsPerRadio,
-                           boolean groundReflection, boolean buildingReflection) {
+                           boolean groundReflection, boolean buildingReflection, double worldRadiusBlocks) {
+        public Settings(double traceBlocks, double fanBlocks, double wavelengthBlocks, int coarseCellBlocks,
+                        int farEdges, int maxFarSamples, int readBudget, int maxAgeTicks, double moveBlocks,
+                        Escape.Search escape, double scatterFloorDb, double moveShare, double moveCapBlocks,
+                        int ageCapTicks, double idleShare, int mastsPerRadio,
+                        boolean groundReflection, boolean buildingReflection) {
+            this(traceBlocks, fanBlocks, wavelengthBlocks, coarseCellBlocks, farEdges, maxFarSamples, readBudget,
+                    maxAgeTicks, moveBlocks, escape, scatterFloorDb, moveShare, moveCapBlocks, ageCapTicks, idleShare,
+                    mastsPerRadio, groundReflection, buildingReflection, TerrainProfile.WORLD_RADIUS_BLOCKS);
+        }
+
         public Settings(double traceBlocks, double fanBlocks, double wavelengthBlocks, int coarseCellBlocks,
                         int farEdges, int maxFarSamples, int readBudget, int maxAgeTicks, double moveBlocks,
                         Escape.Search escape, double scatterFloorDb, double moveShare, double moveCapBlocks,
@@ -52,7 +62,18 @@ public final class PathLossCache implements LinkLosses {
         public Settings withoutScatterFloor() {
             return new Settings(traceBlocks, fanBlocks, wavelengthBlocks, coarseCellBlocks, farEdges,
                     maxFarSamples, readBudget, maxAgeTicks, moveBlocks, escape, 0, moveShare, moveCapBlocks,
-                    ageCapTicks, idleShare, mastsPerRadio, groundReflection, buildingReflection);
+                    ageCapTicks, idleShare, mastsPerRadio, groundReflection, buildingReflection, worldRadiusBlocks);
+        }
+
+        public Settings withWorldRadius(double blocks) {
+            return new Settings(traceBlocks, fanBlocks, wavelengthBlocks, coarseCellBlocks, farEdges,
+                    maxFarSamples, readBudget, maxAgeTicks, moveBlocks, escape, scatterFloorDb, moveShare,
+                    moveCapBlocks, ageCapTicks, idleShare, mastsPerRadio, groundReflection, buildingReflection,
+                    blocks);
+        }
+
+        public Settings flatWorld() {
+            return withWorldRadius(Double.POSITIVE_INFINITY);
         }
     }
 

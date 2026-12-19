@@ -5,3 +5,7 @@ run-gametest/
 out/
 .idea/
 *.iml
+.eclipse/
+.vscode/
+Open Channel notes.txt
+bin/

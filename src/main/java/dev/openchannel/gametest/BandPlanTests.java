@@ -70,14 +70,16 @@ public final class BandPlanTests {
         check(helper, model.freeSpaceLossDb(256, am) < model.freeSpaceLossDb(256, fm),
                 "lower frequency has less spreading loss");
         check(helper, near(model.noiseFloorDbm(fm), -114.96, 0.02), "FM noise floor: " + model.noiseFloorDbm(fm));
-        check(helper, near(model.noiseFloorDbm(am), -128.43, 0.02), "AM noise floor: " + model.noiseFloorDbm(am));
+        check(helper, near(model.noiseFloorDbm(am), -128.43 + SignalModel.MEDIUM_WAVE_NOISE_DB, 0.02),
+                "AM noise floor, thermal plus the band's background noise: " + model.noiseFloorDbm(am));
 
         Vec3 from = Vec3.ZERO, to = new Vec3(256, 0, 0);
         float fmQuality = model.quality(from, to, 0.0, 0.0, fm);
         float amQuality = model.quality(from, to, 0.0, 0.0, am);
         check(helper, fmQuality < amQuality, "AM reaches further at the same power: " + fmQuality + " vs " + amQuality);
         check(helper, fmQuality < 0.1f, "FM is at the edge of the reference range: " + fmQuality);
-        check(helper, amQuality > 0.9f, "AM is still clear at the reference range: " + amQuality);
+        float amStation = model.quality(from, to, 0.0, SignalModel.STATION_POWER_DB, am);
+        check(helper, amStation > 0.9f, "an AM station is still clear at the reference range: " + amStation);
 
         double desired = -100.0;
         float clean = model.qualityWithInterference(desired, Double.NEGATIVE_INFINITY, fm);
@@ -105,15 +107,16 @@ public final class BandPlanTests {
         check(helper, !snapshot.linksOf(speakerB).isEmpty(), "the stronger transmitter is heard");
 
         UUID amListener = UUID.randomUUID();
+        double amTower = dev.openchannel.signal.AntennaSize.radioLossDb(am) + SignalModel.STATION_POWER_DB;
         Vec3 amReceiver = new Vec3(1000, 64, 0);
         List<RadioNetwork.RadioDevice> amDevices = List.of(
-                new RadioNetwork.RadioDevice(UUID.randomUUID(), speakerA, Level.OVERWORLD, Vec3.ZERO, am, true, true),
-                new RadioNetwork.RadioDevice(UUID.randomUUID(), speakerB, Level.OVERWORLD, new Vec3(4000, 64, 0), am, true, false),
+                new RadioNetwork.RadioDevice(UUID.randomUUID(), speakerA, Level.OVERWORLD, Vec3.ZERO, am, true, true, amTower),
+                new RadioNetwork.RadioDevice(UUID.randomUUID(), speakerB, Level.OVERWORLD, new Vec3(2800, 64, 0), am, true, false, amTower),
                 new RadioNetwork.RadioDevice(UUID.randomUUID(), amListener, Level.OVERWORLD, amReceiver, am, false, true));
         RadioNetwork.Snapshot amSnapshot = RadioNetwork.Snapshot.of(amDevices, List.of(), model, LinkLosses.NONE);
         check(helper, !amSnapshot.linksOf(speakerA).isEmpty(), "AM does not capture");
         List<RadioNetwork.RadioDevice> amClean = List.of(
-                new RadioNetwork.RadioDevice(UUID.randomUUID(), speakerA, Level.OVERWORLD, Vec3.ZERO, am, true, true),
+                new RadioNetwork.RadioDevice(UUID.randomUUID(), speakerA, Level.OVERWORLD, Vec3.ZERO, am, true, true, amTower),
                 new RadioNetwork.RadioDevice(UUID.randomUUID(), amListener, Level.OVERWORLD, amReceiver, am, false, true));
         float clean = RadioNetwork.Snapshot.of(amClean, List.of(), model, LinkLosses.NONE)
                 .linksOf(speakerA).getFirst().quality();

@@ -135,10 +135,11 @@ public final class LongRangeTests {
                 return x < 100 || x > 1100 ? ridge.applyAsInt(x, z) : BlockSource.UNKNOWN;
             }
         };
-        check(helper, loss(loadedOnly, a, b, settings(8, 3), new BuildingTrace.Budget(Integer.MAX_VALUE)) == 0f,
+        check(helper, loss(loadedOnly, a, b, settings(8, 3).flatWorld(), new BuildingTrace.Budget(Integer.MAX_VALUE)) == 0f,
                 "without remembered ground, the mountain between them is not seen at all");
 
-        float remembered = loss(coarse(ridge, 8), a, b, settings(8, 3), new BuildingTrace.Budget(Integer.MAX_VALUE));
+        float remembered = loss(coarse(ridge, 8), a, b, settings(8, 3).flatWorld(),
+                new BuildingTrace.Budget(Integer.MAX_VALUE));
         check(helper, remembered > 8, "with it, the mountain blocks as it should: " + remembered);
         helper.succeed();
     }
@@ -149,12 +150,13 @@ public final class LongRangeTests {
         IntBinaryOperator bumpy = (x, z) -> Math.max(big.applyAsInt(x, z), x >= 100 && x % 200 < 8 ? 64 : 60);
         Vec3 a = on(big, 0, 0, EYE), b = on(big, 2000, 0, EYE);
 
-        float one = loss(coarse(big, 8), a, b, settings(8, 3), new BuildingTrace.Budget(Integer.MAX_VALUE));
-        float many = loss(coarse(bumpy, 8), a, b, settings(8, 3), new BuildingTrace.Budget(Integer.MAX_VALUE));
+        float one = loss(coarse(big, 8), a, b, settings(8, 3).flatWorld(), new BuildingTrace.Budget(Integer.MAX_VALUE));
+        float many = loss(coarse(bumpy, 8), a, b, settings(8, 3).flatWorld(),
+                new BuildingTrace.Budget(Integer.MAX_VALUE));
         check(helper, many > one && many < one + 25, "ten small bumps add something, not everything: " + one
                 + " then " + many);
 
-        float all = loss(coarse(bumpy, 8), a, b, settings(8, 64), new BuildingTrace.Budget(Integer.MAX_VALUE));
+        float all = loss(coarse(bumpy, 8), a, b, settings(8, 64).flatWorld(), new BuildingTrace.Budget(Integer.MAX_VALUE));
         check(helper, all > many, "counting every hill instead would cost much more: " + all);
         helper.succeed();
     }

@@ -11,6 +11,9 @@ public final class TerrainProfile {
     public record Obstacle(double from, double to, float overDb, boolean near) {}
 
     private static final double GRAZING_DB = j(0);
+    public static final double WORLD_RADIUS_BLOCKS = 10_000.0;
+    public static final double CURVED_UP_TO_WAVELENGTH_BLOCKS = 100.0;
+    public static final int UNKNOWN_GROUND_Y = 63;
 
     private final Vec3 a, b;
     private final double ux, uz;
@@ -27,6 +30,11 @@ public final class TerrainProfile {
 
     TerrainProfile(BlockSource blocks, Vec3 a, Vec3 b, double wavelength, double nearBlocks, int coarseBlocks,
                    int farEdges, int maxFarSamples, BuildingTrace.Budget budget) {
+        this(blocks, a, b, wavelength, nearBlocks, coarseBlocks, farEdges, maxFarSamples, budget, WORLD_RADIUS_BLOCKS);
+    }
+
+    TerrainProfile(BlockSource blocks, Vec3 a, Vec3 b, double wavelength, double nearBlocks, int coarseBlocks,
+                   int farEdges, int maxFarSamples, BuildingTrace.Budget budget, double worldRadius) {
         this.a = a;
         this.b = b;
         double dx = b.x - a.x, dz = b.z - a.z;
@@ -48,6 +56,8 @@ public final class TerrainProfile {
         this.to = new double[capacity];
         this.top = new double[capacity];
 
+        boolean curved = wavelength <= CURVED_UP_TO_WAVELENGTH_BLOCKS && worldRadius > 0
+                && Double.isFinite(worldRadius);
         int found = 0;
         boolean sky = usable;
         int ownAx = Mth.floor(a.x), ownAz = Mth.floor(a.z), ownBx = Mth.floor(b.x), ownBz = Mth.floor(b.z);
@@ -66,7 +76,9 @@ public final class TerrainProfile {
                 }
                 from[found] = at;
                 to[found] = at + width;
-                top[found] = height == BlockSource.UNKNOWN ? Double.NaN : height;
+                double lift = curved ? bulge(middle, horizontal, worldRadius) : 0.0;
+                top[found] = height != BlockSource.UNKNOWN ? height + lift
+                        : curved ? UNKNOWN_GROUND_Y + lift : Double.NaN;
                 found++;
             }
             at += width;
@@ -75,6 +87,15 @@ public final class TerrainProfile {
         this.available = sky;
         this.coveredA = sky && covered(blocks, a, budget);
         this.coveredB = sky && covered(blocks, b, budget);
+    }
+
+    public static double bulge(double along, double horizontal) {
+        return bulge(along, horizontal, WORLD_RADIUS_BLOCKS);
+    }
+
+    public static double bulge(double along, double horizontal, double worldRadius) {
+        double rest = Math.max(0.0, horizontal - along);
+        return Math.max(0.0, along) * rest / (2.0 * worldRadius);
     }
 
     public boolean available() {

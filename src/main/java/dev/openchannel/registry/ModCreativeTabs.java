@@ -33,6 +33,10 @@ public final class ModCreativeTabs {
                         output.accept(ModBlocks.LANDLINE_ITEM.get());
                         output.accept(ModBlocks.SHIELDED_LANDLINE_ITEM.get());
                         output.accept(ModBlocks.HARDLINE_LANDLINE_ITEM.get());
+                        output.accept(ModBlocks.TEST_LATTICE_ITEM.get());
+                        output.accept(ModItems.TEST_CABLE_THIN.get());
+                        output.accept(ModItems.TEST_CABLE_SHIELDED.get());
+                        output.accept(ModItems.TEST_CABLE_HARDLINE.get());
                     })
                     .build());
 

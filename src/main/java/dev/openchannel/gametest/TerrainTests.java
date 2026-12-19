@@ -530,7 +530,7 @@ public final class TerrainTests {
         check(helper, reads / ticks <= settings.readBudget() + 600, "the read budget holds: " + reads / ticks);
 
         check(helper, links == 1639, "the same 1,639 links as always: " + links);
-        check(helper, reads / ticks == 4124, "the same 4,124 reads a tick: " + reads / ticks);
+        check(helper, reads / ticks == 4123, "the same 4,123 reads a tick: " + reads / ticks);
         check(helper, ways.cells() == 46_669, "the same 46,669 blocks of cave flooded: " + ways.cells());
 
         check(helper, averageMs < load.allowance(2.5),

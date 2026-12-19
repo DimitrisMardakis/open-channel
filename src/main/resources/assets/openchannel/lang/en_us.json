@@ -205,5 +205,9 @@
   "message.openchannel.link_refused_hls": "HLS streams (.m3u8) can't be played. Look for the station's MP3 stream link",
   "message.openchannel.link_refused_unsupported": "Only MP3 streams and MP3 or WAV files can be played",
   "message.openchannel.link_refused_too_big": "That file is bigger than 64 MB",
-  "screen.openchannel.station_link_operators_short": "Only operators can add links"
+  "screen.openchannel.station_link_operators_short": "Only operators can add links",
+  "block.openchannel.test_lattice": "Test Lattice",
+  "item.openchannel.test_cable_thin": "Test Thin Cable",
+  "item.openchannel.test_cable_shielded": "Test Shielded Cable",
+  "item.openchannel.test_cable_hardline": "Test Hardline Cable"
 }

@@ -91,9 +91,6 @@ public class AntennaBlockEntity extends BlockEntity implements ACDevice {
 
     private void relinkIfCableChanged() {
         if (level == null) return;
-        if (level instanceof ServerLevel debugLevel) dev.openchannel.OpenChannel.LOGGER.info("DEBUGCABLE antenna {} cabled={} trace={} wired={}",
-                worldPosition, cabled, Landline.traceFrom(level, level.dimension(), worldPosition),
-                PowerGridSupport.wiredTo(debugLevel, java.util.Set.of(worldPosition)));
         if (!java.util.Objects.equals(Landline.traceFrom(level, level.dimension(), worldPosition), cabled)) remeasure();
     }
 

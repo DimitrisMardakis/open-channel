@@ -491,7 +491,7 @@ public final class AntennaTests {
 
     @GameTest(template = "empty")
     public static void aRidgeCostsAHopAndFlatGroundDoesNot(GameTestHelper helper) {
-        List<Antenna> two = sites(24, F, 0, 1500);
+        List<Antenna> two = sites(24, F, 0, 1200);
         MastLosses flat = new MastLosses(), hilly = new MastLosses();
         look(flat, two, ground(64));
         look(hilly, two, ground(140));
@@ -503,7 +503,7 @@ public final class AntennaTests {
 
         Relay clear = new Relay(two, Level.OVERWORLD, MODEL, flat, Relay.Settings.DEFAULTS);
         Relay blocked = new Relay(two, Level.OVERWORLD, MODEL, hilly, Relay.Settings.DEFAULTS);
-        Vec3 by = new Vec3(0, 70, 0), at = new Vec3(1500, 70, 0);
+        Vec3 by = new Vec3(0, 70, 0), at = new Vec3(1200, 70, 0);
         float through = clear.bestTo(clear.reachFrom(List.of(by), F), at);
         float stopped = blocked.bestTo(blocked.reachFrom(List.of(by), F), at);
         check(helper, through > stopped, "so the chain carries less over the ridge: " + through + " vs " + stopped);

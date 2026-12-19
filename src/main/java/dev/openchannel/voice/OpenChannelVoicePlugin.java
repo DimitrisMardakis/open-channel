@@ -16,7 +16,9 @@ import de.maxhenkel.voicechat.api.events.VoicechatServerStoppedEvent;
 import de.maxhenkel.voicechat.api.packets.LocationalSoundPacket;
 import de.maxhenkel.voicechat.api.packets.StaticSoundPacket;
 import dev.openchannel.OpenChannel;
+import dev.openchannel.radio.Modulation;
 import dev.openchannel.radio.RadioNetwork;
+import dev.openchannel.signal.SignalFilter;
 import dev.openchannel.signal.SignalStrength;
 import dev.openchannel.signal.SignalPitch;
 import dev.openchannel.signal.SignalSync;
@@ -81,11 +83,9 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
         if (audio == null) return;
         boolean modules = ChannelAudio.has(event.getId());
         if (modules) audio = ChannelAudio.apply(event.getId(), audio);
-        if (quality.start() >= 1f && quality.end() >= 1f && Math.abs(pitch.end() - 1f) < 0.0001f) {
-            if (modules) event.setRawAudio(audio);
-            return;
-        }
-        event.setRawAudio(RadioStatic.apply(audio, quality.start(), quality.end(), pitch.end()));
+        Modulation modulation = SignalFilter.mode(event.getId());
+        event.setRawAudio(RadioAudio.apply(event.getId(), audio, quality.start(), quality.end(), pitch.end(),
+                modulation));
     }
 
     private void onServerStarted(VoicechatServerStartedEvent event) {
@@ -126,6 +126,8 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                         plan.inEarPitch().getOrDefault(receiver.getKey(), 1f), now);
                 SignalSync.REPORTS.reportAudio(receiver.getKey(), channel,
                         plan.inEarAudio().getOrDefault(receiver.getKey(), List.of()), now);
+                SignalSync.REPORTS.reportFilter(receiver.getKey(), channel,
+                        plan.inEarModulation().getOrDefault(receiver.getKey(), Modulation.FM), now);
             }
         }
 
@@ -145,6 +147,7 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                 SignalSync.REPORTS.report(listener, channel, speaker.quality(), now);
                 SignalSync.REPORTS.reportPitch(listener, channel, speaker.pitch(), now);
                 SignalSync.REPORTS.reportAudio(listener, channel, speaker.audio(), now);
+                SignalSync.REPORTS.reportFilter(listener, channel, speaker.modulation(), now);
             }
         }
     }

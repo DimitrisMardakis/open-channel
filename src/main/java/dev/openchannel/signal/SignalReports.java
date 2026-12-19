@@ -1,6 +1,7 @@
 package dev.openchannel.signal;
 
 import dev.openchannel.rack.circuit.AudioStep;
+import dev.openchannel.radio.Modulation;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -21,11 +22,15 @@ public final class SignalReports {
 
     private record PitchReport(float pitch, long millis) {}
 
+    private record FilterReport(Modulation modulation, long millis) {}
+
+    private record AudioReport(List<AudioStep> steps, long millis) {}
+
     public record Update(UUID channel, int percent) {}
 
     public record PitchUpdate(UUID channel, int permille) {}
 
-    private record AudioReport(List<AudioStep> steps, long millis) {}
+    public record FilterUpdate(UUID channel, int modulation) {}
 
     public record AudioUpdate(UUID channel, List<AudioStep> steps) {
         public AudioUpdate {
@@ -37,6 +42,8 @@ public final class SignalReports {
     private final Map<Key, Integer> sent = new HashMap<>();
     private final Map<Key, PitchReport> latestPitch = new ConcurrentHashMap<>();
     private final Map<Key, Integer> sentPitch = new HashMap<>();
+    private final Map<Key, FilterReport> latestFilter = new ConcurrentHashMap<>();
+    private final Map<Key, Integer> sentFilter = new HashMap<>();
     private final Map<Key, AudioReport> latestAudio = new ConcurrentHashMap<>();
     private final Map<Key, List<AudioStep>> sentAudio = new HashMap<>();
 
@@ -48,33 +55,12 @@ public final class SignalReports {
         latestPitch.put(new Key(listener, channel), new PitchReport(pitch, nowMillis));
     }
 
-    public void reportAudio(UUID listener, UUID channel, List<AudioStep> steps, long nowMillis) {
-        latestAudio.put(new Key(listener, channel), new AudioReport(List.copyOf(steps), nowMillis));
+    public void reportFilter(UUID listener, UUID channel, Modulation modulation, long nowMillis) {
+        latestFilter.put(new Key(listener, channel), new FilterReport(modulation, nowMillis));
     }
 
-    public Map<UUID, List<AudioUpdate>> collectAudioUpdates(long nowMillis) {
-        Map<UUID, List<AudioUpdate>> updates = new HashMap<>();
-        Iterator<Map.Entry<Key, AudioReport>> it = latestAudio.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<Key, AudioReport> entry = it.next();
-            Key key = entry.getKey();
-            AudioReport report = entry.getValue();
-            List<AudioStep> last = sentAudio.get(key);
-            if (nowMillis - report.millis() > FORGET_AFTER_MILLIS) {
-                it.remove();
-                if (sentAudio.remove(key) != null) {
-                    updates.computeIfAbsent(key.listener(), l -> new ArrayList<>())
-                            .add(new AudioUpdate(key.channel(), List.of()));
-                }
-                continue;
-            }
-            if (report.steps().equals(last == null ? List.of() : last)) continue;
-            if (report.steps().isEmpty()) sentAudio.remove(key);
-            else sentAudio.put(key, report.steps());
-            updates.computeIfAbsent(key.listener(), l -> new ArrayList<>())
-                    .add(new AudioUpdate(key.channel(), report.steps()));
-        }
-        return updates;
+    public void reportAudio(UUID listener, UUID channel, List<AudioStep> steps, long nowMillis) {
+        latestAudio.put(new Key(listener, channel), new AudioReport(List.copyOf(steps), nowMillis));
     }
 
     public static int percent(float quality) {
@@ -129,11 +115,61 @@ public final class SignalReports {
         return updates;
     }
 
+    public Map<UUID, List<FilterUpdate>> collectFilterUpdates(long nowMillis) {
+        Map<UUID, List<FilterUpdate>> updates = new HashMap<>();
+        Iterator<Map.Entry<Key, FilterReport>> it = latestFilter.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<Key, FilterReport> entry = it.next();
+            Key key = entry.getKey();
+            FilterReport report = entry.getValue();
+            if (nowMillis - report.millis() > FORGET_AFTER_MILLIS) {
+                it.remove();
+                sentFilter.remove(key);
+                continue;
+            }
+            int modulation = report.modulation().ordinal();
+            Integer last = sentFilter.get(key);
+            if (last != null && last == modulation) continue;
+            sentFilter.put(key, modulation);
+            updates.computeIfAbsent(key.listener(), l -> new ArrayList<>())
+                    .add(new FilterUpdate(key.channel(), modulation));
+        }
+        sentFilter.keySet().retainAll(latestFilter.keySet());
+        return updates;
+    }
+
+    public Map<UUID, List<AudioUpdate>> collectAudioUpdates(long nowMillis) {
+        Map<UUID, List<AudioUpdate>> updates = new HashMap<>();
+        Iterator<Map.Entry<Key, AudioReport>> it = latestAudio.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<Key, AudioReport> entry = it.next();
+            Key key = entry.getKey();
+            AudioReport report = entry.getValue();
+            List<AudioStep> last = sentAudio.get(key);
+            if (nowMillis - report.millis() > FORGET_AFTER_MILLIS) {
+                it.remove();
+                if (sentAudio.remove(key) != null) {
+                    updates.computeIfAbsent(key.listener(), l -> new ArrayList<>())
+                            .add(new AudioUpdate(key.channel(), List.of()));
+                }
+                continue;
+            }
+            if (report.steps().equals(last == null ? List.of() : last)) continue;
+            if (report.steps().isEmpty()) sentAudio.remove(key);
+            else sentAudio.put(key, report.steps());
+            updates.computeIfAbsent(key.listener(), l -> new ArrayList<>())
+                    .add(new AudioUpdate(key.channel(), report.steps()));
+        }
+        return updates;
+    }
+
     public void forget(UUID listener) {
         latest.keySet().removeIf(key -> key.listener().equals(listener));
         sent.keySet().removeIf(key -> key.listener().equals(listener));
         latestPitch.keySet().removeIf(key -> key.listener().equals(listener));
         sentPitch.keySet().removeIf(key -> key.listener().equals(listener));
+        latestFilter.keySet().removeIf(key -> key.listener().equals(listener));
+        sentFilter.keySet().removeIf(key -> key.listener().equals(listener));
         latestAudio.keySet().removeIf(key -> key.listener().equals(listener));
         sentAudio.keySet().removeIf(key -> key.listener().equals(listener));
     }
@@ -143,6 +179,8 @@ public final class SignalReports {
         sent.clear();
         latestPitch.clear();
         sentPitch.clear();
+        latestFilter.clear();
+        sentFilter.clear();
         latestAudio.clear();
         sentAudio.clear();
     }

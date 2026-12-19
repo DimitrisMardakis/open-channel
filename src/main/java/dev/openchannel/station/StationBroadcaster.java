@@ -6,6 +6,8 @@ import de.maxhenkel.voicechat.api.VoicechatServerApi;
 import de.maxhenkel.voicechat.api.audiochannel.AudioChannel;
 import de.maxhenkel.voicechat.api.audiochannel.LocationalAudioChannel;
 import dev.openchannel.OpenChannel;
+import dev.openchannel.radio.BandPlan;
+import dev.openchannel.radio.Modulation;
 import dev.openchannel.radio.RadioNetwork;
 import dev.openchannel.signal.SignalSync;
 import dev.openchannel.voice.AudioRouting;
@@ -113,6 +115,7 @@ public final class StationBroadcaster {
             if (clip == null && stream == null) continue;
             AudioRouting.Plan plan = AudioRouting.fromLinks(snapshot, links, station.id(), hearing);
             if (plan.isEmpty()) continue;
+            Modulation modulation = BandPlan.DEFAULT.band(station.frequency()).modulation();
             UUID inEar = OpenChannelVoicePlugin.radioChannelOf(station.id());
             List<Ear> ears = new ArrayList<>();
             for (Map.Entry<UUID, Float> heard : plan.inEar().entrySet()) {
@@ -126,6 +129,7 @@ public final class StationBroadcaster {
                 SignalSync.REPORTS.report(player, inEar, heard.getValue(), now);
                 SignalSync.REPORTS.reportPitch(player, inEar, plan.inEarPitch().getOrDefault(player, 1f), now);
                 SignalSync.REPORTS.reportAudio(player, inEar, plan.inEarAudio().getOrDefault(player, List.of()), now);
+                SignalSync.REPORTS.reportFilter(player, inEar, modulation, now);
             }
             List<Speaker> speakers = new ArrayList<>();
             for (AudioRouting.SpeakerOutput speaker : plan.speakers()) {
@@ -138,6 +142,7 @@ public final class StationBroadcaster {
                     SignalSync.REPORTS.report(listener, channel, speaker.quality(), now);
                     SignalSync.REPORTS.reportPitch(listener, channel, speaker.pitch(), now);
                     SignalSync.REPORTS.reportAudio(listener, channel, speaker.audio(), now);
+                    SignalSync.REPORTS.reportFilter(listener, channel, modulation, now);
                 }
             }
             if (!ears.isEmpty() || !speakers.isEmpty()) {

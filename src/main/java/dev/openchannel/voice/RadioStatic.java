@@ -1,5 +1,7 @@
 package dev.openchannel.voice;
 
+import dev.openchannel.radio.Modulation;
+
 import java.util.concurrent.ThreadLocalRandom;
 
 public final class RadioStatic {
@@ -38,6 +40,54 @@ public final class RadioStatic {
         if (clear && unity) return audio;
         short[] source = unity ? audio : resample(audio, pitch);
         return clear ? source : apply(source, startQuality, endQuality);
+    }
+
+    public static short[] apply(short[] audio, float startQuality, float endQuality, float pitch,
+                                Modulation modulation) {
+        boolean clear = startQuality >= 1f && endQuality >= 1f;
+        boolean unity = Math.abs(pitch - 1f) < 0.0001f;
+        if (clear && unity) return audio;
+        short[] source = unity ? audio : resample(audio, pitch);
+        if (clear) return source;
+        if (modulation != Modulation.AM) return fmCutouts(source, endQuality);
+        float q0 = Math.clamp(startQuality, 0f, 1f), q1 = Math.clamp(endQuality, 0f, 1f);
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        short[] out = new short[source.length];
+        float hiss = 0f;
+        float crackle = 0f;
+        float last = Math.max(1, source.length - 1);
+        for (int i = 0; i < source.length; i++) {
+            float q = q0 + (q1 - q0) * (i / last);
+            float weakness = 1f - q;
+            float voiceGain = q * q;
+            hiss = hiss * 0.55f + (random.nextFloat() * 2f - 1f) * 0.45f;
+            float noiseLevel = 0.30f * 32767f * (float) Math.pow(weakness, 1.25);
+            float pop = 0f;
+            if (random.nextFloat() < 0.0012f * weakness) {
+                crackle = (random.nextFloat() * 2f - 1f) * (0.4f + 0.6f * random.nextFloat());
+            } else {
+                crackle *= 0.82f;
+            }
+            pop = crackle * (0.15f + 0.45f * weakness) * 32767f;
+            float sample = source[i] * voiceGain + hiss * noiseLevel + pop;
+            out[i] = (short) Math.clamp(Math.round(sample), Short.MIN_VALUE, Short.MAX_VALUE);
+        }
+        return out;
+    }
+
+    private static short[] fmCutouts(short[] source, float quality) {
+        float q = Math.clamp(quality, 0f, 1f);
+        if (q <= 0.20f) return new short[source.length];
+        if (q >= 0.45f) return source;
+        float pass = (q - 0.20f) / 0.25f;
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        short[] out = new short[source.length];
+        for (int from = 0; from < source.length; from += 480) {
+            if (random.nextFloat() < pass) {
+                System.arraycopy(source, from, out, from, Math.min(480, source.length - from));
+            }
+        }
+        return out;
     }
 
     private static short[] resample(short[] audio, float pitch) {

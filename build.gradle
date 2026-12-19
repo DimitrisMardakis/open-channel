@@ -146,25 +146,27 @@ dependencies {
     compileOnly("dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}") {
         exclude group: "foundry.veil"
     }
-    localRuntime("dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}") {
-        exclude group: "foundry.veil"
+    if (!project.hasProperty('noOptionalMods')) {
+        localRuntime("dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}") {
+            exclude group: "foundry.veil"
+        }
+        localRuntime("foundry.veil:veil-neoforge-${minecraft_version}:${veil_version}") {
+            exclude group: "maven.modrinth"
+            exclude group: "me.fallenbreath"
+        }
+        localRuntime("com.simibubi.create:create-${minecraft_version}:${create_version}") {
+            transitive = false
+        }
+        localRuntime("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}")
+        localRuntime("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
+        localRuntime("com.tterrag.registrate:Registrate:${registrate_version}")
     }
-    localRuntime("foundry.veil:veil-neoforge-${minecraft_version}:${veil_version}") {
-        exclude group: "maven.modrinth"
-        exclude group: "me.fallenbreath"
-    }
-    localRuntime("com.simibubi.create:create-${minecraft_version}:${create_version}") {
-        transitive = false
-    }
-    localRuntime("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}")
-    localRuntime("dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:${flywheel_version}")
-    localRuntime("com.tterrag.registrate:Registrate:${registrate_version}")
 
     compileOnly("com.simibubi.create:create-${minecraft_version}:${create_version}") {
         transitive = false
     }
     compileOnly "maven.modrinth:power-grid:${power_grid_version}"
-    if (!project.hasProperty('noPowerGrid')) {
+    if (!project.hasProperty('noOptionalMods') && !project.hasProperty('noPowerGrid')) {
         localRuntime "maven.modrinth:power-grid:${power_grid_version}"
         localRuntime "maven.modrinth:architectury-api:${architectury_version}"
     }

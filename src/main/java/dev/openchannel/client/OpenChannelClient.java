@@ -42,6 +42,8 @@ public final class OpenChannelClient {
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             SignalStrength.clear();
             dev.openchannel.voice.ChannelAudio.clear();
+            dev.openchannel.voice.RadioAudio.clear();
+            dev.openchannel.signal.SignalFilter.clear();
         });
     }
 

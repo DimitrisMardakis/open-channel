@@ -2,31 +2,50 @@ package dev.openchannel.signal;
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import de.maxhenkel.voicechat.api.VoicechatConnection;
+import de.maxhenkel.voicechat.api.VoicechatServerApi;
 import dev.openchannel.config.OpenChannelConfig;
+import dev.openchannel.network.SignalFilterPayload;
 import dev.openchannel.radio.RadioNetwork;
 import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
+import dev.openchannel.radio.Modulation;
+import dev.openchannel.signal.SignalReports.FilterUpdate;
+import dev.openchannel.voice.AudioRouting;
+import dev.openchannel.voice.OpenChannelVoicePlugin;
+import dev.openchannel.voice.TestTone;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.coordinates.ColumnPosArgument;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
 public final class SignalCommands {
+    private static final Set<UUID> TONE_PLAYING = ConcurrentHashMap.newKeySet();
+
     private SignalCommands() {}
 
     public static void register() {
         NeoForge.EVENT_BUS.addListener(SignalCommands::onRegisterCommands);
+        NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> TONE_PLAYING.clear());
     }
 
     private static void onRegisterCommands(RegisterCommandsEvent event) {
@@ -41,10 +60,23 @@ public final class SignalCommands {
         LiteralArgumentBuilder<CommandSourceStack> link = Commands.literal("link")
                 .then(Commands.argument("player", EntityArgument.player()).executes(context ->
                         reportLink(context.getSource(), EntityArgument.getPlayer(context, "player"))));
+        LiteralArgumentBuilder<CommandSourceStack> voice = Commands.literal("voice")
+                .executes(context -> reportVoice(context.getSource(), context.getSource().getPlayerOrException()))
+                .then(Commands.argument("player", EntityArgument.player()).executes(context ->
+                        reportVoice(context.getSource(), EntityArgument.getPlayer(context, "player"))));
+        LiteralArgumentBuilder<CommandSourceStack> tone = Commands.literal("tone")
+                .then(Commands.argument("player", EntityArgument.player())
+                        .executes(context -> playTone(context.getSource(), EntityArgument.getPlayer(context, "player"), Modulation.FM))
+                        .then(Commands.literal("am").executes(context ->
+                                playTone(context.getSource(), EntityArgument.getPlayer(context, "player"), Modulation.AM)))
+                        .then(Commands.literal("fm").executes(context ->
+                                playTone(context.getSource(), EntityArgument.getPlayer(context, "player"), Modulation.FM))));
         event.getDispatcher().register(Commands.literal("openchannel")
                 .requires(source -> source.hasPermission(2))
                 .then(ground)
-                .then(link));
+                .then(link)
+                .then(voice)
+                .then(tone));
     }
 
     private static int report(CommandSourceStack source, int x, int z) {
@@ -79,6 +111,105 @@ public final class SignalCommands {
     private static String height(int value) {
         return value == BlockSource.UNKNOWN ? "nothing yet"
                 : value == BlockSource.NO_SURFACE ? "no sky in this dimension" : "y=" + value;
+    }
+
+    private static int reportVoice(CommandSourceStack source, ServerPlayer target) {
+        VoicechatServerApi api = OpenChannelVoicePlugin.serverApi();
+        if (api == null) {
+            say(source, "Voice chat server is not running");
+            return 0;
+        }
+        ServerPlayer me = source.getPlayer();
+        say(source, "Voice chat for " + target.getName().getString() + ": " + voiceState(api, target));
+        if (me == null) {
+            say(source, "Radio route: the server console has no held radio");
+            return 1;
+        }
+        if (!me.getUUID().equals(target.getUUID())) {
+            say(source, "Voice chat for " + me.getName().getString() + ": " + voiceState(api, me));
+        }
+        AudioRouting.Plan plan = AudioRouting.planFor(RadioNetwork.snapshot(), me.getUUID(), api.getVoiceChatDistance());
+        if (plan.isEmpty()) {
+            say(source, "Radio route: no transmitting radio links from you");
+            return 1;
+        }
+        UUID targetId = target.getUUID();
+        Float inEar = plan.inEar().get(targetId);
+        if (inEar != null) {
+            say(source, "Radio route: " + target.getName().getString() + " hears you in-ear, "
+                    + percent(inEar) + ", " + modeName(plan.inEarModulation().get(targetId))
+                    + ", pitch " + pitch(plan.inEarPitch().get(targetId)));
+            return 1;
+        }
+        boolean routed = false;
+        for (AudioRouting.SpeakerOutput speaker : plan.speakers()) {
+            if (!speaker.listeners().contains(targetId)) continue;
+            routed = true;
+            Vec3 at = speaker.position();
+            say(source, "Radio route: " + target.getName().getString() + " hears a placed radio at "
+                    + Mth.floor(at.x) + " " + Mth.floor(at.y) + " " + Mth.floor(at.z) + ", "
+                    + percent(speaker.quality()) + ", " + modeName(speaker.modulation())
+                    + ", pitch " + pitch(speaker.pitch()));
+        }
+        if (!routed) {
+            say(source, "Radio route: " + target.getName().getString() + " is not in your current radio route");
+        }
+        return 1;
+    }
+
+    private static int playTone(CommandSourceStack source, ServerPlayer target, Modulation mode) {
+        VoicechatServerApi api = OpenChannelVoicePlugin.serverApi();
+        if (api == null) {
+            source.sendFailure(Component.literal("Voice chat server is not running"));
+            return 0;
+        }
+        if (usable(api, target) == null) {
+            source.sendFailure(Component.literal(target.getName().getString() + " is not connected to voice chat"));
+            return 0;
+        }
+        if (!TONE_PLAYING.add(target.getUUID())) {
+            source.sendFailure(Component.literal("A test tone is already playing to " + target.getName().getString()));
+            return 0;
+        }
+        PacketDistributor.sendToPlayer(target,
+                new SignalFilterPayload(List.of(new FilterUpdate(TestTone.CHANNEL, mode.ordinal()))));
+        say(source, "Playing a " + mode.name() + " test tone to " + target.getName().getString());
+        MinecraftServer server = source.getServer();
+        CompletableFuture.delayedExecutor(400, TimeUnit.MILLISECONDS).execute(() -> server.execute(() -> {
+            if (!server.isRunning()) {
+                TONE_PLAYING.remove(target.getUUID());
+                return;
+            }
+            VoicechatServerApi current = OpenChannelVoicePlugin.serverApi();
+            ServerPlayer player = server.getPlayerList().getPlayer(target.getUUID());
+            VoicechatConnection connection = current == null || player == null ? null : usable(current, player);
+            if (connection == null || !TestTone.play(current, connection, player.serverLevel(),
+                    () -> TONE_PLAYING.remove(target.getUUID()))) {
+                TONE_PLAYING.remove(target.getUUID());
+            }
+        }));
+        return 1;
+    }
+
+    @Nullable
+    private static VoicechatConnection usable(VoicechatServerApi api, ServerPlayer player) {
+        VoicechatConnection connection = api.getConnectionOf(player.getUUID());
+        return connection == null || !connection.isConnected() || connection.isDisabled() ? null : connection;
+    }
+
+    private static String voiceState(VoicechatServerApi api, ServerPlayer player) {
+        VoicechatConnection connection = api.getConnectionOf(player.getUUID());
+        if (connection == null || !connection.isConnected()) return "not connected";
+        if (connection.isDisabled()) return "connected but disabled";
+        return "connected";
+    }
+
+    private static String modeName(@Nullable Modulation modulation) {
+        return (modulation == null ? Modulation.FM : modulation).name();
+    }
+
+    private static String pitch(Float pitch) {
+        return String.format("%.3f", pitch == null ? 1f : pitch);
     }
 
     private static int reportLink(CommandSourceStack source, ServerPlayer other) throws CommandSyntaxException {

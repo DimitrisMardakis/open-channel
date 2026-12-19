@@ -1,5 +1,6 @@
 package dev.openchannel.voice;
 
+import dev.openchannel.rack.circuit.AudioStep;
 import dev.openchannel.radio.RadioNetwork.Link;
 import dev.openchannel.radio.RadioNetwork.Listener;
 import dev.openchannel.radio.RadioNetwork.Snapshot;
@@ -19,15 +20,25 @@ import java.util.concurrent.atomic.AtomicReference;
 
 public final class AudioRouting {
     public record SpeakerOutput(UUID radioId, ResourceKey<Level> dimension, Vec3 position, float quality,
-                                Set<UUID> listeners, float pitch) {
+                                Set<UUID> listeners, float pitch, List<AudioStep> audio) {
+        public SpeakerOutput(UUID radioId, ResourceKey<Level> dimension, Vec3 position, float quality,
+                             Set<UUID> listeners, float pitch) {
+            this(radioId, dimension, position, quality, listeners, pitch, List.of());
+        }
+
         public SpeakerOutput(UUID radioId, ResourceKey<Level> dimension, Vec3 position, float quality,
                              Set<UUID> listeners) {
             this(radioId, dimension, position, quality, listeners, 1.0f);
         }
     }
 
-    public record Plan(Map<UUID, Float> inEar, Map<UUID, Float> inEarPitch, List<SpeakerOutput> speakers) {
-        public static final Plan NOTHING = new Plan(Map.of(), Map.of(), List.of());
+    public record Plan(Map<UUID, Float> inEar, Map<UUID, Float> inEarPitch, Map<UUID, List<AudioStep>> inEarAudio,
+                       List<SpeakerOutput> speakers) {
+        public static final Plan NOTHING = new Plan(Map.of(), Map.of(), Map.of(), List.of());
+
+        public Plan(Map<UUID, Float> inEar, Map<UUID, Float> inEarPitch, List<SpeakerOutput> speakers) {
+            this(inEar, inEarPitch, Map.of(), speakers);
+        }
 
         public Plan(Map<UUID, Float> inEar, List<SpeakerOutput> speakers) {
             this(inEar, Map.of(), speakers);
@@ -67,6 +78,7 @@ public final class AudioRouting {
         double hearingSquared = hearingDistance * hearingDistance;
         Map<UUID, Float> inEar = new HashMap<>();
         Map<UUID, Float> inEarPitch = new HashMap<>();
+        Map<UUID, List<AudioStep>> inEarAudio = new HashMap<>();
         List<SpeakerOutput> speakers = new ArrayList<>();
         for (Link link : links) {
             var radio = link.receiver();
@@ -75,6 +87,8 @@ public final class AudioRouting {
                 if (quality == null || link.quality() > quality) {
                     inEar.put(radio.holder(), link.quality());
                     inEarPitch.put(radio.holder(), link.pitch());
+                    if (link.audio().isEmpty()) inEarAudio.remove(radio.holder());
+                    else inEarAudio.put(radio.holder(), link.audio());
                 }
                 continue;
             }
@@ -87,9 +101,9 @@ public final class AudioRouting {
             }
             if (!listeners.isEmpty()) {
                 speakers.add(new SpeakerOutput(radio.id(), radio.dimension(), radio.position(), link.quality(),
-                        Set.copyOf(listeners), link.pitch()));
+                        Set.copyOf(listeners), link.pitch(), link.audio()));
             }
         }
-        return new Plan(Map.copyOf(inEar), Map.copyOf(inEarPitch), List.copyOf(speakers));
+        return new Plan(Map.copyOf(inEar), Map.copyOf(inEarPitch), Map.copyOf(inEarAudio), List.copyOf(speakers));
     }
 }

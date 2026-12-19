@@ -1,5 +1,6 @@
 package dev.openchannel.station;
 
+import dev.openchannel.rack.circuit.SiteCircuits;
 import dev.openchannel.radio.RadioNetwork.Link;
 import dev.openchannel.radio.RadioNetwork.RadioDevice;
 import dev.openchannel.radio.RadioNetwork.Snapshot;
@@ -20,13 +21,16 @@ public final class StationRouting {
         if (!station.playing() || station.site() == null) return List.of();
         Relay relay = snapshot.relays().get(station.dimension());
         if (relay == null || relay.isEmpty()) return List.of();
-        float[] reach = relay.reachFromSite(station.site().siteId(), station.frequency(), station.site().lossDb());
+        Relay.Reach reach = relay.reachFromSiteWithPath(station.site().siteId(), station.frequency(),
+                station.site().lossDb());
         List<Link> links = new ArrayList<>();
         for (RadioDevice to : snapshot.byFrequency().getOrDefault(station.frequency(), List.of())) {
             if (!to.receives() || !to.dimension().equals(station.dimension())) continue;
-            float quality = relay.bestTo(reach, to.position(),
+            Relay.Arrival arrival = relay.bestArrival(reach, to.position(),
                     mast -> snapshot.losses().entryLossDb(to, mast) - to.gainDb(), station.frequency());
-            if (quality > 0f) links.add(new Link(to, quality));
+            if (arrival.quality() <= 0f) continue;
+            SiteCircuits.Effect sites = relay.circuits().through(arrival.sites(), station.frequency(), snapshot.signal());
+            links.add(new Link(to, arrival.quality(), sites.pitch(), sites.audio()));
         }
         return links;
     }

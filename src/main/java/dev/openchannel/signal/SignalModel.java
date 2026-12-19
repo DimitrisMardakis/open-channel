@@ -180,6 +180,13 @@ public record SignalModel(double transmitPowerDb, double clearMarginDb, double o
         return modulation(frequency).quality(Math.min(noiseMargin, sensitivityMargin), clearMarginDb);
     }
 
+    public double marginDbOf(float quality, @Nullable Frequency frequency) {
+        if (quality <= 0f) return 0.0;
+        if (quality >= 1f || clearMarginDb <= 0.0) return clearMarginDb;
+        if (!physical() || frequency == null) return quality * clearMarginDb;
+        return modulation(frequency).marginOf(quality) * clearMarginDb;
+    }
+
     public float quality(double marginDb) {
         if (marginDb <= 0.0) return 0f;
         if (marginDb >= clearMarginDb) return 1f;

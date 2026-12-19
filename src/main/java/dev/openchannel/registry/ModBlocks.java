@@ -1,23 +1,12 @@
 package dev.openchannel.registry;
 
 import dev.openchannel.OpenChannel;
-import dev.openchannel.block.AntennaBlock;
-import dev.openchannel.block.AntennaBlockEntity;
-import dev.openchannel.block.DuplexerBlock;
-import dev.openchannel.block.PanelBlock;
-import dev.openchannel.block.MastBlock;
-import dev.openchannel.block.RackBlock;
-import dev.openchannel.block.RackBlockEntity;
-import dev.openchannel.block.LandlineBlock;
-import dev.openchannel.block.MainframeBlock;
-import dev.openchannel.block.MainframeBlockEntity;
-import dev.openchannel.block.RadioBlock;
-import dev.openchannel.block.RadioBlockEntity;
-import dev.openchannel.block.TestLatticeBlock;
+import dev.openchannel.block.*;
 import dev.openchannel.signal.Feeder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -100,7 +89,8 @@ public final class ModBlocks {
                     .mapColor(MapColor.COLOR_GRAY)
                     .strength(1.5f)
                     .sound(SoundType.METAL)
-                    .requiresCorrectToolForDrops());
+                    .requiresCorrectToolForDrops()
+                    .noOcclusion());
 
     @SuppressWarnings("DataFlowIssue")
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<RackBlockEntity>> RACK_BLOCK_ENTITY =

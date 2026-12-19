@@ -4,10 +4,17 @@ import dev.openchannel.OpenChannel;
 import dev.openchannel.block.LatticeCable;
 import dev.openchannel.item.HandheldRadioItem;
 import dev.openchannel.item.TestCableItem;
+import dev.openchannel.rack.ModuleBehaviour;
+import dev.openchannel.rack.ModuleSize;
+import dev.openchannel.rack.RackModuleItem;
+import dev.openchannel.rack.modules.RobotVoice;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public final class ModItems {
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(OpenChannel.MOD_ID);
@@ -22,6 +29,25 @@ public final class ModItems {
             properties -> new TestCableItem(properties, LatticeCable.SHIELDED));
     public static final DeferredItem<TestCableItem> TEST_CABLE_HARDLINE = ITEMS.registerItem("test_cable_hardline",
             properties -> new TestCableItem(properties, LatticeCable.HARDLINE));
+
+    public static final List<DeferredItem<RackModuleItem>> RACK_MODULES = new ArrayList<>();
+
+    public static final DeferredItem<RackModuleItem> QUARTER_MODULE = module("quarter_module", ModuleSize.QUARTER);
+    public static final DeferredItem<RackModuleItem> HALF_MODULE = module("half_module", ModuleSize.HALF);
+    public static final DeferredItem<RackModuleItem> FULL_MODULE = module("full_module", ModuleSize.FULL);
+    public static final DeferredItem<RackModuleItem> ROBOT_VOICE =
+            module("robot_voice", ModuleSize.HALF, RobotVoice.behaviour());
+
+    private static DeferredItem<RackModuleItem> module(String name, ModuleSize size) {
+        return module(name, size, ModuleBehaviour.NONE);
+    }
+
+    private static DeferredItem<RackModuleItem> module(String name, ModuleSize size, ModuleBehaviour behaviour) {
+        DeferredItem<RackModuleItem> item = ITEMS.registerItem(name,
+                properties -> new RackModuleItem(properties, size, behaviour));
+        RACK_MODULES.add(item);
+        return item;
+    }
 
     private ModItems() {}
 

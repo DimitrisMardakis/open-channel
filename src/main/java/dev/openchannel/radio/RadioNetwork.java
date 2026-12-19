@@ -4,6 +4,9 @@ import dev.openchannel.OpenChannel;
 import dev.openchannel.block.BlockRadioRegistry;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.item.HandheldRadioItem;
+import dev.openchannel.rack.RackModuleStore;
+import dev.openchannel.rack.circuit.AudioStep;
+import dev.openchannel.rack.circuit.SiteCircuits;
 import dev.openchannel.registry.ModDataComponents;
 import dev.openchannel.signal.BlockLoss;
 import dev.openchannel.signal.BlockSource;
@@ -68,7 +71,15 @@ public final class RadioNetwork {
 
     public record Listener(UUID player, ResourceKey<Level> dimension, Vec3 position) {}
 
-    public record Link(RadioDevice receiver, float quality, float pitch) {
+    public record Link(RadioDevice receiver, float quality, float pitch, List<AudioStep> audio) {
+        public Link {
+            audio = List.copyOf(audio);
+        }
+
+        public Link(RadioDevice receiver, float quality, float pitch) {
+            this(receiver, quality, pitch, List.of());
+        }
+
         public Link(RadioDevice receiver, float quality) {
             this(receiver, quality, 1.0f);
         }
@@ -77,7 +88,7 @@ public final class RadioNetwork {
     public record Snapshot(Map<UUID, RadioDevice> byId, Map<Frequency, List<RadioDevice>> byFrequency,
                            Map<UUID, List<RadioDevice>> byHolder, List<Listener> listeners, SignalModel signal,
                            LinkLosses losses, Map<ResourceKey<Level>, Relay> relays,
-                           Map<UUID, float[]> reachCache) {
+                           Map<UUID, Relay.Reach> reachCache) {
         public static final Snapshot EMPTY = new Snapshot(Map.of(), Map.of(), Map.of(), List.of(),
                 SignalModel.forRange(0, SignalModel.DEFAULT_CLEAR_MARGIN_DB), LinkLosses.NONE, Map.of(),
                 new ConcurrentHashMap<>());
@@ -87,8 +98,8 @@ public final class RadioNetwork {
                     new ConcurrentHashMap<>());
         }
 
-        private float[] reachOf(RadioDevice from, Relay relay) {
-            return reachCache.computeIfAbsent(from.id(), id -> relay.reachFrom(List.of(from.position()),
+        private Relay.Reach reachOf(RadioDevice from, Relay relay) {
+            return reachCache.computeIfAbsent(from.id(), id -> relay.reachWithPath(List.of(from.position()),
                     from.frequency(), mast -> losses.entryLossDb(from, mast) - from.gainDb()));
         }
 
@@ -126,7 +137,7 @@ public final class RadioNetwork {
         }
 
         public List<Link> linksOf(UUID speaker) {
-            record LinkQuality(float quality, float pitch) {}
+            record LinkQuality(float quality, float pitch, List<AudioStep> audio) {}
 
             List<RadioDevice> transmitters = byHolder.getOrDefault(speaker, List.of());
             if (transmitters.isEmpty()) return List.of();
@@ -154,31 +165,35 @@ public final class RadioNetwork {
                     if (quality > 0f) {
                         float pitch = RadioDoppler.audioPitch(from.position(), from.velocity(), to.position(),
                                 to.velocity(), dev.openchannel.config.OpenChannelConfig.audioPitchExaggeration());
-                        best.merge(to, new LinkQuality(quality, pitch),
+                        best.merge(to, new LinkQuality(quality, pitch, List.of()),
                                 (a, b) -> a.quality() >= b.quality() ? a : b);
                     }
                 }
 
                 Relay relay = relays.get(from.dimension());
                 if (relay != null && !relay.isEmpty()) {
-                    float[] reach = reachOf(from, relay);
+                    Relay.Reach reach = reachOf(from, relay);
                     for (RadioDevice to : byFrequency.getOrDefault(from.frequency(), List.of())) {
                         if (!to.receives()) continue;
                         if (speaker.equals(to.holder())) continue;
                         if (!to.dimension().equals(from.dimension())) continue;
-                        float quality = relay.bestTo(reach, to.position(),
+                        Relay.Arrival arrival = relay.bestArrival(reach, to.position(),
                                 mast -> losses.entryLossDb(to, mast) - to.gainDb(), from.frequency());
-                        if (quality > 0f) {
+                        if (arrival.quality() > 0f) {
+                            SiteCircuits.Effect sites = relay.circuits().through(arrival.sites(), from.frequency(),
+                                    signal);
                             float pitch = RadioDoppler.audioPitch(from.position(), from.velocity(), to.position(),
-                                    to.velocity(), dev.openchannel.config.OpenChannelConfig.audioPitchExaggeration());
-                            best.merge(to, new LinkQuality(quality, pitch),
+                                    to.velocity(), dev.openchannel.config.OpenChannelConfig.audioPitchExaggeration())
+                                    * sites.pitch();
+                            best.merge(to, new LinkQuality(arrival.quality(), pitch, sites.audio()),
                                     (a, b) -> a.quality() >= b.quality() ? a : b);
                         }
                     }
                 }
             }
             List<Link> links = new ArrayList<>(best.size());
-            best.forEach((device, result) -> links.add(new Link(device, result.quality(), result.pitch())));
+            best.forEach((device, result) -> links.add(new Link(device, result.quality(), result.pitch(),
+                    result.audio())));
             return links;
         }
 
@@ -312,6 +327,7 @@ public final class RadioNetwork {
                 relay = cached.relay().updated(standing, lossesChanged);
             }
             if (relay == null) relay = new Relay(standing, dimension, signal, MAST_LOSSES, how);
+            relay = relay.withCircuits(RackModuleStore.of(level).circuits());
             if (cached == null || relay != cached.relay()) {
                 RELAYS.put(dimension, new CachedRelay(store.revision(), signal, MAST_LOSSES.generation(), relay));
             }

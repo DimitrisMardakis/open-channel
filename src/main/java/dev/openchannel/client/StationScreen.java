@@ -23,10 +23,10 @@ import java.util.List;
 
 public class StationScreen extends Screen {
     private static final int PANEL_WIDTH = 236;
-    private static final int PANEL_HEIGHT = 244;
+    private static final int PANEL_HEIGHT = 266;
     private static final int DISPLAY_TOP = 40;
     private static final int DISPLAY_HEIGHT = 30;
-    private static final int STATUS_TOP = 176;
+    private static final int STATUS_TOP = 198;
     private static final int PEEK_TICKS = 20;
 
     private static final int COLOR_PANEL = 0xFFC6C6C6;
@@ -120,6 +120,10 @@ public class StationScreen extends Screen {
                     .bounds(left + 8 + i * (modeWidth + 2), top + 152, modeWidth, 18)
                     .tooltip(Tooltip.create(Component.translatable(mode.translationKey() + "_hint"))).build()));
         }
+        addRenderableWidget(Button.builder(Component.translatable("screen.openchannel.station_transmitter"),
+                        b -> PacketDistributor.sendToServer(new dev.openchannel.network.TransmitterPayloads.Open(
+                                dev.openchannel.network.TransmitterPayloads.Kind.STATION, view.at(), 0)))
+                .bounds(left + 8, top + 174, PANEL_WIDTH - 16, 18).build());
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
                 .bounds(left + PANEL_WIDTH / 2 - 50, top + PANEL_HEIGHT - 26, 100, 18).build());
         refresh();
@@ -216,7 +220,7 @@ public class StationScreen extends Screen {
             long at = (long) (value * view.lengthMillis());
             viewedAt = net.minecraft.Util.getMillis();
             view = new StationView(view.at(), view.name(), view.frequency(), view.source(), view.on(), view.files(),
-                    view.status(), view.listeners(), view.landline(), view.racks(), view.wired(), view.leftOff(),
+                    view.status(), view.listeners(), view.landline(), view.route(), view.via(), view.leftOff(),
                     view.running(), at, view.lengthMillis(), view.mode(), view.links(), view.mayAddLinks(),
                     view.folder());
             control(view.running(), at);
@@ -304,15 +308,21 @@ public class StationScreen extends Screen {
                     BandPlan.DEFAULT.display(view.frequency())).withStyle(ChatFormatting.YELLOW);
             case ON_AIR -> Component.translatable("screen.openchannel.station_status_on_air", view.listeners())
                     .withStyle(ChatFormatting.GREEN);
+            case NO_POWER -> Component.translatable("screen.openchannel.station_status_no_power")
+                    .withStyle(ChatFormatting.RED);
         };
-        ChatFormatting seated = view.leftOff() ? ChatFormatting.GOLD : ChatFormatting.GREEN;
         Component wired = view.landline() == StationView.NOT_CONNECTED
                 ? Component.translatable("screen.openchannel.station_not_wired").withStyle(ChatFormatting.RED)
-                : view.landline() == 0
-                        ? Component.translatable("screen.openchannel.station_wired_beside", view.wired(), view.racks())
-                                .withStyle(seated)
-                        : Component.translatable("screen.openchannel.station_wired", view.landline(), view.wired(),
-                                view.racks()).withStyle(seated);
+                : switch (view.route()) {
+                    case NO_TRANSMITTER -> Component.translatable("screen.openchannel.station_route_no_transmitter")
+                            .withStyle(ChatFormatting.GOLD);
+                    case NOT_WIRED -> Component.translatable("screen.openchannel.station_route_not_wired")
+                            .withStyle(ChatFormatting.GOLD);
+                    case NO_BASE -> Component.translatable("screen.openchannel.station_route_no_base")
+                            .withStyle(ChatFormatting.GOLD);
+                    case ON_AIR -> Component.translatable("screen.openchannel.station_route_on_air", view.via())
+                            .withStyle(ChatFormatting.GREEN);
+                };
         List<net.minecraft.util.FormattedCharSequence> lines = new java.util.ArrayList<>(
                 font.split(wired, PANEL_WIDTH - 28));
         lines.addAll(font.split(status, PANEL_WIDTH - 28));

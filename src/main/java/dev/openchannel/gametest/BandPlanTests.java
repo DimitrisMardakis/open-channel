@@ -47,6 +47,16 @@ public final class BandPlanTests {
         check(helper, BandPlan.DEFAULT.display(am).equals("AM 590 kHz"), "AM shows kHz: " + BandPlan.DEFAULT.display(am));
         check(helper, BandPlan.DEFAULT.display(Frequency.ofHundredths(125)).equals("AM 1250 kHz"),
                 "1.25 MHz shows as 1250 kHz");
+        check(helper, BandPlan.DEFAULT.display(Frequency.ofHundredths(52)).equals("AM 520 kHz"),
+                "520 kHz is in the AM band: " + BandPlan.DEFAULT.display(Frequency.ofHundredths(52)));
+        check(helper, BandPlan.DEFAULT.display(Frequency.ofHundredths(1)).equals("AM 10 kHz"),
+                "10 kHz shows as AM: " + BandPlan.DEFAULT.display(Frequency.ofHundredths(1)));
+        check(helper, BandPlan.DEFAULT.display(Frequency.ofHundredths(0)).equals("AM 0 kHz"),
+                "the AM band starts at 0 kHz: " + BandPlan.DEFAULT.display(Frequency.ofHundredths(0)));
+        check(helper, BandPlan.DEFAULT.display(Frequency.ofHundredths(170)).equals("AM 1700 kHz"),
+                "the AM band ends at 1700 kHz: " + BandPlan.DEFAULT.display(Frequency.ofHundredths(170)));
+        check(helper, BandPlan.DEFAULT.band(Frequency.ofHundredths(171)) != BandPlan.AM_BROADCAST,
+                "1710 kHz is outside the AM band");
         check(helper, BandPlan.DEFAULT.display(fm).equals("FM 98.35 MHz"), "FM shows MHz: " + BandPlan.DEFAULT.display(fm));
         check(helper, BandPlan.DEFAULT.display(aviation).equals("AM 121.500 MHz"),
                 "aviation is VHF AM: " + BandPlan.DEFAULT.display(aviation));

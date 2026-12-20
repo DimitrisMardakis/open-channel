@@ -91,7 +91,7 @@ public final class Landline {
             BlockPos at = queue.poll();
             for (Direction side : Direction.values()) {
                 BlockPos next = at.relative(side);
-                if (level.getBlockEntity(next) instanceof AntennaBlockEntity antenna) antenna.remeasureIfMoved();
+                if (level.getBlockEntity(next) instanceof AntennaBaseBlockEntity base) base.remeasureIfMoved();
                 if (level.getBlockEntity(next) instanceof dev.openchannel.station.StationBlockEntity station) {
                     station.remeasure();
                 }

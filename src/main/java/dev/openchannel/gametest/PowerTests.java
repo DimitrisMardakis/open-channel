@@ -1,11 +1,11 @@
 package dev.openchannel.gametest;
 
 import dev.openchannel.OpenChannel;
-import dev.openchannel.block.AntennaBlockEntity;
 import dev.openchannel.block.MainframeBlock;
 import dev.openchannel.block.MainframeBlockEntity;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.compat.PowerGridSupport;
+import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.power.ACPower;
 import dev.openchannel.power.ACPowerInput;
 import dev.openchannel.radio.AntennaStore;
@@ -160,167 +160,6 @@ public final class PowerTests {
                     check(helper, !far.powered(), "the far racks too");
                     helper.succeed();
                 });
-            });
-        });
-    }
-
-    private static boolean listed(GameTestHelper helper, BlockPos at) {
-        Vec3 where = Vec3.atCenterOf(helper.absolutePos(at));
-        for (Antenna antenna : AntennaStore.of(helper.getLevel()).antennas(helper.getLevel())) {
-            if (antenna.controller().distanceToSqr(where) < 0.5) return true;
-        }
-        return false;
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void anAntennaCostsTheSquareOfItsMast(GameTestHelper helper) {
-        BlockPos cabinet = new BlockPos(1, 1, 1), tall = new BlockPos(0, 1, 1), plain = new BlockPos(2, 1, 1);
-        Checks.mainframe(helper, cabinet);
-        helper.setBlock(cabinet.above(), ModBlocks.EQUIPMENT_RACK.get());
-        helper.setBlock(cabinet.above(2), ModBlocks.EQUIPMENT_RACK.get());
-        Checks.antenna(helper, tall);
-        Checks.antenna(helper, plain);
-        for (int up = 1; up <= 3; up++) helper.setBlock(tall.above(up), ModBlocks.ANTENNA_MAST.get());
-        helper.runAfterDelay(30, () -> {
-            AntennaBlockEntity mast = (AntennaBlockEntity) helper.getBlockEntity(tall);
-            check(helper, mast.mastBlocks() == 3, "three blocks of mast count: " + mast.mastBlocks());
-            MainframeBlockEntity mainframe = (MainframeBlockEntity) helper.getBlockEntity(cabinet);
-            check(helper, mainframe.antennas() == 2, "two antennas on the site: " + mainframe.antennas());
-            check(helper, near(mainframe.requestedWatts(), 200 + 2 * 100 + 50 * 9 + 50),
-                    "200 W, 100 W a rack, 50 W times three squared and 50 W: " + mainframe.requestedWatts());
-            helper.succeed();
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void anAntennaOnItsOwnNeedsItsOwnFeed(GameTestHelper helper) {
-        BlockPos at = new BlockPos(1, 1, 1);
-        helper.setBlock(at, ModBlocks.ANTENNA.get());
-        AtomicBoolean feeding = new AtomicBoolean();
-        helper.onEachTick(() -> {
-            if (feeding.get()) Checks.feed(helper, at);
-        });
-        helper.runAfterDelay(10, () -> {
-            check(helper, listed(helper, at) != PowerGridSupport.isEnabled(),
-                    "unfed, it is off with power grid and on without");
-            feeding.set(true);
-            helper.runAfterDelay(10, () -> {
-                check(helper, listed(helper, at), "fed, it comes on");
-                AntennaBlockEntity antenna = (AntennaBlockEntity) helper.getBlockEntity(at);
-                check(helper, near(antenna.requestedWatts(), 50), "drawing one antenna's 50 W");
-                helper.succeed();
-            });
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aSiteWithoutPowerTakesItsAntennasDown(GameTestHelper helper) {
-        BlockPos cabinet = new BlockPos(1, 1, 1), antenna = new BlockPos(0, 1, 1);
-        helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
-        helper.setBlock(cabinet.above(), ModBlocks.EQUIPMENT_RACK.get());
-        helper.setBlock(antenna, ModBlocks.ANTENNA.get());
-        helper.runAfterDelay(30, () -> {
-            check(helper, listed(helper, antenna) != PowerGridSupport.isEnabled(),
-                    "an unfed site's antenna is off with power grid, and on its site without it");
-            helper.succeed();
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aDeviceConnectorHoldsOnEverySideOfAnAntenna(GameTestHelper helper) {
-        if (!PowerGridSupport.isEnabled()) {
-            helper.succeed();
-            return;
-        }
-        BlockPos antenna = new BlockPos(1, 1, 1);
-        helper.setBlock(antenna, ModBlocks.ANTENNA.get());
-        helper.runAfterDelay(2, () -> {
-            for (Direction side : Direction.Plane.HORIZONTAL) {
-                BlockPos plug = antenna.relative(side);
-                PowerGridTestKit.deviceConnector(helper, plug, side.getOpposite());
-                check(helper, PowerGridTestKit.connectorHolds(helper, plug), "a connector holds on the " + side);
-                helper.setBlock(plug, net.minecraft.world.level.block.Blocks.AIR);
-            }
-            helper.succeed();
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 300)
-    public static void anAntennaWiredToARackGroupOnCableJoinsTheSite(GameTestHelper helper) {
-        if (!PowerGridSupport.isEnabled()) {
-            helper.succeed();
-            return;
-        }
-        BlockPos cabinet = new BlockPos(1, 1, 1), plug = new BlockPos(0, 1, 1);
-        BlockPos rack = new BlockPos(1, 10, 1), rackIn = new BlockPos(0, 10, 1), rackOut = new BlockPos(2, 10, 1);
-        BlockPos antenna = new BlockPos(1, 20, 1), antennaPlug = new BlockPos(0, 20, 1);
-        Checks.mainframe(helper, cabinet);
-        helper.setBlock(rack, ModBlocks.EQUIPMENT_RACK.get());
-        helper.setBlock(antenna, ModBlocks.ANTENNA.get());
-        PowerGridTestKit.deviceConnector(helper, plug, Direction.EAST);
-        PowerGridTestKit.deviceConnector(helper, rackIn, Direction.EAST);
-        PowerGridTestKit.deviceConnector(helper, rackOut, Direction.WEST);
-        PowerGridTestKit.deviceConnector(helper, antennaPlug, Direction.EAST);
-        helper.runAfterDelay(5, () -> {
-            check(helper, PowerGridTestKit.wire(helper, plug, rackIn), "mainframe to the rack group");
-            check(helper, PowerGridTestKit.wire(helper, rackOut, antennaPlug), "rack group on to the antenna");
-            helper.runAfterDelay(60, () -> {
-                Antenna.Cabled cabled = ((AntennaBlockEntity) helper.getBlockEntity(antenna)).cabled();
-                check(helper, cabled != null && cabled.siteId().equals(
-                        MainframeBlock.siteIdAt(Level.OVERWORLD, helper.absolutePos(cabinet))),
-                        "the antenna is on the site through the rack group: " + cabled);
-                check(helper, listed(helper, antenna), "and up, on the site's power");
-                helper.succeed();
-            });
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 300)
-    public static void anAntennaCordedToTheMainframeJoinsTheSite(GameTestHelper helper) {
-        if (!PowerGridSupport.isEnabled()) {
-            helper.succeed();
-            return;
-        }
-        BlockPos cabinet = new BlockPos(1, 1, 1), plug = new BlockPos(0, 1, 1);
-        BlockPos antenna = new BlockPos(1, 6, 1), antennaPlug = new BlockPos(0, 6, 1);
-        Checks.mainframe(helper, cabinet);
-        helper.setBlock(cabinet.above(), ModBlocks.EQUIPMENT_RACK.get());
-        helper.setBlock(antenna, ModBlocks.ANTENNA.get());
-        PowerGridTestKit.deviceConnector(helper, plug, Direction.EAST);
-        PowerGridTestKit.deviceConnector(helper, antennaPlug, Direction.EAST);
-        helper.runAfterDelay(5, () -> {
-            check(helper, PowerGridTestKit.cord(helper, plug, antennaPlug), "a copper cord between the connectors");
-            helper.runAfterDelay(45, () -> {
-                Antenna.Cabled cabled = ((AntennaBlockEntity) helper.getBlockEntity(antenna)).cabled();
-                check(helper, cabled != null, "the antenna is on the site over the cord: " + cabled);
-                check(helper, listed(helper, antenna), "and up");
-                helper.succeed();
-            });
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 300)
-    public static void anAntennaWiredOverCableJoinsTheSite(GameTestHelper helper) {
-        if (!PowerGridSupport.isEnabled()) {
-            helper.succeed();
-            return;
-        }
-        BlockPos cabinet = new BlockPos(1, 1, 1), plug = new BlockPos(0, 1, 1);
-        BlockPos antenna = new BlockPos(1, 10, 1), farPlug = new BlockPos(0, 10, 1);
-        Checks.mainframe(helper, cabinet);
-        helper.setBlock(cabinet.above(), ModBlocks.EQUIPMENT_RACK.get());
-        helper.setBlock(antenna, ModBlocks.ANTENNA.get());
-        PowerGridTestKit.deviceConnector(helper, plug, Direction.EAST);
-        PowerGridTestKit.deviceConnector(helper, farPlug, Direction.EAST);
-        helper.runAfterDelay(5, () -> {
-            check(helper, PowerGridTestKit.wire(helper, plug, farPlug), "a wire between the two connectors");
-            helper.runAfterDelay(45, () -> {
-                Antenna.Cabled cabled = ((AntennaBlockEntity) helper.getBlockEntity(antenna)).cabled();
-                check(helper, cabled != null && cabled.siteId().equals(
-                        MainframeBlock.siteIdAt(Level.OVERWORLD, helper.absolutePos(cabinet))),
-                        "the antenna is on the mainframe's site over the cable: " + cabled);
-                check(helper, listed(helper, antenna), "and up, on the site's power");
-                helper.succeed();
             });
         });
     }

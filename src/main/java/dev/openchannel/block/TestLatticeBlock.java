@@ -79,4 +79,24 @@ public class TestLatticeBlock extends Block {
         if (back.isEmpty()) return;
         if (!player.getInventory().add(back)) player.drop(back, false);
     }
+
+    @Override
+    protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
+        super.onPlace(state, level, pos, oldState, movedByPiston);
+        LatticeTower.towerChangedAt(level, pos);
+    }
+
+    @Override
+    protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block neighbour, BlockPos from,
+                                   boolean movedByPiston) {
+        super.neighborChanged(state, level, pos, neighbour, from, movedByPiston);
+        if (from.getY() == pos.getY()) LatticeTower.towerChangedAt(level, pos);
+    }
+
+    @Override
+    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+        boolean gone = !newState.is(this);
+        super.onRemove(state, level, pos, newState, movedByPiston);
+        if (gone) LatticeTower.towerChangedAt(level, pos);
+    }
 }

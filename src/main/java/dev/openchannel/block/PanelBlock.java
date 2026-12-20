@@ -1,11 +1,8 @@
 package dev.openchannel.block;
 
-import dev.openchannel.radio.AntennaStore;
-import dev.openchannel.signal.PanelPattern;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -21,14 +18,12 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Locale;
 import java.util.Map;
-import java.util.UUID;
 
 public class PanelBlock extends Block {
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
@@ -64,7 +59,7 @@ public class PanelBlock extends Block {
 
     @Override
     protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
-        return level.getBlockState(mastOf(state, pos)).getBlock() instanceof MastBlock;
+        return level.getBlockState(mastOf(state, pos)).getBlock() instanceof TestLatticeBlock;
     }
 
     @Override
@@ -89,7 +84,7 @@ public class PanelBlock extends Block {
                 ? state.setValue(TILT, (state.getValue(TILT) + 1) % 5)
                 : state.setValue(SWING, (state.getValue(SWING) + 1) % 5);
         level.setBlock(pos, next, Block.UPDATE_ALL);
-        player.displayClientMessage(report((ServerLevel) level, pos, next), true);
+        player.displayClientMessage(report(next), true);
         return InteractionResult.CONSUME;
     }
 
@@ -97,43 +92,10 @@ public class PanelBlock extends Block {
         return pos.relative(state.getValue(FACING).getOpposite());
     }
 
-    private static Component report(ServerLevel level, BlockPos pos, BlockState state) {
+    private static Component report(BlockState state) {
         AntennaMast.MountedPanel self = AntennaMast.MountedPanel.of(state);
-        Component aims = Component.translatable("message.openchannel.panel_aims",
+        return Component.translatable("message.openchannel.panel_aims",
                 degrees(PanelAim.bearingOf(self)), signed(PanelAim.tiltOf(self)));
-
-        BlockPos mast = mastOf(state, pos);
-        BlockPos controller = AntennaMast.controllerBelow(level, mast);
-        if (controller == null || !(level.getBlockEntity(controller) instanceof AntennaBlockEntity antenna)) {
-            return Component.translatable("message.openchannel.panel_no_controller", aims);
-        }
-        int height = mast.getY() - controller.getY();
-        AntennaMast.MountedPanel here = self.at(height);
-        if (!AntennaMast.measure(level, controller).panels().contains(here)) {
-            return Component.translatable("message.openchannel.panel_not_counted", aims,
-                    AntennaMast.PANEL_HEAD_BLOCKS);
-        }
-
-        int index = antenna.panels().indexOf(here);
-        PanelAim.Assigned mine = null;
-        for (PanelAim.Assigned one : PanelAim.assigned(level, controller, antenna)) {
-            if (one.panel() == index) mine = one;
-        }
-        if (mine == null) {
-            return antenna.aims().isEmpty() ? aims
-                    : Component.translatable("message.openchannel.panel_unassigned", aims);
-        }
-
-        String name = mine.name();
-        PanelAim.Advice advice = PanelAim.advise(here, mine.bearing(), mine.elevation());
-        if (!advice.reachable()) {
-            return Component.translatable("message.openchannel.panel_wrong_side", aims, name,
-                    Component.translatable("direction.openchannel." + advice.betterFace().getName()));
-        }
-        if (advice.linedUp()) {
-            return Component.translatable("message.openchannel.panel_lined_up", aims, name);
-        }
-        return Component.translatable("message.openchannel.panel_turn", aims, name, PanelAim.describe(advice));
     }
 
     private static String degrees(double bearing) {

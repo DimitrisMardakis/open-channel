@@ -34,46 +34,46 @@
         },
         "east": {
           "uv": [
-            0,
-            0,
             2,
+            0,
+            4,
             16
           ],
           "texture": "#cable"
         },
         "south": {
           "uv": [
+            4,
             0,
-            0,
-            2,
+            6,
             16
           ],
           "texture": "#cable"
         },
         "west": {
           "uv": [
+            6,
             0,
-            0,
-            2,
+            8,
             16
           ],
           "texture": "#cable"
         },
         "up": {
           "uv": [
+            8,
             0,
-            0,
-            2,
+            10,
             2
           ],
           "texture": "#cable"
         },
         "down": {
           "uv": [
-            0,
-            0,
+            8,
             2,
-            2
+            10,
+            4
           ],
           "texture": "#cable"
         }

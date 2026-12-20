@@ -73,6 +73,11 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
         RackModuleStore.of(server).remember(worldPosition, siteId(), installed);
     }
 
+    public void moduleChanged() {
+        setChanged();
+        remember();
+    }
+
     public RackGroup group() {
         if (group == null && level != null) group = RackGroup.around(level, worldPosition);
         return group == null ? new RackGroup(java.util.Set.of(worldPosition), worldPosition, null) : group;

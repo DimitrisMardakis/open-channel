@@ -45,6 +45,8 @@ public final class StationStore extends SavedData {
     private static final String TAG_SITE = "site";
     private static final String TAG_LANDLINE = "landline";
     private static final String TAG_RUN = "run";
+    private static final String TAG_TRANSMITTER = "transmitter";
+    private static final String TAG_TRANSMITTER_BAY = "transmitter_bay";
 
     public static final SavedData.Factory<StationStore> FACTORY =
             new SavedData.Factory<>(StationStore::new, StationStore::load, null);
@@ -73,7 +75,9 @@ public final class StationStore extends SavedData {
                     Frequency.ofHundredths(Math.max(0, one.getInt(TAG_FREQUENCY))), one.getString(TAG_SOURCE),
                     one.getBoolean(TAG_ON), new Playback(one.getBoolean(TAG_RUNNING), one.getLong(TAG_SINCE),
                             one.getLong(TAG_HELD)), PlayMode.byName(one.getString(TAG_MODE)), one.hasUUID(TAG_SITE) ? new Antenna.Cabled(one.getUUID(TAG_SITE),
-                            Feeder.byId(one.getString(TAG_LANDLINE)), one.getInt(TAG_RUN)) : null);
+                            Feeder.byId(one.getString(TAG_LANDLINE)), one.getInt(TAG_RUN)) : null,
+                    one.contains(TAG_TRANSMITTER) ? new dev.openchannel.rack.circuit.ModuleNode.Id(
+                            BlockPos.of(one.getLong(TAG_TRANSMITTER)), one.getInt(TAG_TRANSMITTER_BAY)) : null);
             store.byId.put(station.id(), station);
         }
         ListTag saved = tag.getList(TAG_LINKS, Tag.TAG_COMPOUND);
@@ -106,6 +110,10 @@ public final class StationStore extends SavedData {
                 one.putUUID(TAG_SITE, station.site().siteId());
                 one.putString(TAG_LANDLINE, station.site().cable().id());
                 one.putInt(TAG_RUN, station.site().runBlocks());
+            }
+            if (station.transmitter() != null) {
+                one.putLong(TAG_TRANSMITTER, station.transmitter().rack().asLong());
+                one.putInt(TAG_TRANSMITTER_BAY, station.transmitter().bay());
             }
             list.add(one);
         });
@@ -184,14 +192,6 @@ public final class StationStore extends SavedData {
     public boolean isLive(String source) {
         Links.Link link = links.get(source);
         return link != null && link.live();
-    }
-
-    public int wiredTo(UUID siteId) {
-        int count = 0;
-        for (Station station : byId.values()) {
-            if (station.site() != null && station.site().siteId().equals(siteId)) count++;
-        }
-        return count;
     }
 
     public List<Station> on(Frequency frequency) {

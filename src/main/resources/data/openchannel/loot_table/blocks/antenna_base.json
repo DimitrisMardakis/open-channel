@@ -6,7 +6,7 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "openchannel:antenna_mast"
+          "name": "openchannel:antenna_base"
         }
       ],
       "conditions": [

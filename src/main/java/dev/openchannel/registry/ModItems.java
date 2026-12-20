@@ -7,6 +7,7 @@ import dev.openchannel.item.TestCableItem;
 import dev.openchannel.rack.ModuleBehaviour;
 import dev.openchannel.rack.ModuleSize;
 import dev.openchannel.rack.RackModuleItem;
+import dev.openchannel.rack.Transmitter;
 import dev.openchannel.rack.modules.RobotVoice;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
@@ -37,6 +38,10 @@ public final class ModItems {
     public static final DeferredItem<RackModuleItem> FULL_MODULE = module("full_module", ModuleSize.FULL);
     public static final DeferredItem<RackModuleItem> ROBOT_VOICE =
             module("robot_voice", ModuleSize.HALF, RobotVoice.behaviour());
+    public static final DeferredItem<RackModuleItem> ANTENNA_CONTROLLER =
+            module("antenna_controller", ModuleSize.HALF);
+    public static final DeferredItem<RackModuleItem> TRANSMITTER =
+            module("transmitter", ModuleSize.HALF, Transmitter.behaviour());
 
     private static DeferredItem<RackModuleItem> module(String name, ModuleSize size) {
         return module(name, size, ModuleBehaviour.NONE);

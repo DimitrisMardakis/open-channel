@@ -292,7 +292,7 @@ public final class RadioNetwork {
         long now = System.currentTimeMillis();
         PATH_LOSSES.update(snapshot, worlds, materials, OpenChannelConfig.pathLossSettings(),
                 holder -> SPEAKERS.isActive(holder, now), server.getTickCount());
-        AntennaWindow.tick(server);
+        ControllerWindow.tick(server);
         if (server.getTickCount() % 100 == 0) SPEAKERS.prune(now);
         if (server.getTickCount() % 200 == 0) WorldTerrain.flush();
     }

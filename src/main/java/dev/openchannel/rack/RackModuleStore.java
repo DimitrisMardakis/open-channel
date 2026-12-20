@@ -1,11 +1,12 @@
 package dev.openchannel.rack;
 
 import dev.openchannel.OpenChannel;
-import dev.openchannel.rack.circuit.BayOrderWiring;
+import dev.openchannel.rack.circuit.ExplicitWiring;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.circuit.SiteCircuit;
 import dev.openchannel.rack.circuit.SiteCircuits;
 import dev.openchannel.rack.circuit.SiteWiring;
+import dev.openchannel.rack.circuit.Wire;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -37,7 +38,7 @@ public final class RackModuleStore extends SavedData {
     private static final String TAG_ITEM = "item";
     private static final String TAG_WIRING = "wiring";
 
-    public static SiteWiring wiring = BayOrderWiring.INSTANCE;
+    public static SiteWiring wiring = ExplicitWiring.INSTANCE;
 
     public static final SavedData.Factory<RackModuleStore> FACTORY =
             new SavedData.Factory<>(RackModuleStore::new, RackModuleStore::load, null);
@@ -57,6 +58,9 @@ public final class RackModuleStore extends SavedData {
     private volatile CachedCircuits cached;
 
     private record CachedCircuits(long revision, SiteWiring wiring, SiteCircuits circuits) {}
+
+    private final Map<ModuleNode.Id, Transmitter.Route> routes = new HashMap<>();
+    private long routesAt = -1;
 
     public RackModuleStore() {}
 
@@ -117,7 +121,21 @@ public final class RackModuleStore extends SavedData {
     public void remember(BlockPos at, @Nullable UUID site, List<Installed> modules) {
         Entry now = new Entry(site, List.copyOf(modules));
         Entry was = byPos.put(at.immutable(), now);
+        if (was != null && was.site() != null) dropWiresOfGone(at, was, now);
         if (was == null || !sameAs(was, now)) changed();
+    }
+
+    private void dropWiresOfGone(BlockPos at, Entry was, Entry now) {
+        for (Installed had : was.modules()) {
+            boolean kept = false;
+            for (Installed is : now.modules()) {
+                if (is.bay() == had.bay() && is.stack().is(had.stack().getItem())) kept = true;
+            }
+            if (!kept || !java.util.Objects.equals(was.site(), now.site())) {
+                ModuleNode.Id id = new ModuleNode.Id(at, had.bay());
+                removeWires(was.site(), wire -> ExplicitWiring.touches(wire, id));
+            }
+        }
     }
 
     public void setSite(BlockPos at, @Nullable UUID site) {
@@ -128,7 +146,49 @@ public final class RackModuleStore extends SavedData {
     }
 
     public void forget(BlockPos at) {
-        if (byPos.remove(at) != null) changed();
+        Entry was = byPos.remove(at);
+        if (was == null) return;
+        if (was.site() != null) {
+            removeWires(was.site(), wire -> (wire.from().node() != null && wire.from().node().rack().equals(at))
+                    || (wire.to().node() != null && wire.to().node().rack().equals(at)));
+        }
+        changed();
+    }
+
+    public List<Wire> wiresOf(UUID site) {
+        return ExplicitWiring.read(wiringOf(site));
+    }
+
+    public void addWire(UUID site, Wire wire) {
+        List<Wire> wires = new ArrayList<>(wiresOf(site));
+        if (wires.contains(wire)) return;
+        wires.add(wire);
+        setWiringOf(site, ExplicitWiring.write(wires));
+    }
+
+    public boolean removeWires(UUID site, Predicate<Wire> which) {
+        List<Wire> wires = new ArrayList<>(wiresOf(site));
+        if (!wires.removeIf(which)) return false;
+        setWiringOf(site, ExplicitWiring.write(wires));
+        return true;
+    }
+
+    @Nullable
+    public ItemStack moduleAt(ModuleNode.Id id) {
+        Entry entry = byPos.get(id.rack());
+        if (entry == null) return null;
+        for (Installed installed : entry.modules()) {
+            if (installed.bay() == id.bay()) return installed.stack();
+        }
+        return null;
+    }
+
+    public Transmitter.Route routeOf(ModuleNode.Id transmitter) {
+        if (routesAt != revision) {
+            routes.clear();
+            routesAt = revision;
+        }
+        return routes.computeIfAbsent(transmitter, id -> Transmitter.trace(this, id));
     }
 
     public CompoundTag wiringOf(UUID site) {
@@ -177,6 +237,23 @@ public final class RackModuleStore extends SavedData {
     public List<Installed> modulesAt(BlockPos at) {
         Entry entry = byPos.get(at);
         return entry == null ? List.of() : entry.modules();
+    }
+
+    public record Found(BlockPos rackAt, int bay, ItemStack stack) {
+        public Found {
+            stack = stack.copy();
+        }
+    }
+
+    public List<Found> installedOn(UUID site) {
+        List<Found> out = new ArrayList<>();
+        byPos.forEach((at, entry) -> {
+            if (!site.equals(entry.site())) return;
+            for (Installed installed : entry.modules()) {
+                out.add(new Found(at.immutable(), installed.bay(), installed.stack()));
+            }
+        });
+        return out;
     }
 
     public SiteCircuits circuits() {

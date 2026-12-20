@@ -2,6 +2,8 @@ package dev.openchannel.station;
 
 import dev.openchannel.block.Landline;
 import dev.openchannel.config.OpenChannelConfig;
+import dev.openchannel.rack.AudioSource;
+import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.signal.Antenna;
@@ -15,7 +17,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
 
-public class StationBlockEntity extends BlockEntity {
+public class StationBlockEntity extends BlockEntity implements AudioSource {
     private static final String TAG_ID = "station_id";
     private static final String TAG_NAME = "name";
     private static final String TAG_FREQUENCY = "frequency";
@@ -25,6 +27,8 @@ public class StationBlockEntity extends BlockEntity {
     private static final String TAG_SINCE = "since";
     private static final String TAG_HELD = "held";
     private static final String TAG_MODE = "mode";
+    private static final String TAG_TRANSMITTER = "transmitter";
+    private static final String TAG_TRANSMITTER_BAY = "transmitter_bay";
     private static final java.util.random.RandomGenerator RANDOM = new java.util.Random();
 
     @Nullable
@@ -38,6 +42,8 @@ public class StationBlockEntity extends BlockEntity {
     private PlayMode mode = PlayMode.LOOP_ALL;
     @Nullable
     private Antenna.Cabled site;
+    @Nullable
+    private ModuleNode.Id transmitter;
 
     public StationBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlocks.STATION_BLOCK_ENTITY.get(), pos, state);
@@ -50,6 +56,63 @@ public class StationBlockEntity extends BlockEntity {
 
     public String stationName() {
         return name;
+    }
+
+    @Override
+    @Nullable
+    public UUID sourceId() {
+        return id;
+    }
+
+    @Override
+    public String sourceName() {
+        return name;
+    }
+
+    @Override
+    public boolean playing() {
+        return on && !source.isBlank();
+    }
+
+    @Override
+    @Nullable
+    public UUID siteId() {
+        return site == null ? null : site.siteId();
+    }
+
+    @Override
+    @Nullable
+    public ModuleNode.Id transmitter() {
+        return transmitter;
+    }
+
+    @Override
+    public void feedTransmitter(@Nullable ModuleNode.Id transmitter) {
+        if (java.util.Objects.equals(this.transmitter, transmitter)) return;
+        this.transmitter = transmitter;
+        setChanged();
+        write();
+    }
+
+    @Override
+    @Nullable
+    public Frames audio() {
+        Station station = station();
+        return station == null ? null : StationBroadcaster.framesOf(station);
+    }
+
+    public static void feedTransmitter(net.minecraft.server.MinecraftServer server, Station station,
+                                       @Nullable ModuleNode.Id transmitter) {
+        ServerLevel level = server.getLevel(station.dimension());
+        if (level != null && level.isLoaded(station.at())
+                && level.getBlockEntity(station.at()) instanceof StationBlockEntity here
+                && station.id().equals(here.stationId())) {
+            here.feedTransmitter(transmitter);
+            return;
+        }
+        StationStore.of(server).remember(new Station(station.id(), station.dimension(), station.at(), station.name(),
+                station.frequency(), station.source(), station.on(), station.playback(), station.mode(),
+                station.site(), transmitter));
     }
 
     public Frequency frequency() {
@@ -116,7 +179,7 @@ public class StationBlockEntity extends BlockEntity {
         }
         StationStore.of(server).remember(new Station(station.id(), station.dimension(), station.at(), station.name(),
                 station.frequency(), source, station.on(), station.on() ? playback : Playback.AT_START,
-                station.mode(), station.site()));
+                station.mode(), station.site(), station.transmitter()));
     }
 
     public void control(boolean running, long positionMillis) {
@@ -169,7 +232,8 @@ public class StationBlockEntity extends BlockEntity {
     @Nullable
     public Station station() {
         if (id == null || level == null) return null;
-        return new Station(id, level.dimension(), worldPosition, name, frequency(), source, on, playback, mode, site);
+        return new Station(id, level.dimension(), worldPosition, name, frequency(), source, on, playback, mode, site,
+                transmitter);
     }
 
     void write() {
@@ -196,6 +260,7 @@ public class StationBlockEntity extends BlockEntity {
                 source = known.source();
                 playback = known.playback();
             }
+            if (known != null) transmitter = known.transmitter();
         }
         write();
     }
@@ -212,6 +277,10 @@ public class StationBlockEntity extends BlockEntity {
         tag.putLong(TAG_SINCE, playback.since());
         tag.putLong(TAG_HELD, playback.heldMillis());
         tag.putString(TAG_MODE, mode.name());
+        if (transmitter != null) {
+            tag.putLong(TAG_TRANSMITTER, transmitter.rack().asLong());
+            tag.putInt(TAG_TRANSMITTER_BAY, transmitter.bay());
+        }
     }
 
     @Override
@@ -224,5 +293,7 @@ public class StationBlockEntity extends BlockEntity {
         on = tag.getBoolean(TAG_ON);
         playback = new Playback(tag.getBoolean(TAG_RUNNING), tag.getLong(TAG_SINCE), tag.getLong(TAG_HELD));
         mode = PlayMode.byName(tag.getString(TAG_MODE));
+        transmitter = tag.contains(TAG_TRANSMITTER)
+                ? new ModuleNode.Id(BlockPos.of(tag.getLong(TAG_TRANSMITTER)), tag.getInt(TAG_TRANSMITTER_BAY)) : null;
     }
 }

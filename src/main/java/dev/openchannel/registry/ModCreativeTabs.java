@@ -21,10 +21,7 @@ public final class ModCreativeTabs {
                     .displayItems((parameters, output) -> {
                         output.accept(ModItems.HANDHELD_RADIO.get());
                         output.accept(ModBlocks.RADIO_ITEM.get());
-                        output.accept(ModBlocks.ANTENNA_ITEM.get());
-                        output.accept(ModBlocks.ANTENNA_MAST_ITEM.get());
-                        output.accept(ModBlocks.SHIELDED_MAST_ITEM.get());
-                        output.accept(ModBlocks.HARDLINE_MAST_ITEM.get());
+                        output.accept(ModBlocks.ANTENNA_BASE_ITEM.get());
                         output.accept(ModBlocks.MAINFRAME_ITEM.get());
                         output.accept(ModBlocks.EQUIPMENT_RACK_ITEM.get());
                         output.accept(ModBlocks.DUPLEXER_ITEM.get());

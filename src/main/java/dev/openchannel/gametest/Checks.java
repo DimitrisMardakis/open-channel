@@ -18,11 +18,6 @@ final class Checks {
         helper.onEachTick(() -> feed(helper, at));
     }
 
-    static void antenna(GameTestHelper helper, BlockPos at) {
-        helper.setBlock(at, ModBlocks.ANTENNA.get());
-        helper.onEachTick(() -> feed(helper, at));
-    }
-
     static int feed(GameTestHelper helper, BlockPos at) {
         IEnergyStorage input = helper.getLevel().getCapability(Capabilities.EnergyStorage.BLOCK,
                 helper.absolutePos(at), null);

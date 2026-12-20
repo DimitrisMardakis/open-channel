@@ -326,6 +326,30 @@ public final class Relay {
         return new Reach(reachFromSite(siteId, frequency, feedLossDb, cameFrom), cameFrom);
     }
 
+    public Reach reachFromAntennasWithPath(java.util.Set<UUID> seeds, Frequency frequency, double feedLossDb) {
+        int n = antennas.size();
+        int[] cameFrom = new int[n];
+        java.util.Arrays.fill(cameFrom, -1);
+        float[] reach = new float[n];
+        boolean[] carries = new boolean[n];
+        boolean[] byWire = new boolean[n];
+        java.util.Set<UUID> seedSites = new java.util.HashSet<>();
+        for (Antenna a : antennas) {
+            if (seeds.contains(a.id()) && a.cabled() != null) seedSites.add(a.cabled().siteId());
+        }
+        for (int i = 0; i < n; i++) {
+            Antenna a = antennas.get(i);
+            carries[i] = a.passes(frequency);
+            boolean seed = seeds.contains(a.id());
+            if (!seed && a.cabled() != null && seedSites.contains(a.cabled().siteId())) carries[i] = false;
+            if (!carries[i] || !seed || a.cabled() == null) continue;
+            if (!a.mode().carriesOnward() && a.mode() != AntennaMode.ENDPOINT) continue;
+            reach[i] = enterSite(a, signal.quality(signal.transmitPowerDb() - feedLossDb - a.landlineDb()), frequency);
+            byWire[i] = reach[i] > 0f;
+        }
+        return new Reach(spread(reach, byWire, carries, cameFrom, frequency), cameFrom);
+    }
+
     private float[] reachFromSite(UUID siteId, Frequency frequency, double feedLossDb, int @Nullable [] cameFrom) {
         int n = antennas.size();
         float[] reach = new float[n];

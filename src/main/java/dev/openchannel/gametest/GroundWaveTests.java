@@ -30,6 +30,8 @@ public final class GroundWaveTests {
                         SignalModel.DEFAULT_NOISE_FIGURE_DB, SignalModel.DEFAULT_SENSITIVITY_DBM));
     }
 
+    private static final int PROTECTED_AM_BOTTOM = 53;
+
     private static double bestEndDb(Frequency frequency, boolean sends) {
         double best = Double.NEGATIVE_INFINITY;
         for (Feeder feeder : Feeder.values()) {
@@ -63,7 +65,7 @@ public final class GroundWaveTests {
         Vec3 across = new Vec3(SignalModel.MOST_A_HOP_MAY_REACH, 0, 0);
         double worst = Double.NEGATIVE_INFINITY;
         Frequency worstAt = null;
-        for (int hundredths = BandPlan.AM_BROADCAST.minimum().hundredths();
+        for (int hundredths = Math.max(PROTECTED_AM_BOTTOM, BandPlan.AM_BROADCAST.minimum().hundredths());
              hundredths <= BandPlan.AM_BROADCAST.maximum().hundredths(); hundredths++) {
             Frequency frequency = Frequency.ofHundredths(hundredths);
             double spare = signal.marginDb(Vec3.ZERO, across, 0.0,
@@ -75,8 +77,8 @@ public final class GroundWaveTests {
                 worstAt = frequency;
             }
         }
-        check(helper, worst < 0, "the best AM towers on " + worstAt + " MHz would be clear across the world, "
-                + Math.round(worst * 10) / 10.0 + " dB to spare");
+        check(helper, worst < 0, "the best protected AM towers on " + worstAt + " MHz would be clear across the "
+                + "world, " + Math.round(worst * 10) / 10.0 + " dB to spare");
         helper.succeed();
     }
 

@@ -66,13 +66,8 @@ public final class BuildingTests {
         check(helper, LOSS.lossPerBlock(Blocks.WATER.defaultBlockState()) == 10f, "water");
         check(helper, LOSS.lossPerBlock(Blocks.SHORT_GRASS.defaultBlockState()) == 0f, "grass you walk through is free");
         check(helper, LOSS.lossPerBlock(ModBlocks.RADIO.get().defaultBlockState()) == 0f, "radios never block radios");
-        for (var mast : List.of(ModBlocks.ANTENNA.get(), ModBlocks.ANTENNA_MAST.get(), ModBlocks.SHIELDED_MAST.get(),
-                ModBlocks.HARDLINE_MAST.get())) {
-            check(helper, LOSS.lossPerBlock(mast.defaultBlockState()) == 0f,
-                    "a mast never shadows radio, not even its own: " + mast);
-        }
         check(helper, LOSS.lossPerBlock(ModBlocks.SECTOR_PANEL.get().defaultBlockState()) > 0f,
-                "but a sector panel is a solid plate");
+                "a sector panel is a solid plate");
 
         BlockState slab = Blocks.STONE_SLAB.defaultBlockState();
         check(helper, LOSS.lossPerBlock(slab) == 8f, "a slab is stone where the line passes through it");

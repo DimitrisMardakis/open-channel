@@ -1,7 +1,6 @@
 package dev.openchannel.gametest;
 
 import dev.openchannel.OpenChannel;
-import dev.openchannel.block.AntennaBlockEntity;
 import dev.openchannel.block.AntennaMast;
 import dev.openchannel.block.PanelAim;
 import dev.openchannel.block.PanelBlock;
@@ -222,51 +221,6 @@ public final class PanelTests {
             check(helper, AntennaMast.MountedPanel.unpacked(one.packed()).equals(one), "and pack exactly: " + one);
         }
         helper.succeed();
-    }
-
-    @GameTest(template = "empty", timeoutTicks = 100)
-    public static void aPanelHungNearTheTopIsPartOfTheAntenna(GameTestHelper helper) {
-        int height = 8;
-        Checks.antenna(helper, FOOT);
-        for (int i = 1; i <= height; i++) helper.setBlock(FOOT.above(i), ModBlocks.ANTENNA_MAST.get());
-        BlockPos top = FOOT.above(height).north(), low = FOOT.above(2).east();
-        helper.runAfterDelay(2, () -> {
-            helper.setBlock(top, ModBlocks.SECTOR_PANEL.get().defaultBlockState().setValue(PanelBlock.FACING,
-                    Direction.NORTH));
-            helper.setBlock(low, ModBlocks.SECTOR_PANEL.get().defaultBlockState().setValue(PanelBlock.FACING,
-                    Direction.EAST));
-            helper.runAfterDelay(2, () -> {
-                Antenna hung = standingAt(helper);
-                check(helper, hung != null && hung.panels().size() == 1,
-                        "one panel counts: " + (hung == null ? "no antenna" : hung.panels().size()));
-                check(helper, hung != null && hung.panels().getFirst().boresight().distanceTo(new Vec3(0, 0, -1)) < 1e-6,
-                        "and it looks north, the way it faces");
-
-                helper.setBlock(top, helper.getBlockState(top).setValue(PanelBlock.SWING, PanelBlock.MIDDLE + 1));
-                helper.runAfterDelay(2, () -> {
-                    Antenna swung = standingAt(helper);
-                    double bearing = swung == null ? -1 : PanelAim.bearing(Vec3.ZERO, swung.panels().getFirst().boresight());
-                    check(helper, Math.abs(bearing - PanelPattern.STEP_DEGREES) < 1e-6,
-                            "swung a click, it looks 22.5 degrees east of north: " + bearing);
-
-                    AntennaBlockEntity controller = (AntennaBlockEntity) helper.getBlockEntity(FOOT);
-                    UUID first = UUID.randomUUID(), second = UUID.randomUUID();
-                    controller.toggleAim(first);
-                    controller.toggleAim(second);
-                    check(helper, controller.aims().equals(List.of(first)),
-                            "one panel takes one aim, and a second is refused: " + controller.aims());
-
-                    helper.setBlock(top, Blocks.AIR);
-                    helper.runAfterDelay(2, () -> {
-                        Antenna bare = standingAt(helper);
-                        check(helper, bare != null && bare.panels().isEmpty(), "taken down, it is an omni again");
-                        check(helper, controller.aims().isEmpty(),
-                                "and with no panel left, nothing stays aimed: " + controller.aims());
-                        helper.succeed();
-                    });
-                });
-            });
-        });
     }
 
     @Nullable

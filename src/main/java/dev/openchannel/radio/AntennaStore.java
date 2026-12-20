@@ -49,6 +49,11 @@ public final class AntennaStore extends SavedData {
     private static final String TAG_PANELS = "panels";
     private static final String TAG_SITE_LISTS = "site_lists";
     private static final String TAG_UNPOWERED = "unpowered";
+    public static final int NAME_LIMIT = 32;
+    public static final int KEY_LIMIT = 32;
+    public static final int MOST_ENTRIES = 64;
+
+    public enum Put { DONE, ALREADY_LISTED, FULL }
 
     public static final class SiteList {
         private final java.util.TreeSet<Frequency> allowed = new java.util.TreeSet<>();
@@ -218,6 +223,164 @@ public final class AntennaStore extends SavedData {
         }
     }
 
+    public void measure(BlockPos at, int mastBlocks, Feeder feeder, @Nullable Antenna.Cabled cabled) {
+        Entry was = byPos.get(at);
+        if (was == null) {
+            remember(at, "", AntennaMode.RELAYING, null, mastBlocks, feeder, cabled, false, Set.of(), true);
+            return;
+        }
+        String name = was.name();
+        AntennaMode mode = was.mode();
+        UUID owner = was.owner();
+        boolean duplexed = was.duplexed();
+        List<AntennaMast.MountedPanel> panels = was.panels();
+        Set<Frequency> frequencies = was.frequencies();
+        Set<Frequency> blocked = was.blocked();
+        boolean everything = was.everything();
+        Antenna.Cabled before = was.cabled();
+        UUID beforeSite = before == null ? null : before.siteId();
+        UUID afterSite = cabled == null ? null : cabled.siteId();
+        if (beforeSite != null && !beforeSite.equals(afterSite)) {
+            SiteList shared = siteLists.get(beforeSite);
+            if (shared != null) {
+                frequencies = Set.copyOf(shared.allowed());
+                blocked = Set.copyOf(shared.blocked());
+                everything = shared.everything();
+            }
+        }
+        remember(at, name, mode, owner, mastBlocks, feeder, cabled, duplexed, panels, frequencies, blocked, everything);
+    }
+
+    public void setAntennaName(BlockPos at, String name) {
+        Entry was = byPos.get(at);
+        if (was == null) return;
+        String cut = name.length() > NAME_LIMIT
+                ? name.substring(0, NAME_LIMIT) : name;
+        if (cut.equals(was.name())) return;
+        storeEntry(withConfig(was, cut, was.mode(), was.frequencies(), was.blocked(), was.everything()));
+    }
+
+    public void setMode(BlockPos at, AntennaMode mode) {
+        Entry was = byPos.get(at);
+        if (was == null || was.mode() == mode) return;
+        storeEntry(withConfig(was, was.name(), mode, was.frequencies(), was.blocked(), was.everything()));
+    }
+
+    public Put put(BlockPos at, @Nullable Frequency replacing, Frequency now) {
+        Entry entry = byPos.get(at);
+        if (entry == null) return Put.DONE;
+        SiteList shared = sharedList(entry);
+        Set<Frequency> allowed = shared == null ? new HashSet<>(entry.frequencies()) : shared.allowed();
+        Set<Frequency> refused = shared == null ? new HashSet<>(entry.blocked()) : shared.blocked();
+        if (now.equals(replacing)) return Put.DONE;
+        if (allowed.contains(now) || refused.contains(now)) return Put.ALREADY_LISTED;
+        boolean listed = replacing != null && (allowed.contains(replacing) || refused.contains(replacing));
+        if (!listed && allowed.size() + refused.size() >= MOST_ENTRIES) {
+            return Put.FULL;
+        }
+        boolean block = listed && refused.remove(replacing);
+        if (listed) allowed.remove(replacing);
+        (block ? refused : allowed).add(now);
+        if (shared == null) {
+            storeEntry(withConfig(entry, entry.name(), entry.mode(), allowed, refused, entry.everything()));
+        } else {
+            siteListChanged();
+        }
+        return Put.DONE;
+    }
+
+    public void removeEntry(BlockPos at, Frequency frequency) {
+        Entry entry = byPos.get(at);
+        if (entry == null) return;
+        SiteList shared = sharedList(entry);
+        if (shared == null) {
+            Set<Frequency> allowed = new HashSet<>(entry.frequencies());
+            Set<Frequency> refused = new HashSet<>(entry.blocked());
+            if (!(allowed.remove(frequency) | refused.remove(frequency))) return;
+            storeEntry(withConfig(entry, entry.name(), entry.mode(), allowed, refused, entry.everything()));
+        } else if (shared.allowed().remove(frequency) | shared.blocked().remove(frequency)) {
+            siteListChanged();
+        }
+    }
+
+    public void setBlocked(BlockPos at, Frequency frequency, boolean block) {
+        Entry entry = byPos.get(at);
+        if (entry == null) return;
+        SiteList shared = sharedList(entry);
+        Set<Frequency> allowed = shared == null ? new HashSet<>(entry.frequencies()) : shared.allowed();
+        Set<Frequency> refused = shared == null ? new HashSet<>(entry.blocked()) : shared.blocked();
+        Set<Frequency> from = block ? allowed : refused;
+        Set<Frequency> to = block ? refused : allowed;
+        if (!from.remove(frequency)) return;
+        to.add(frequency);
+        if (shared == null) {
+            storeEntry(withConfig(entry, entry.name(), entry.mode(), allowed, refused, entry.everything()));
+        } else {
+            siteListChanged();
+        }
+    }
+
+    public void setPassesEverything(BlockPos at, boolean everything) {
+        Entry entry = byPos.get(at);
+        if (entry == null) return;
+        SiteList shared = sharedList(entry);
+        if (shared != null) {
+            shared.setEverything(everything);
+            siteListChanged();
+        } else if (entry.everything() != everything) {
+            storeEntry(withConfig(entry, entry.name(), entry.mode(), entry.frequencies(), entry.blocked(),
+                    everything));
+        }
+    }
+
+    private static Entry withConfig(Entry was, String name, AntennaMode mode, Set<Frequency> frequencies,
+                                    Set<Frequency> blocked, boolean everything) {
+        return new Entry(was.id(), was.at(), name, mode, was.owner(), was.mastBlocks(), was.feeder(), was.cabled(),
+                was.duplexed(), was.panels(), Set.copyOf(frequencies), Set.copyOf(blocked), everything);
+    }
+
+    private void storeEntry(Entry now) {
+        byPos.put(now.at(), now);
+        revision++;
+        setDirty();
+    }
+
+    @Nullable
+    private SiteList sharedList(Entry entry) {
+        if (entry.cabled() == null) return null;
+        return siteList(entry.cabled().siteId(), entry.frequencies(), entry.blocked(), entry.everything());
+    }
+
+    public record Snapshot(BlockPos at, String name, AntennaMode mode, List<Frequency> frequencies,
+                           List<Frequency> blocked, boolean everything, boolean siteList,
+                           int mastBlocks, Feeder feeder, @Nullable Antenna.Cabled cabled) {}
+
+    @Nullable
+    public Snapshot snapshotOf(BlockPos at) {
+        Entry entry = byPos.get(at);
+        if (entry == null) return null;
+        SiteList shared = sharedList(entry);
+        Set<Frequency> frequencies = shared == null ? entry.frequencies() : shared.allowed();
+        Set<Frequency> blocked = shared == null ? entry.blocked() : shared.blocked();
+        boolean everything = shared == null ? entry.everything() : shared.everything();
+        return new Snapshot(entry.at(), entry.name(), entry.mode(),
+                List.copyOf(new java.util.TreeSet<>(frequencies)),
+                List.copyOf(new java.util.TreeSet<>(blocked)), everything, shared != null,
+                entry.mastBlocks(), entry.feeder(), entry.cabled());
+    }
+
+    public record Base(BlockPos at, String name, int mastBlocks, Feeder feeder) {}
+
+    public List<Base> basesOnSite(UUID siteId) {
+        List<Base> out = new ArrayList<>();
+        for (Entry entry : byPos.values()) {
+            if (entry.cabled() == null || !entry.cabled().siteId().equals(siteId)) continue;
+            out.add(new Base(entry.at(), entry.name(), entry.mastBlocks(), entry.feeder()));
+        }
+        out.sort(Comparator.comparing(Base::at));
+        return out;
+    }
+
     //an antenna without power is left out of the network entirely, on a site or not
     public void setPowered(BlockPos at, boolean powered) {
         if (powered ? unpowered.remove(at) : unpowered.add(at.immutable())) {
@@ -364,29 +527,30 @@ public final class AntennaStore extends SavedData {
             seats.add(new Seat(antenna.id(), antenna.cabled().siteId(), antenna.cabled().runBlocks(),
                     antenna.controller().x, antenna.controller().y, antenna.controller().z));
         }
-        for (dev.openchannel.station.Station station : dev.openchannel.station.StationStore.of(level.getServer()).all()) {
-            if (station.site() == null || !station.dimension().equals(level.dimension())) continue;
-            seats.add(new Seat(station.id(), station.site().siteId(), station.site().runBlocks(),
-                    station.at().getX() + 0.5, station.at().getY(), station.at().getZ() + 0.5));
-        }
-        if (seats.isEmpty()) {
-            stationsLeftOff = Set.of();
-            return all;
-        }
+        stationsLeftOff = Set.of();
+        if (seats.isEmpty()) return all;
         Set<UUID> evicted = leftOff(seats, site -> MainframeBlock.capacityAt(level, MainframeBlock.positionOf(site)));
-        Set<UUID> stations = new HashSet<>();
-        for (Seat seat : seats) {
-            if (evicted.contains(seat.id()) && dev.openchannel.station.StationStore.of(level.getServer())
-                    .get(seat.id()) != null) {
-                stations.add(seat.id());
-            }
-        }
-        stationsLeftOff = Set.copyOf(stations);
         if (evicted.isEmpty()) return all;
 
         List<Antenna> out = new ArrayList<>(all.size());
         for (Antenna antenna : all) out.add(evicted.contains(antenna.id()) ? antenna.standingAlone() : antenna);
         return out;
+    }
+
+    public boolean leftOffSite(ServerLevel level, BlockPos base) {
+        Entry entry = byPos.get(base);
+        if (entry == null || entry.cabled() == null || unpowered.contains(base)) return false;
+        UUID site = entry.cabled().siteId();
+        BlockAnchor anchor = BlockAnchors.current();
+        List<Seat> seats = new ArrayList<>();
+        for (Entry one : byPos.values()) {
+            if (one.cabled() == null || !one.cabled().siteId().equals(site) || unpowered.contains(one.at())) continue;
+            Vec3 foot = anchor.worldPosition(level, one.at());
+            if (foot == null) continue;
+            seats.add(new Seat(one.id(), site, one.cabled().runBlocks(), foot.x, foot.y, foot.z));
+        }
+        return leftOff(seats, id -> MainframeBlock.capacityAt(level, MainframeBlock.positionOf(id)))
+                .contains(entry.id());
     }
 
     @Nullable
@@ -448,6 +612,7 @@ public final class AntennaStore extends SavedData {
     }
 
     public double wattsWiredTo(UUID siteId) {
+        if (!dev.openchannel.config.OpenChannelConfig.antennasNeedPower()) return 0;
         double watts = 0;
         for (Entry entry : byPos.values()) {
             if (entry.cabled() != null && entry.cabled().siteId().equals(siteId)) {

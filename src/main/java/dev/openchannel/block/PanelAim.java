@@ -78,21 +78,22 @@ public final class PanelAim {
                            double elevation, int panel) {}
 
     public static List<Assigned> assigned(net.minecraft.server.level.ServerLevel level,
-                                          net.minecraft.core.BlockPos controller, AntennaBlockEntity antenna) {
+                                          net.minecraft.core.BlockPos controller, List<java.util.UUID> aims,
+                                          List<AntennaMast.MountedPanel> panels) {
         dev.openchannel.radio.AntennaStore store = dev.openchannel.radio.AntennaStore.of(level);
         Vec3 from = store.tipOf(level, controller);
         if (from == null) return List.of();
         List<java.util.UUID> targets = new java.util.ArrayList<>();
         List<Vec3> where = new java.util.ArrayList<>();
         List<double[]> wants = new java.util.ArrayList<>();
-        for (java.util.UUID target : antenna.aims()) {
+        for (java.util.UUID target : aims) {
             Vec3 to = store.tipOf(level, target);
             if (to == null) continue;
             targets.add(target);
             where.add(to);
             wants.add(new double[]{bearing(from, to), elevation(from, to)});
         }
-        int[] panelOf = assign(antenna.panels(), wants);
+        int[] panelOf = assign(panels, wants);
         List<Assigned> out = new java.util.ArrayList<>(targets.size());
         for (int k = 0; k < targets.size(); k++) {
             out.add(new Assigned(targets.get(k), store.nameOf(targets.get(k)), where.get(k), wants.get(k)[0],

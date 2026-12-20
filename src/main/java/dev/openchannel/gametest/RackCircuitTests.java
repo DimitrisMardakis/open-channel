@@ -343,7 +343,9 @@ public final class RackCircuitTests {
                 new Antenna.Cabled(site, Feeder.HARDLINE, 6));
 
         dev.openchannel.voice.AudioRouting.Plan plan =
-                dev.openchannel.station.StationRouting.whoHears(snapshot, station, 24);
+                dev.openchannel.station.StationRouting.whoHears(snapshot, station,
+                        new dev.openchannel.station.StationRouting.Feed(Set.of(tower.id()),
+                                dev.openchannel.rack.ModuleChain.EMPTY, List.of()), 24);
         List<AudioStep> inEar = plan.inEarAudio().getOrDefault(listener, List.of());
         check(helper, inEar.size() == 1 && inEar.getFirst().item().equals(OpenChannel.id("robot_voice")),
                 "a handheld hears the station through the robot voice: " + inEar);

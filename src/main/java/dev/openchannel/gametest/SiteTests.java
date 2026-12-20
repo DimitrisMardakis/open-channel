@@ -8,7 +8,6 @@ import dev.openchannel.signal.Feeder;
 import dev.openchannel.signal.PathLosses;
 import dev.openchannel.signal.Relay;
 import dev.openchannel.signal.SignalModel;
-import dev.openchannel.block.AntennaBlockEntity;
 import dev.openchannel.block.MainframeBlock;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.registry.ModBlocks;
@@ -117,135 +116,6 @@ public final class SiteTests {
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aCableRunPutsTwoControllersOnOneSite(GameTestHelper helper) {
-        BlockPos far = new BlockPos(0, 1, 0), cable = new BlockPos(1, 1, 0);
-        BlockPos cabinet = new BlockPos(2, 1, 0), touching = new BlockPos(2, 1, 1);
-        Checks.antenna(helper, far);
-        Checks.antenna(helper, touching);
-        helper.setBlock(cable, ModBlocks.HARDLINE_LANDLINE.get());
-        Checks.mainframe(helper, cabinet);
-        racks(helper, cabinet, 2);
-
-        helper.runAfterDelay(3, () -> {
-            Antenna.Cabled out = wiring(helper, far), close = wiring(helper, touching);
-            check(helper, out != null, "the far controller found the cabinet down the cable");
-            check(helper, close != null, "and the one against it found it directly");
-            check(helper, out.siteId().equals(close.siteId()), "both on the same site");
-            check(helper, out.runBlocks() == 1, "one block of cable: " + out.runBlocks());
-            check(helper, out.cable() == Feeder.HARDLINE, "on hardline: " + out.cable());
-            check(helper, close.runBlocks() == 0 && close.lossDb() == 0,
-                    "and against the cabinet there is no cable to pay for: " + close.runBlocks());
-            helper.succeed();
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aSiteSharesOneFrequencyList(GameTestHelper helper) {
-        BlockPos far = new BlockPos(0, 1, 0), cable = new BlockPos(1, 1, 0);
-        BlockPos cabinet = new BlockPos(2, 1, 0), touching = new BlockPos(2, 1, 1);
-        Checks.antenna(helper, far);
-        Checks.antenna(helper, touching);
-        helper.setBlock(cable, ModBlocks.HARDLINE_LANDLINE.get());
-        Checks.mainframe(helper, cabinet);
-        racks(helper, cabinet, 2);
-        Frequency other = Frequency.ofHundredths(10110);
-
-        helper.runAfterDelay(3, () -> {
-            AntennaBlockEntity one = (AntennaBlockEntity) helper.getBlockEntity(far);
-            AntennaBlockEntity two = (AntennaBlockEntity) helper.getBlockEntity(touching);
-            check(helper, one.sharesSiteList() && two.sharesSiteList(), "both wired antennas use the site's list");
-            one.put(null, F);
-            one.put(null, other);
-            one.setBlocked(other, true);
-            one.setPassesEverything(false);
-            check(helper, two.frequencies().equals(Set.of(F)) && two.blocked().equals(Set.of(other))
-                    && !two.passesEverything(), "what one sets, the other has: " + two.frequencies()
-                    + " / " + two.blocked());
-            long seen = 0;
-            java.util.UUID site = one.cabled().siteId();
-            for (Antenna antenna : AntennaStore.of(helper.getLevel()).antennas(helper.getLevel())) {
-                if (antenna.cabled() == null || !antenna.cabled().siteId().equals(site)) continue;
-                check(helper, antenna.passes(F) && !antenna.passes(other), "and the relay sees it on both");
-                seen++;
-            }
-            check(helper, seen == 2, "both on the site: " + seen);
-
-            helper.setBlock(cable, Blocks.AIR);
-            helper.runAfterDelay(3, () -> {
-                check(helper, !one.sharesSiteList(), "cut off, it keeps a list of its own");
-                check(helper, one.frequencies().equals(Set.of(F)) && one.blocked().equals(Set.of(other)),
-                        "starting as a copy of the site's: " + one.frequencies() + " / " + one.blocked());
-                two.removeEntry(F);
-                check(helper, one.frequencies().equals(Set.of(F)), "and the site's changes no longer reach it");
-
-                AntennaStore store = AntennaStore.of(helper.getLevel());
-                AntennaStore back = AntennaStore.load(store.save(new CompoundTag(), null), null);
-                check(helper, back.save(new CompoundTag(), null).equals(store.save(new CompoundTag(), null)),
-                        "the site's list survives a save");
-                helper.succeed();
-            });
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void cuttingTheCableCutsTheSite(GameTestHelper helper) {
-        BlockPos far = new BlockPos(0, 1, 0), cable = new BlockPos(1, 1, 0);
-        BlockPos cabinet = new BlockPos(2, 1, 0), touching = new BlockPos(2, 1, 1);
-        Checks.antenna(helper, far);
-        Checks.antenna(helper, touching);
-        helper.setBlock(cable, ModBlocks.HARDLINE_LANDLINE.get());
-        Checks.mainframe(helper, cabinet);
-        racks(helper, cabinet, 2);
-
-        helper.runAfterDelay(3, () -> {
-            check(helper, wiring(helper, far) != null, "wired to start with");
-            helper.setBlock(cable, Blocks.AIR);
-            helper.runAfterDelay(3, () -> {
-                check(helper, wiring(helper, far) == null, "one block taken out and it is on its own again");
-                check(helper, wiring(helper, touching) != null, "the one against the cabinet is untouched");
-                helper.succeed();
-            });
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aCabinetCarriesOneAntennaARack(GameTestHelper helper) {
-        BlockPos far = new BlockPos(0, 1, 0), cable = new BlockPos(1, 1, 0);
-        BlockPos cabinet = new BlockPos(2, 1, 0), touching = new BlockPos(2, 1, 1);
-        Checks.antenna(helper, far);
-        Checks.antenna(helper, touching);
-        helper.setBlock(cable, ModBlocks.HARDLINE_LANDLINE.get());
-        Checks.mainframe(helper, cabinet);
-        racks(helper, cabinet, 1);
-
-        helper.runAfterDelay(3, () -> {
-            check(helper, MainframeBlock.capacityAt(helper.getLevel(), helper.absolutePos(cabinet)) == 1,
-                    "one rack, room for one");
-            check(helper, onSite(helper, touching), "the one against the cabinet is in, at no cable at all");
-            check(helper, !onSite(helper, far), "and the one down a block of cable is out, for want of a rack");
-
-            helper.setBlock(cabinet.above(2), ModBlocks.EQUIPMENT_RACK.get());
-            helper.runAfterDelay(3, () -> {
-                check(helper, onSite(helper, far), "a second rack and it is in");
-                helper.succeed();
-            });
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aMainframeWithNoRacksCarriesNothing(GameTestHelper helper) {
-        BlockPos cabinet = new BlockPos(1, 1, 0), touching = new BlockPos(1, 1, 1);
-        Checks.antenna(helper, touching);
-        Checks.mainframe(helper, cabinet);
-
-        helper.runAfterDelay(3, () -> {
-            check(helper, wiring(helper, touching) != null, "it found the cabinet, which is a separate question");
-            check(helper, !onSite(helper, touching), "but an empty cabinet carries nothing");
-            helper.succeed();
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
     public static void racksCountThroughEachOther(GameTestHelper helper) {
         BlockPos cabinet = new BlockPos(1, 1, 1);
         Checks.mainframe(helper, cabinet);
@@ -267,21 +137,8 @@ public final class SiteTests {
         helper.succeed();
     }
 
-    private static boolean onSite(GameTestHelper helper, BlockPos at) {
-        Vec3 where = Vec3.atCenterOf(helper.absolutePos(at));
-        for (Antenna antenna : AntennaStore.of(helper.getLevel()).antennas(helper.getLevel())) {
-            if (antenna.controller().distanceToSqr(where) < 0.5) return antenna.cabled() != null;
-        }
-        return false;
-    }
-
     private static void racks(GameTestHelper helper, BlockPos cabinet, int many) {
         for (int i = 1; i <= many; i++) helper.setBlock(cabinet.above(i), ModBlocks.EQUIPMENT_RACK.get());
-    }
-
-    @Nullable
-    private static Antenna.Cabled wiring(GameTestHelper helper, BlockPos at) {
-        return helper.getBlockEntity(at) instanceof AntennaBlockEntity antenna ? antenna.cabled() : null;
     }
 
     private static String round(double db) {
@@ -340,30 +197,6 @@ public final class SiteTests {
                 playtestMast(1130, AntennaMode.ENDPOINT, null));
         check(helper, heard(duplexed, 0, 1130) > 0f, "with a duplexer it can: " + heard(duplexed, 0, 1130));
         helper.succeed();
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void addingARackRebuildsTheNetwork(GameTestHelper helper) {
-        BlockPos cabinet = new BlockPos(1, 1, 0), touching = new BlockPos(1, 1, 1);
-        Checks.antenna(helper, touching);
-        Checks.mainframe(helper, cabinet);
-        helper.runAfterDelay(3, () -> {
-            AntennaStore store = AntennaStore.of(helper.getLevel());
-            long before = store.revision();
-            check(helper, !onSite(helper, touching), "no rack, no room");
-            racks(helper, cabinet, 1);
-            helper.runAfterDelay(3, () -> {
-                check(helper, onSite(helper, touching), "a rack and it is in");
-                check(helper, store.revision() != before,
-                        "and the network is told, or the relay it has built goes on leaving the antenna out");
-                long withRack = store.revision();
-                helper.setBlock(cabinet.above(), Blocks.AIR);
-                helper.runAfterDelay(3, () -> {
-                    check(helper, store.revision() != withRack, "taking the rack away is news too");
-                    helper.succeed();
-                });
-            });
-        });
     }
 
     @GameTest(template = "empty")

@@ -1,6 +1,8 @@
 package dev.openchannel.config;
 
 import dev.openchannel.OpenChannel;
+import dev.openchannel.block.AntennaMast;
+import dev.openchannel.block.MainframeBlock;
 import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.FrequencyBand;
@@ -49,6 +51,9 @@ public final class OpenChannelConfig {
     public static final ModConfigSpec.DoubleValue MAINFRAME_WATTS;
     public static final ModConfigSpec.DoubleValue MAINFRAME_WATTS_PER_RACK;
     public static final ModConfigSpec.DoubleValue ANTENNA_WATTS;
+    public static final ModConfigSpec.BooleanValue ANTENNAS_NEED_POWER;
+    public static final ModConfigSpec.IntValue LATTICE_FREE_RISE;
+    public static final ModConfigSpec.IntValue RACK_CAPACITY;
 
     public static final double DEFAULT_MAINS_VOLTAGE = 120.0;
     public static final double DEFAULT_MAINS_FREQUENCY = 60.0;
@@ -227,6 +232,17 @@ public final class OpenChannelConfig {
         builder.pop();
         builder.pop();
 
+        builder.comment("Antenna masts and the racks a mainframe can serve").push("hardware");
+        LATTICE_FREE_RISE = builder
+                .comment("How far a lattice tower may rise above the last block it is braced to and still count as",
+                        "mast, in blocks. Braced means a solid block beside it: a taller unbraced tower does not count.")
+                .defineInRange("latticeFreeRise", AntennaMast.FREE_RISE, 1, AntennaMast.MOST_BLOCKS);
+        RACK_CAPACITY = builder
+                .comment("How many equipment racks one mainframe serves, counting racks wired to it over Power Grid",
+                        "cable. Racks beyond this are neither counted nor powered.")
+                .defineInRange("rackCapacity", MainframeBlock.MOST_RACKS, 1, 256);
+        builder.pop();
+
         builder.comment("Mains power, only used when Create: Power Grid is installed. Devices such as the mainframe",
                 "then need FE fed into them, from a Power Grid device connector or anything else that supplies FE,",
                 "and switch off without it. Without Power Grid they always run.").push("power");
@@ -253,6 +269,10 @@ public final class OpenChannelConfig {
                         "mainframe, which pays for all of them; an antenna on no site draws through its own Device",
                         "Connector.")
                 .defineInRange("antennaWatts", DEFAULT_ANTENNA_WATTS, 0.0, 1_000_000.0);
+        ANTENNAS_NEED_POWER = builder
+                .comment("Whether antennas need mains power and draw power from their site or own feed. Turn off",
+                        "to keep antennas running without power while mainframes and racks still need it.")
+                .define("antennasNeedPower", true);
         builder.pop();
 
         SPEC = builder.build();
@@ -330,6 +350,18 @@ public final class OpenChannelConfig {
     public static double antennaWatts(int mastBlocks) {
         int mast = Math.max(1, mastBlocks);
         return (SPEC.isLoaded() ? ANTENNA_WATTS.get() : DEFAULT_ANTENNA_WATTS) * mast * mast;
+    }
+
+    public static boolean antennasNeedPower() {
+        return !SPEC.isLoaded() || ANTENNAS_NEED_POWER.get();
+    }
+
+    public static int latticeFreeRise() {
+        return SPEC.isLoaded() ? LATTICE_FREE_RISE.get() : AntennaMast.FREE_RISE;
+    }
+
+    public static int rackCapacity() {
+        return SPEC.isLoaded() ? RACK_CAPACITY.get() : MainframeBlock.MOST_RACKS;
     }
 
     public static double rackWatts(int racks) {

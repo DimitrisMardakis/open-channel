@@ -52,7 +52,7 @@ public final class BandPlan {
     }
 
     public static final Band AM_BROADCAST = new Band("am_broadcast", "AM broadcast",
-            Frequency.ofHundredths(53), Frequency.ofHundredths(170), Modulation.AM, Unit.KHZ, 0,
+            Frequency.ofHundredths(0), Frequency.ofHundredths(170), Modulation.AM, Unit.KHZ, 0,
             10_000.0, 10_000.0, 9_000.0);
     public static final Band FM_BROADCAST = new Band("fm_broadcast", "FM broadcast",
             Frequency.ofHundredths(8_800), Frequency.ofHundredths(10_800), Modulation.FM, Unit.MHZ, 2,

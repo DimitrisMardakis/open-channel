@@ -101,6 +101,7 @@ public final class StationBroadcaster {
         List<OnAir> next = new ArrayList<>();
         Map<UUID, Integer> counted = new HashMap<>();
         for (Station station : stations.all()) {
+            if (station.transmitter() != null && transmitterGone(server, station)) continue;
             if (!station.playing()) continue;
             if (!stations.knows(station.source())) continue;
             if (moveOn(server, api, stations, station, now)) continue;
@@ -108,7 +109,8 @@ public final class StationBroadcaster {
             if (home == null || dev.openchannel.radio.AntennaStore.of(home).stationLeftOff(station.id())) continue;
             boolean live = stations.isLive(station.source());
             StationClips.Clip clip = live ? null : StationClips.get(station.source(), api);
-            List<RadioNetwork.Link> links = StationRouting.receivers(snapshot, station);
+            List<RadioNetwork.Link> links = StationRouting.receivers(snapshot, station,
+                    dev.openchannel.rack.Transmitter.feedOf(home, station));
             counted.put(station.id(), links.size());
             if (links.isEmpty() || !station.sounding()) continue;
             LiveStreams.Stream stream = live ? LiveStreams.want(station.source(), api) : null;
@@ -153,6 +155,38 @@ public final class StationBroadcaster {
         onAir = List.copyOf(next);
         receiving = Map.copyOf(counted);
         if (!next.isEmpty()) start();
+    }
+
+    private static boolean transmitterGone(MinecraftServer server, Station station) {
+        ServerLevel home = server.getLevel(station.dimension());
+        if (home == null) return false;
+        dev.openchannel.rack.Transmitter.Route route =
+                dev.openchannel.rack.RackModuleStore.of(home).routeOf(station.transmitter());
+        if (route.status() != dev.openchannel.rack.Transmitter.Status.NO_TRANSMITTER) return false;
+        StationBlockEntity.feedTransmitter(server, station, null);
+        return true;
+    }
+
+    @Nullable
+    public static dev.openchannel.rack.AudioSource.Frames framesOf(Station station) {
+        VoicechatServerApi api = OpenChannelVoicePlugin.serverApi();
+        MinecraftServer server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+        if (api == null || server == null || !station.playing()) return null;
+        StationStore stations = StationStore.of(server);
+        if (!stations.knows(station.source())) return null;
+        if (stations.isLive(station.source())) {
+            LiveStreams.Stream stream = LiveStreams.want(station.source(), api);
+            return stream == null ? null : stream::frameFor;
+        }
+        StationClips.Clip clip = StationClips.get(station.source(), api);
+        if (clip == null) return null;
+        boolean wraps = station.mode() == PlayMode.LOOP_SAME;
+        long since = station.playback().since();
+        return frame -> {
+            long index = Math.floorDiv(EPOCH + frame * FRAME_MILLIS - since, FRAME_MILLIS);
+            if (!wraps && (index < 0 || index >= clip.length())) return null;
+            return clip.frame(index);
+        };
     }
 
     private static void warm(StationStore stations, String source, VoicechatServerApi api) {

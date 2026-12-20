@@ -18,7 +18,6 @@ public final class ACDevices {
     private static void capabilities(RegisterCapabilitiesEvent event) {
         device(event, ModBlocks.MAINFRAME_BLOCK_ENTITY.get());
         device(event, ModBlocks.RACK_BLOCK_ENTITY.get());
-        device(event, ModBlocks.ANTENNA_BLOCK_ENTITY.get());
     }
 
     private static <T extends BlockEntity & ACDevice> void device(RegisterCapabilitiesEvent event,

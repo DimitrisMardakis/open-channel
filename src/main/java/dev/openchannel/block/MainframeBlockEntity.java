@@ -49,7 +49,7 @@ public class MainframeBlockEntity extends BlockEntity implements ACDevice {
             Set<BlockPos> site = new HashSet<>(MainframeBlock.localRacks(level, worldPosition));
             site.add(worldPosition);
             Set<BlockPos> ports = Set.copyOf(site);
-            int room = MainframeBlock.MOST_RACKS - racks;
+            int room = OpenChannelConfig.rackCapacity() - racks;
             while (!ports.isEmpty() && found < room) {
                 Set<BlockPos> next = new HashSet<>();
                 for (BlockPos at : PowerGridSupport.wiredTo(level, ports)) {

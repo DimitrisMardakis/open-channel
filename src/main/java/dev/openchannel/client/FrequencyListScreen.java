@@ -1,9 +1,7 @@
 package dev.openchannel.client;
 
-import dev.openchannel.block.AntennaBlockEntity;
+import dev.openchannel.rack.AntennaController;
 import dev.openchannel.config.OpenChannelConfig;
-import dev.openchannel.network.AntennaPayloads;
-import dev.openchannel.radio.AntennaView;
 import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.FrequencyBand;
@@ -13,9 +11,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
@@ -47,9 +44,10 @@ public class FrequencyListScreen extends Screen {
 
     public record Entry(Frequency frequency, boolean blocked) {}
 
-    private final AntennaScreen parent;
+    private final Screen parent;
+    private final FrequencyListHost host;
+    private final BlockPos at;
     private final FrequencyBand band;
-    private AntennaView view;
     private List<Entry> entries = List.of();
     private int left;
     private int top;
@@ -62,37 +60,40 @@ public class FrequencyListScreen extends Screen {
     private final List<Button> rowButtons = new ArrayList<>();
     private String shown = "";
 
-    public FrequencyListScreen(AntennaScreen parent, AntennaView view) {
+    public FrequencyListScreen(Screen parent, FrequencyListHost host) {
         super(Component.translatable("screen.openchannel.frequency_list"));
         this.parent = parent;
-        this.view = view;
+        this.host = host;
+        this.at = host.at();
         this.band = OpenChannelConfig.bandOrDefault();
         this.input = new FrequencyInput(band.wholeDigits());
-        this.entries = entriesOf(view);
+        this.entries = entriesOf(host.frequencies(), host.blocked());
     }
 
-    public static List<Entry> entriesOf(AntennaView view) {
-        List<Entry> out = new ArrayList<>(view.frequencies().size() + view.blocked().size());
-        for (Frequency one : view.frequencies()) out.add(new Entry(one, false));
-        for (Frequency one : view.blocked()) out.add(new Entry(one, true));
+    public static List<Entry> entriesOf(List<Frequency> frequencies, List<Frequency> blocked) {
+        List<Entry> out = new ArrayList<>(frequencies.size() + blocked.size());
+        for (Frequency one : frequencies) out.add(new Entry(one, false));
+        for (Frequency one : blocked) out.add(new Entry(one, true));
         out.sort(java.util.Comparator.comparing(Entry::frequency));
         return List.copyOf(out);
     }
 
-    public AntennaScreen parent() {
+    public Screen parent() {
         return parent;
     }
 
-    public void update(AntennaView fresh) {
-        if (!fresh.at().equals(view.at())) {
-            view = fresh;
-            onClose();
+    public FrequencyListHost host() {
+        return host;
+    }
+
+    public void update() {
+        if (!host.at().equals(at)) {
+            if (minecraft != null) minecraft.setScreen(parent);
             return;
         }
         boolean onNew = editing >= entries.size();
         Frequency editedWas = editing >= 0 && !onNew ? entries.get(editing).frequency() : null;
-        view = fresh;
-        entries = entriesOf(fresh);
+        entries = entriesOf(host.frequencies(), host.blocked());
         if (onNew) {
             editing = full() ? -1 : entries.size();
         } else if (editedWas != null) {
@@ -110,7 +111,7 @@ public class FrequencyListScreen extends Screen {
     }
 
     private boolean full() {
-        return entries.size() >= AntennaBlockEntity.MOST_ENTRIES;
+        return entries.size() >= AntennaController.MOST_ENTRIES;
     }
 
     private int rowCount() {
@@ -122,7 +123,7 @@ public class FrequencyListScreen extends Screen {
         left = (width - PANEL_WIDTH) / 2;
         top = (height - PANEL_HEIGHT) / 2;
         everythingButton = addRenderableWidget(Button.builder(Component.empty(),
-                        b -> send(new AntennaPayloads.SetEverything(view.at(), !view.passesEverything())))
+                        b -> host.setEverything(!host.passesEverything()))
                 .bounds(left + 8, top + 18, PANEL_WIDTH - 16, 18)
                 .tooltip(Tooltip.create(Component.translatable("screen.openchannel.frequency_list_mode_hint")))
                 .build());
@@ -134,7 +135,7 @@ public class FrequencyListScreen extends Screen {
 
     private void refresh() {
         if (everythingButton != null) {
-            everythingButton.setMessage(Component.translatable(view.passesEverything()
+            everythingButton.setMessage(Component.translatable(host.passesEverything()
                     ? "screen.openchannel.frequency_list_everything"
                     : "screen.openchannel.frequency_list_listed"));
         }
@@ -151,13 +152,12 @@ public class FrequencyListScreen extends Screen {
                                     ? "screen.openchannel.frequency_list_blocked"
                                     : "screen.openchannel.frequency_list_allowed")
                                     .withStyle(entry.blocked() ? ChatFormatting.RED : ChatFormatting.GREEN),
-                            b -> send(new AntennaPayloads.BlockFrequency(view.at(), entry.frequency(),
-                                    !entry.blocked())))
+                            b -> host.blockFrequency(entry.frequency(), !entry.blocked()))
                     .bounds(left + PANEL_WIDTH - 102, y, 64, 18)
                     .tooltip(Tooltip.create(Component.translatable("screen.openchannel.frequency_list_toggle_hint")))
                     .build();
             Button delete = Button.builder(Component.literal("✕"),
-                            b -> send(new AntennaPayloads.RemoveFrequency(view.at(), entry.frequency())))
+                            b -> host.removeFrequency(entry.frequency()))
                     .bounds(left + PANEL_WIDTH - 36, y, 18, 18)
                     .tooltip(Tooltip.create(Component.translatable("screen.openchannel.frequency_list_delete")))
                     .build();
@@ -168,10 +168,6 @@ public class FrequencyListScreen extends Screen {
 
     private int rowTop(int row) {
         return top + LIST_TOP + 2 + row * ROW_HEIGHT;
-    }
-
-    private void send(CustomPacketPayload payload) {
-        PacketDistributor.sendToServer(payload);
     }
 
     private void startEditing(int index) {
@@ -206,7 +202,7 @@ public class FrequencyListScreen extends Screen {
             refresh();
             return;
         }
-        send(new AntennaPayloads.PutFrequency(view.at(), Optional.ofNullable(replacing), typed));
+        host.putFrequency(Optional.ofNullable(replacing), typed);
         stopEditing();
     }
 
@@ -227,10 +223,10 @@ public class FrequencyListScreen extends Screen {
         super.render(graphics, mouseX, mouseY, partialTick);
         graphics.drawString(font, title, left + 8, top + 6, COLOR_LABEL, false);
         Component count = Component.translatable("screen.openchannel.frequency_list_count", entries.size(),
-                AntennaBlockEntity.MOST_ENTRIES);
+                AntennaController.MOST_ENTRIES);
         graphics.drawString(font, count, left + PANEL_WIDTH - 8 - font.width(count), top + 6, COLOR_LABEL, false);
-        Component whose = view.siteList()
-                ? Component.translatable("screen.openchannel.frequency_list_site", view.siteWired())
+        Component whose = host.siteList()
+                ? Component.translatable("screen.openchannel.frequency_list_site", host.siteWired())
                         .withStyle(ChatFormatting.DARK_GREEN)
                 : Component.translatable("screen.openchannel.frequency_list_own");
         graphics.drawString(font, whose, left + 8, top + 41, COLOR_LABEL, false);
@@ -339,7 +335,7 @@ public class FrequencyListScreen extends Screen {
     @Override
     public void onClose() {
         if (minecraft == null) return;
-        parent.update(view);
+        host.refreshParent();
         minecraft.setScreen(parent);
     }
 

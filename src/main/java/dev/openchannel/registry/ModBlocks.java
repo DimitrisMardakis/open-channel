@@ -38,36 +38,19 @@ public final class ModBlocks {
     public static final DeferredItem<BlockItem> RADIO_ITEM =
             ITEMS.registerSimpleBlockItem("radio", RADIO, new Item.Properties().stacksTo(1));
 
-    public static final DeferredBlock<AntennaBlock> ANTENNA = BLOCKS.registerBlock("antenna", AntennaBlock::new,
+    public static final DeferredBlock<AntennaBaseBlock> ANTENNA_BASE = BLOCKS.registerBlock("antenna_base",
+            AntennaBaseBlock::new,
             BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.COLOR_GRAY)
+                    .mapColor(MapColor.METAL)
                     .strength(2.0f)
-                    .sound(SoundType.METAL)
-                    .noOcclusion());
+                    .sound(SoundType.METAL));
 
-    public static final DeferredBlock<MastBlock> ANTENNA_MAST = BLOCKS.registerBlock("antenna_mast",
-            properties -> new MastBlock(properties, Feeder.THIN),
-            BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.METAL)
-                    .strength(1.5f)
-                    .sound(SoundType.METAL)
-                    .noOcclusion());
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<AntennaBaseBlockEntity>>
+            ANTENNA_BASE_BLOCK_ENTITY = BLOCK_ENTITIES.register("antenna_base", () ->
+                    BlockEntityType.Builder.of(AntennaBaseBlockEntity::new, ANTENNA_BASE.get()).build(null));
 
-    public static final DeferredBlock<MastBlock> SHIELDED_MAST = BLOCKS.registerBlock("shielded_mast",
-            properties -> new MastBlock(properties, Feeder.SHIELDED),
-            BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.METAL)
-                    .strength(1.5f)
-                    .sound(SoundType.METAL)
-                    .noOcclusion());
-
-    public static final DeferredBlock<MastBlock> HARDLINE_MAST = BLOCKS.registerBlock("hardline_mast",
-            properties -> new MastBlock(properties, Feeder.HARDLINE),
-            BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.METAL)
-                    .strength(1.5f)
-                    .sound(SoundType.METAL)
-                    .noOcclusion());
+    public static final DeferredItem<BlockItem> ANTENNA_BASE_ITEM =
+            ITEMS.registerSimpleBlockItem("antenna_base", ANTENNA_BASE, new Item.Properties());
 
     @SuppressWarnings("DataFlowIssue")
     public static final DeferredBlock<MainframeBlock> MAINFRAME = BLOCKS.registerBlock("mainframe",
@@ -146,13 +129,6 @@ public final class ModBlocks {
                 .noOcclusion();
     }
 
-    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<AntennaBlockEntity>> ANTENNA_BLOCK_ENTITY =
-            BLOCK_ENTITIES.register("antenna", () ->
-                    BlockEntityType.Builder.of(AntennaBlockEntity::new, ANTENNA.get()).build(null));
-
-    public static final DeferredItem<BlockItem> ANTENNA_ITEM =
-            ITEMS.registerSimpleBlockItem("antenna", ANTENNA, new Item.Properties());
-
     public static final DeferredItem<BlockItem> MAINFRAME_ITEM =
             ITEMS.registerSimpleBlockItem("mainframe", MAINFRAME, new Item.Properties());
 
@@ -187,15 +163,6 @@ public final class ModBlocks {
 
     public static final DeferredItem<BlockItem> HARDLINE_LANDLINE_ITEM =
             ITEMS.registerSimpleBlockItem("hardline_landline", HARDLINE_LANDLINE, new Item.Properties());
-
-    public static final DeferredItem<BlockItem> ANTENNA_MAST_ITEM =
-            ITEMS.registerSimpleBlockItem("antenna_mast", ANTENNA_MAST, new Item.Properties());
-
-    public static final DeferredItem<BlockItem> SHIELDED_MAST_ITEM =
-            ITEMS.registerSimpleBlockItem("shielded_mast", SHIELDED_MAST, new Item.Properties());
-
-    public static final DeferredItem<BlockItem> HARDLINE_MAST_ITEM =
-            ITEMS.registerSimpleBlockItem("hardline_mast", HARDLINE_MAST, new Item.Properties());
 
     private ModBlocks() {}
 

@@ -1,0 +1,117 @@
+package dev.openchannel.block;
+
+import dev.openchannel.radio.AntennaStore;
+import dev.openchannel.registry.ModBlocks;
+import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.Feeder;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.Objects;
+
+public class AntennaBaseBlockEntity extends BlockEntity {
+    private static final String TAG_HEIGHT = "height";
+    private static final String TAG_FEEDER = "feeder";
+    private static final String TAG_SITE = "site";
+    private static final String TAG_LANDLINE = "landline";
+    private static final String TAG_RUN = "run";
+
+    private int height;
+    private Feeder feeder = Feeder.NONE;
+    @Nullable
+    private Antenna.Cabled cabled;
+
+    public AntennaBaseBlockEntity(BlockPos pos, BlockState state) {
+        super(ModBlocks.ANTENNA_BASE_BLOCK_ENTITY.get(), pos, state);
+    }
+
+    public int height() {
+        return height;
+    }
+
+    public Feeder feeder() {
+        return feeder;
+    }
+
+    @Nullable
+    public Antenna.Cabled cabled() {
+        return cabled;
+    }
+
+    public void remeasure() {
+        if (level == null || level.isClientSide) return;
+        LatticeTower.Measure now = LatticeTower.measure(level, worldPosition);
+        Antenna.Cabled wired = Landline.traceFrom(level, level.dimension(), worldPosition);
+        if (now.counted() != height || now.feeder() != feeder || !Objects.equals(wired, cabled)) {
+            height = now.counted();
+            feeder = now.feeder();
+            cabled = wired;
+            setChanged();
+        }
+        write();
+    }
+
+    public void remeasureIfMoved() {
+        if (level == null || level.isClientSide) return;
+        Antenna.Cabled wired = Landline.traceFrom(level, level.dimension(), worldPosition);
+        if (Objects.equals(wired, cabled)) return;
+        cabled = wired;
+        setChanged();
+        write();
+    }
+
+    private void write() {
+        if (!(level instanceof ServerLevel server)) return;
+        AntennaStore store = AntennaStore.of(server);
+        if (height == 0) {
+            store.forget(worldPosition);
+            return;
+        }
+        store.measure(worldPosition, height, feeder, cabled);
+    }
+
+    private void erase() {
+        if (level instanceof ServerLevel server) AntennaStore.of(server).forget(worldPosition);
+    }
+
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        if (level != null && !level.isClientSide) remeasure();
+    }
+
+    @Override
+    public void setRemoved() {
+        super.setRemoved();
+        erase();
+    }
+
+    @Override
+    protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        super.saveAdditional(tag, registries);
+        tag.putInt(TAG_HEIGHT, height);
+        tag.putString(TAG_FEEDER, feeder.id());
+        if (cabled != null) {
+            tag.putUUID(TAG_SITE, cabled.siteId());
+            tag.putString(TAG_LANDLINE, cabled.cable().id());
+            tag.putInt(TAG_RUN, cabled.runBlocks());
+        }
+    }
+
+    @Override
+    protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        super.loadAdditional(tag, registries);
+        height = Math.clamp(tag.getInt(TAG_HEIGHT), 0, AntennaMast.MOST_BLOCKS);
+        feeder = Feeder.byId(tag.getString(TAG_FEEDER));
+        if (height == 0) feeder = Feeder.NONE;
+        cabled = tag.hasUUID(TAG_SITE)
+                ? new Antenna.Cabled(tag.getUUID(TAG_SITE), Feeder.byId(tag.getString(TAG_LANDLINE)),
+                        tag.getInt(TAG_RUN))
+                : null;
+    }
+}

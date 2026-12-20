@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "openchannel:block/test_cable_shielded"
+    "layer0": "openchannel:item/test_cable_shielded"
   }
 }

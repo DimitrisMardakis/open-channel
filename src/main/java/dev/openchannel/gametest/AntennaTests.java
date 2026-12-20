@@ -520,40 +520,6 @@ public final class AntennaTests {
         helper.succeed();
     }
 
-    @GameTest(template = "empty", timeoutTicks = 100)
-    public static void anAntennaAboardSomethingMovingGoesWithIt(GameTestHelper helper) {
-        BlockPos foot = new BlockPos(1, 1, 1);
-        putUp(helper, foot, 8);
-        BlockPos absolute = helper.absolutePos(foot);
-        try {
-            Vec3 shift = new Vec3(1000, 0, 0);
-            BlockAnchors.install((level, at) -> at.getCenter().add(shift));
-            Antenna moved = standingAt(helper, foot, shift);
-            check(helper, moved != null, "the antenna is still there, somewhere else");
-            UUID which = moved.id();
-            check(helper, near(moved.controller().x, absolute.getX() + 0.5 + 1000, 0.001),
-                    "its foot moved with the ship: " + moved.controller().x);
-            check(helper, near(moved.tip().y - moved.controller().y, 8, 0.001),
-                    "and it is still eight blocks tall");
-
-            BlockAnchors.install((level, at) -> new Vec3(at.getY() + 0.5, at.getX() + 0.5, at.getZ() + 0.5));
-            Antenna rolled = byId(helper, which);
-            check(helper, rolled != null, "still found after being tipped over");
-            check(helper, near(rolled.tip().x - rolled.controller().x, 8, 0.001),
-                    "tipped over, the mast runs along x: " + (rolled.tip().x - rolled.controller().x));
-            check(helper, near(rolled.tip().y, rolled.controller().y, 0.001), "and no longer upwards at all");
-            check(helper, near(rolled.gainDb(), moved.gainDb(), 0.001), "worth the same lying down");
-
-            BlockAnchors.install((level, at) -> null);
-            check(helper, AntennaStore.of(helper.getLevel()).antennas(helper.getLevel()).isEmpty(),
-                    "an antenna that cannot be placed is left out");
-        } finally {
-            BlockAnchors.reset();
-        }
-        check(helper, standingAt(helper, foot) != null, "and it is back where it was once the anchor is");
-        helper.succeed();
-    }
-
     @GameTest(template = "empty")
     public static void aMovedMastOnlyRedoesItsOwnHops(GameTestHelper helper) {
         java.util.Random random = new java.util.Random(7);
@@ -584,37 +550,6 @@ public final class AntennaTests {
         recabled.set(1, now.get(1).cabledTo(UUID.randomUUID(), Feeder.NONE, 0));
         check(helper, partly.updated(recabled, java.util.Set.of()) == null, "a new landline means a full rebuild");
         check(helper, partly.updated(now.subList(0, 39), java.util.Set.of()) == null, "and so does a mast less");
-        helper.succeed();
-    }
-
-    @GameTest(template = "empty", timeoutTicks = 100)
-    public static void aShipsAntennaIsFoundAndReachedWhereTheShipIs(GameTestHelper helper) {
-        BlockPos stored = new BlockPos(1, 1, 1);
-        putUp(helper, stored, 6);
-        BlockPos absolute = helper.absolutePos(stored);
-        Vec3 shift = new Vec3(3000, 40, -2000);
-        Vec3 flying = absolute.getCenter().add(shift);
-        Vec3 besideShip = flying.add(3, 0, 0), besideStore = absolute.getCenter().add(0, 0, 2);
-        try {
-            BlockAnchors.install((level, at) -> at.getCenter().add(shift));
-            AntennaStore store = AntennaStore.of(helper.getLevel());
-            check(helper, absolute.equals(store.nearestTo(helper.getLevel(), flying, 1.0)),
-                    "looking where the ship really is finds the antenna stored far away");
-            check(helper, store.nearestTo(helper.getLevel(), absolute.getCenter(), 1.0) == null,
-                    "and nothing is left standing where it was stored");
-            check(helper, BlockAnchors.within(helper.getLevel(), besideShip, absolute, 8),
-                    "someone beside the ship can work its antenna");
-            check(helper, !BlockAnchors.within(helper.getLevel(), besideStore, absolute, 8),
-                    "and someone beside where it is stored cannot");
-
-            BlockAnchors.install((level, at) -> null);
-            check(helper, !BlockAnchors.within(helper.getLevel(), besideShip, absolute, 8),
-                    "nor can anyone while the ship is not loaded");
-        } finally {
-            BlockAnchors.reset();
-        }
-        check(helper, BlockAnchors.within(helper.getLevel(), besideStore, absolute, 8),
-                "with no ship at all, reach is measured as it always was");
         helper.succeed();
     }
 
@@ -666,156 +601,6 @@ public final class AntennaTests {
         return null;
     }
 
-    private static final BlockPos ABOVE_THE_FRAME = new BlockPos(1, 5, 1);
-
-    private static void putUp(GameTestHelper helper, BlockPos foot, int mast) {
-        putUp(helper, foot, mast, ModBlocks.ANTENNA_MAST.get());
-    }
-
-    private static void putUp(GameTestHelper helper, BlockPos foot, int mast, net.minecraft.world.level.block.Block of) {
-        Checks.antenna(helper, foot);
-        for (int i = 1; i <= mast; i++) helper.setBlock(foot.above(i), of);
-    }
-
-    @GameTest(template = "empty", timeoutTicks = 100)
-    public static void aMastPutUpIsCountedAndWrittenDown(GameTestHelper helper) {
-        BlockPos foot = new BlockPos(1, 1, 1);
-        putUp(helper, foot, 5);
-        helper.runAfterDelay(2, () -> {
-            Antenna antenna = standingAt(helper, foot);
-            check(helper, antenna != null, "the antenna is in the store");
-            check(helper, antenna.mastBlocks() == 5, "five blocks of mast: " + antenna.mastBlocks());
-            check(helper, antenna.feeder() == Feeder.THIN, "plain mast is thin cable: " + antenna.feeder());
-            check(helper, near(antenna.gainDb(), Antenna.gainOf(5) - Feeder.THIN.lossDb(5), 0.001),
-                    "worth what five blocks on thin cable are worth: " + antenna.gainDb());
-            check(helper, antenna.tip().y > antenna.controller().y + 4.9,
-                    "and the signal leaves the top of it, not the ground");
-            check(helper, antenna.passesEverything(), "a new antenna passes what it hears until told otherwise");
-            helper.succeed();
-        });
-    }
-
-    @GameTest(template = "empty", timeoutTicks = 100)
-    public static void breakingAMastBlockShortensIt(GameTestHelper helper) {
-        BlockPos foot = new BlockPos(2, 1, 2);
-        putUp(helper, foot, 6);
-        helper.runAfterDelay(2, () -> {
-            check(helper, standingAt(helper, foot).mastBlocks() == 6, "six to start with");
-            helper.setBlock(foot.above(4), Blocks.AIR);
-            helper.runAfterDelay(2, () -> {
-                Antenna shorter = standingAt(helper, foot);
-                check(helper, shorter != null && shorter.mastBlocks() == 3,
-                        "the mast is now three blocks, not six: " + (shorter == null ? "gone" : shorter.mastBlocks()));
-                check(helper, shorter.gainDb() < Antenna.gainOf(6), "and worth less than it was");
-                helper.succeed();
-            });
-        });
-    }
-
-    @GameTest(template = "empty", timeoutTicks = 100)
-    public static void takingTheControllerAwayForgetsIt(GameTestHelper helper) {
-        BlockPos foot = new BlockPos(3, 1, 3);
-        putUp(helper, foot, 4);
-        helper.runAfterDelay(2, () -> {
-            check(helper, standingAt(helper, foot) != null, "up it goes");
-            helper.setBlock(foot, Blocks.AIR);
-            helper.runAfterDelay(2, () -> {
-                check(helper, standingAt(helper, foot) == null, "and off the list it comes");
-                helper.succeed();
-            });
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aMastOutgrowsItsStaysAndStopsCounting(GameTestHelper helper) {
-        BlockPos foot = ABOVE_THE_FRAME;
-        putUp(helper, foot, AntennaMast.FREE_RISE + 8);
-        helper.runAfterDelay(2, () -> {
-            Antenna antenna = standingAt(helper, foot);
-            check(helper, antenna != null, "the antenna is in the store");
-            check(helper, antenna.mastBlocks() == AntennaMast.FREE_RISE,
-                    "a needle counts only as far as it is held up: " + antenna.mastBlocks());
-            AntennaMast.Measure mast = AntennaMast.measure(helper.getLevel(), helper.absolutePos(foot));
-            check(helper, mast.standing() == AntennaMast.FREE_RISE + 8,
-                    "all of it is standing there: " + mast.standing());
-            check(helper, !mast.held(), "and the window has something to say about it");
-            helper.succeed();
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aStayCarriesTheMastHigher(GameTestHelper helper) {
-        BlockPos foot = ABOVE_THE_FRAME;
-        int tall = AntennaMast.FREE_RISE + 8;
-        putUp(helper, foot, tall);
-        helper.runAfterDelay(2, () -> {
-            check(helper, standingAt(helper, foot).mastBlocks() == AntennaMast.FREE_RISE, "short to start with");
-            helper.setBlock(foot.above(AntennaMast.FREE_RISE).east(), Blocks.STONE);
-            helper.runAfterDelay(2, () -> {
-                Antenna stayed = standingAt(helper, foot);
-                check(helper, stayed != null && stayed.mastBlocks() == tall,
-                        "stayed at the top of its free rise, the whole mast counts: "
-                                + (stayed == null ? "gone" : stayed.mastBlocks()));
-                check(helper, AntennaMast.measure(helper.getLevel(), helper.absolutePos(foot)).held(),
-                        "and nothing is standing there for nothing");
-                helper.succeed();
-            });
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aColumnOfMastBesideItStaysNothing(GameTestHelper helper) {
-        BlockPos foot = ABOVE_THE_FRAME;
-        putUp(helper, foot, AntennaMast.FREE_RISE + 8);
-        helper.runAfterDelay(2, () -> {
-            for (int i = AntennaMast.FREE_RISE - 2; i <= AntennaMast.FREE_RISE + 2; i++) {
-                helper.setBlock(foot.above(i).east(), ModBlocks.ANTENNA_MAST.get());
-            }
-            helper.runAfterDelay(2, () -> {
-                Antenna antenna = standingAt(helper, foot);
-                check(helper, antenna != null && antenna.mastBlocks() == AntennaMast.FREE_RISE,
-                        "mast braces no mast: " + (antenna == null ? "gone" : antenna.mastBlocks()));
-                helper.succeed();
-            });
-        });
-    }
-
-    public static final double MOST_A_HOP_MAY_REACH = SignalModel.MOST_A_HOP_MAY_REACH;
-
-    @GameTest(template = "empty")
-    public static void noMastAnyoneCanBuildOutreachesTheWorld(GameTestHelper helper) {
-        SignalModel signal = SignalModel.forRange(256, 12);
-        double furthest = 0, strongest = 0;
-        String build = "nothing";
-        for (Feeder feeder : Feeder.values()) {
-            for (int mast = 0; mast <= AntennaMast.MOST_BLOCKS; mast++) {
-                if (feeder == Feeder.NONE && mast > 0) continue;
-                Antenna antenna = Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, Vec3.ZERO, mast, Set.of(F),
-                        true, feeder);
-                double reach = antenna.fullQualityBlocks(signal);
-                strongest = Math.max(strongest, antenna.gainDb());
-                if (reach > furthest) {
-                    furthest = reach;
-                    build = mast + " blocks on " + feeder;
-                }
-            }
-        }
-        double ceilingPerEnd = (20 * Math.log10(MOST_A_HOP_MAY_REACH) - signal.transmitPowerDb()
-                + signal.clearMarginDb()) / 2;
-        double spare = ceilingPerEnd - strongest;
-        OpenChannel.LOGGER.info("Gain budget: the furthest a hop can be built to reach is {} blocks ({}), against "
-                        + "a world {} across, leaving {} dB an end for anything added later",
-                Math.round(furthest), build, Math.round(MOST_A_HOP_MAY_REACH), round(spare));
-        check(helper, furthest <= MOST_A_HOP_MAY_REACH,
-                "the best build reaches " + Math.round(furthest) + " blocks (" + build + "), past the "
-                        + Math.round(MOST_A_HOP_MAY_REACH) + " the world is across");
-        check(helper, spare > 0, "and there is budget left for panels and the backpack: " + round(spare) + " dB");
-
-        check(helper, AntennaMast.measure(helper.getLevel(), helper.absolutePos(ABOVE_THE_FRAME)).feeder()
-                == Feeder.NONE, "a controller with nothing on it has no feeder");
-        helper.succeed();
-    }
-
     @GameTest(template = "empty")
     public static void cableTakesBackSomeOfWhatHeightBought(GameTestHelper helper) {
         Antenna thin = Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, new Vec3(0, 64, 0), 24,
@@ -832,54 +617,8 @@ public final class AntennaTests {
         helper.succeed();
     }
 
-    @GameTest(template = "empty")
-    public static void aMastPastItsBestGetsWorseTheTallerItIs(GameTestHelper helper) {
-        check(helper, Feeder.THIN.bestMastBlocks() == 32, "thin cable is at its best at 32 blocks");
-        check(helper, Feeder.SHIELDED.bestMastBlocks() == 64, "shielded at 64: every grade doubles the last");
-        check(helper, Feeder.HARDLINE.bestMastBlocks() == 128, "hardline at 128, which is inside what a mast may be");
-        for (Feeder feeder : Feeder.values()) {
-            if (feeder == Feeder.NONE) continue;
-            check(helper, feeder.bestMastBlocks() <= AntennaMast.MOST_BLOCKS,
-                    feeder + " peaks at " + feeder.bestMastBlocks() + ", past the " + AntennaMast.MOST_BLOCKS
-                            + " blocks a mast may be, so building taller would only ever help");
-        }
-
-        int best = Feeder.THIN.bestMastBlocks();
-        double atBest = gainOn(best), shorter = gainOn(best - 12), taller = gainOn(best + 24);
-        check(helper, atBest > shorter && atBest > taller,
-                "and it is a peak: " + shorter + " then " + atBest + " then " + taller);
-        check(helper, Math.abs(gainOn(105)) < 0.2, "105 blocks of it is worth nothing: " + gainOn(105));
-        check(helper, gainOn(160) < -10, "and past that it is worse than no mast at all: " + gainOn(160));
-        check(helper, atBest - gainOn(20) < 1.0 && atBest - gainOn(49) < 1.0,
-                "the peak is a broad one, so nobody has to do arithmetic to build well: 20 costs "
-                        + round(atBest - gainOn(20)) + " dB and 49 costs " + round(atBest - gainOn(49)));
-        helper.succeed();
-    }
-
-    private static String whatStays(GameTestHelper helper, BlockPos foot) {
-        StringBuilder found = new StringBuilder();
-        for (int up = 1; up <= 24; up++) {
-            BlockPos at = helper.absolutePos(foot.above(up));
-            for (net.minecraft.core.Direction side : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                BlockPos beside = at.relative(side);
-                net.minecraft.world.level.block.state.BlockState state = helper.getLevel().getBlockState(beside);
-                if (state.isAir() || state.getBlock() instanceof dev.openchannel.block.MastBlock) continue;
-                if (state.isFaceSturdy(helper.getLevel(), beside, side.getOpposite())) {
-                    found.append(" [").append(up).append(' ').append(side).append(' ')
-                            .append(state.getBlock().getName().getString()).append(" at ").append(beside).append(']');
-                }
-            }
-        }
-        return found.isEmpty() ? "nothing" : found.toString();
-    }
-
     private static String round(double db) {
         return String.format(java.util.Locale.ROOT, "%.2f", db);
-    }
-
-    private static double gainOn(int mastBlocks) {
-        return Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, Vec3.ZERO, mastBlocks, Set.of(F), true,
-                Feeder.THIN).gainDb();
     }
 
     @GameTest(template = "empty")
@@ -894,55 +633,6 @@ public final class AntennaTests {
         check(helper, Math.abs(thin - 518) < 10, "thin cable: about 518 blocks, " + Math.round(thin));
         check(helper, Math.abs(hardline - 1590) < 15, "hardline: about 1,590 blocks, " + Math.round(hardline));
         helper.succeed();
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aRunIsOnlyAsGoodAsItsWorstCable(GameTestHelper helper) {
-        BlockPos foot = ABOVE_THE_FRAME;
-        putUp(helper, foot, AntennaMast.FREE_RISE, ModBlocks.HARDLINE_MAST.get());
-        helper.runAfterDelay(2, () -> {
-            check(helper, AntennaMast.measure(helper.getLevel(), helper.absolutePos(foot)).feeder()
-                    == Feeder.HARDLINE, "all hardline to start with");
-            helper.setBlock(foot.above(8), ModBlocks.ANTENNA_MAST.get());
-            helper.runAfterDelay(2, () -> {
-                check(helper, AntennaMast.measure(helper.getLevel(), helper.absolutePos(foot)).feeder()
-                        == Feeder.THIN, "and one thin section spoils the whole run");
-                Antenna antenna = standingAt(helper, foot);
-                check(helper, antenna != null && antenna.feeder() == Feeder.THIN,
-                        "which is what gets written down");
-                helper.succeed();
-            });
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void cableAboveTheLastStayIsNotChargedFor(GameTestHelper helper) {
-        BlockPos foot = ABOVE_THE_FRAME;
-        putUp(helper, foot, AntennaMast.FREE_RISE, ModBlocks.HARDLINE_MAST.get());
-        for (int i = AntennaMast.FREE_RISE + 1; i <= AntennaMast.FREE_RISE + 6; i++) {
-            helper.setBlock(foot.above(i), ModBlocks.ANTENNA_MAST.get());
-        }
-        helper.runAfterDelay(2, () -> {
-            AntennaMast.Measure mast = AntennaMast.measure(helper.getLevel(), helper.absolutePos(foot));
-            check(helper, mast.counted() == AntennaMast.FREE_RISE,
-                    "counted to the free rise: " + mast.counted() + ", stayed by " + whatStays(helper, foot));
-            check(helper, mast.standing() == AntennaMast.FREE_RISE + 6, "standing higher: " + mast.standing());
-            check(helper, mast.feeder() == Feeder.HARDLINE,
-                    "and the thin blocks above it are charged for nothing: " + mast.feeder());
-            helper.succeed();
-        });
-    }
-
-    @GameTest(template = "empty", timeoutTicks = 100)
-    public static void mastOnItsOwnIsNotAnAntenna(GameTestHelper helper) {
-        BlockPos loose = new BlockPos(4, 1, 4);
-        for (int i = 0; i < 4; i++) helper.setBlock(loose.above(i), ModBlocks.ANTENNA_MAST.get());
-        helper.runAfterDelay(2, () -> {
-            check(helper, standingAt(helper, loose) == null, "a bare stack of mast is not an antenna");
-            check(helper, AntennaMast.controllerBelow(helper.getLevel(), helper.absolutePos(loose.above(3))) == null,
-                    "and it has no controller to report to");
-            helper.succeed();
-        });
     }
 
     @GameTest(template = "empty")

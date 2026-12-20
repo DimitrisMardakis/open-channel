@@ -3,12 +3,15 @@ package dev.openchannel.block;
 import com.mojang.serialization.MapCodec;
 import dev.openchannel.rack.BayState;
 import dev.openchannel.rack.RackBays;
+import dev.openchannel.rack.AntennaController;
 import dev.openchannel.rack.RackModuleItem;
 import dev.openchannel.rack.RackModuleStore;
+import dev.openchannel.radio.ControllerWindow;
 import dev.openchannel.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.Containers;
@@ -101,11 +104,25 @@ public class RackBlock extends BaseEntityBlock {
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
                                                BlockHitResult hit) {
-        if (!player.isShiftKeyDown() || hit.getDirection() != state.getValue(FACING)
+        if (hit.getDirection() != state.getValue(FACING)
                 || !(level.getBlockEntity(pos) instanceof RackBlockEntity rack)) {
             return InteractionResult.PASS;
         }
         int bay = bayAt(pos, hit);
+        if (!player.isShiftKeyDown()) {
+            int start = rack.moduleCovering(bay);
+            if (start < 0) return InteractionResult.PASS;
+            if (dev.openchannel.rack.Transmitter.isTransmitter(rack.moduleAt(start))) {
+                if (player instanceof ServerPlayer server) {
+                    dev.openchannel.network.TransmitterPayloads.send(server,
+                            dev.openchannel.network.TransmitterPayloads.Kind.TRANSMITTER, pos, start);
+                }
+                return InteractionResult.sidedSuccess(level.isClientSide);
+            }
+            if (!AntennaController.isController(rack.moduleAt(start))) return InteractionResult.PASS;
+            if (player instanceof ServerPlayer server) ControllerWindow.open(server, rack, start);
+            return InteractionResult.sidedSuccess(level.isClientSide);
+        }
         if (rack.moduleCovering(bay) < 0) return InteractionResult.PASS;
         if (!level.isClientSide) {
             ItemStack taken = rack.removeAt(bay);

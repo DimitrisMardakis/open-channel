@@ -59,13 +59,13 @@ public final class StationTests {
 
         Station alone = new Station(UUID.randomUUID(), Level.OVERWORLD, new BlockPos(3000, 64, 0), "Pirate", F,
                 "jazz.mp3", true, null);
-        check(helper, StationRouting.whoHears(snapshot, alone, 24).isEmpty(),
+        check(helper, StationRouting.whoHears(snapshot, alone, fedBy(tower), 24).isEmpty(),
                 "a station with no landline sends nothing, not even to a radio beside it");
 
         Station wired = new Station(UUID.randomUUID(), Level.OVERWORLD, new BlockPos(3000, 64, 0), "Jazz", F,
                 "jazz.mp3", true, new dev.openchannel.signal.Antenna.Cabled(site,
                         dev.openchannel.signal.Feeder.HARDLINE, 6));
-        AudioRouting.Plan plan = StationRouting.whoHears(snapshot, wired, 24);
+        AudioRouting.Plan plan = StationRouting.whoHears(snapshot, wired, fedBy(tower), 24);
         check(helper, plan.inEar().keySet().equals(java.util.Set.of(nearTower)),
                 "wired to a mainframe, it goes out from the site's antenna, so only radios that antenna reaches "
                         + "hear it: " + plan.inEar().keySet());
@@ -107,7 +107,7 @@ public final class StationTests {
                     dev.openchannel.signal.Relay.Settings.DEFAULTS);
             RadioNetwork.Snapshot snapshot = RadioNetwork.Snapshot.of(radios, List.of(), model)
                     .withRelays(java.util.Map.of(Level.OVERWORLD, relay));
-            java.util.Set<UUID> hearing = StationRouting.whoHears(snapshot, jazz, 24).inEar().keySet();
+            java.util.Set<UUID> hearing = StationRouting.whoHears(snapshot, jazz, fedBy(tower), 24).inEar().keySet();
             java.util.Set<UUID> expected = switch (mode) {
                 case OFF -> java.util.Set.of();
                 case LISTENING, ENDPOINT -> java.util.Set.of(nearTower);
@@ -118,6 +118,10 @@ public final class StationTests {
                     + ", expected " + expected);
         }
         helper.succeed();
+    }
+
+    private static StationRouting.Feed fedBy(dev.openchannel.signal.Antenna base) {
+        return new StationRouting.Feed(java.util.Set.of(base.id()), dev.openchannel.rack.ModuleChain.EMPTY, List.of());
     }
 
     private static dev.openchannel.signal.Antenna moded(dev.openchannel.signal.Antenna antenna,
@@ -160,35 +164,6 @@ public final class StationTests {
                 "one rack seats only the station beside the mainframe");
         check(helper, dev.openchannel.radio.AntennaStore.leftOff(seats, id -> 3).isEmpty(), "three seat all");
         helper.succeed();
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aStationTakesARackFromAnAntenna(GameTestHelper helper) {
-        BlockPos cabinet = new BlockPos(2, 1, 2), station = new BlockPos(3, 1, 2);
-        BlockPos cable = new BlockPos(1, 1, 2), antenna = new BlockPos(0, 1, 2);
-        Checks.mainframe(helper, cabinet);
-        helper.setBlock(cabinet.above(), ModBlocks.EQUIPMENT_RACK.get());
-        helper.setBlock(cable, ModBlocks.HARDLINE_LANDLINE.get());
-        Checks.antenna(helper, antenna);
-        helper.setBlock(station, ModBlocks.STATION.get());
-        helper.runAfterDelay(3, () -> {
-            net.minecraft.server.level.ServerLevel level = helper.getLevel();
-            StationBlockEntity block = (StationBlockEntity) helper.getBlockEntity(station);
-            dev.openchannel.radio.AntennaStore antennas = dev.openchannel.radio.AntennaStore.of(level);
-            UUID antennaId = antennas.idAt(helper.absolutePos(antenna));
-            List<dev.openchannel.signal.Antenna> built = antennas.antennas(level);
-            dev.openchannel.signal.Antenna seen = built.stream().filter(a -> a.id().equals(antennaId)).findFirst()
-                    .orElse(null);
-            check(helper, block.site() != null && !antennas.stationLeftOff(block.stationId()),
-                    "the station against the mainframe has the one rack");
-            check(helper, seen != null && seen.cabled() == null,
-                    "so the antenna down the cable is left off: " + seen);
-            helper.setBlock(station, Blocks.AIR);
-            built = antennas.antennas(level);
-            seen = built.stream().filter(a -> a.id().equals(antennaId)).findFirst().orElse(null);
-            check(helper, seen != null && seen.cabled() != null, "and gets it back when the station goes");
-            helper.succeed();
-        });
     }
 
     @GameTest(template = "empty")

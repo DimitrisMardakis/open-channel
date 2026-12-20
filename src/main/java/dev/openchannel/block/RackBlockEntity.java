@@ -8,6 +8,8 @@ import dev.openchannel.rack.ModuleChain;
 import dev.openchannel.rack.RackBays;
 import dev.openchannel.rack.RackModuleItem;
 import dev.openchannel.rack.RackModuleStore;
+import dev.openchannel.rack.circuit.ExplicitWiring;
+import dev.openchannel.rack.circuit.Wire;
 import dev.openchannel.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -37,6 +39,7 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
     private static final String TAG_MODULES = "modules";
     private static final String TAG_BAY = "bay";
     private static final String TAG_ITEM = "item";
+    private static final String TAG_CLIENT_WIRES = "client_wires";
 
     private final ACPowerInput power = new ACPowerInput(this, POWER_FACTOR);
     @Nullable
@@ -45,6 +48,7 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
     private BlockPos servedBy;
     private long servedUntil;
     private final ItemStack[] modules = emptyBays();
+    private List<Wire> clientWires = List.of();
 
     public RackBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlocks.RACK_BLOCK_ENTITY.get(), pos, state);
@@ -99,6 +103,10 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
             if (!module.isEmpty()) all.add(module);
         }
         return all;
+    }
+
+    public List<Wire> clientWires() {
+        return clientWires;
     }
 
     public ModuleChain chain() {
@@ -265,11 +273,21 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
             if (bay < 0 || bay >= RackBays.COUNT) continue;
             modules[bay] = ItemStack.parseOptional(registries, entry.getCompound(TAG_ITEM));
         }
+        clientWires = tag.contains(TAG_CLIENT_WIRES)
+                ? ExplicitWiring.read(tag.getCompound(TAG_CLIENT_WIRES))
+                : List.of();
     }
 
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-        return saveCustomOnly(registries);
+        CompoundTag tag = saveCustomOnly(registries);
+        if (level instanceof ServerLevel server) {
+            UUID site = siteId();
+            if (site != null) {
+                tag.put(TAG_CLIENT_WIRES, ExplicitWiring.write(RackModuleStore.of(server).wiresOf(site)));
+            }
+        }
+        return tag;
     }
 
     @Override

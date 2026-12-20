@@ -1,6 +1,7 @@
 package dev.openchannel.rack;
 
 import dev.openchannel.OpenChannel;
+import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.rack.circuit.ExplicitWiring;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.circuit.SiteCircuit;
@@ -61,11 +62,14 @@ public final class RackModuleStore extends SavedData {
 
     private final Map<ModuleNode.Id, Transmitter.Route> routes = new HashMap<>();
     private long routesAt = -1;
+    private ServerLevel level;
 
     public RackModuleStore() {}
 
     public static RackModuleStore of(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(FACTORY, NAME);
+        RackModuleStore store = level.getDataStorage().computeIfAbsent(FACTORY, NAME);
+        store.level = level;
+        return store;
     }
 
     public static RackModuleStore load(CompoundTag tag, HolderLookup.Provider registries) {
@@ -199,6 +203,16 @@ public final class RackModuleStore extends SavedData {
         if (wires.isEmpty()) siteWiring.remove(site);
         else siteWiring.put(site, wires.copy());
         changed();
+        if (level == null) return;
+        for (Map.Entry<BlockPos, Entry> entry : byPos.entrySet()) {
+            if (!site.equals(entry.getValue().site())) continue;
+            BlockPos at = entry.getKey();
+            if (!level.isLoaded(at)) continue;
+            if (level.getBlockEntity(at) instanceof RackBlockEntity rack) {
+                level.sendBlockUpdated(at, rack.getBlockState(), rack.getBlockState(),
+                        net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+            }
+        }
     }
 
     public void checkAgain(int chunkX, int chunkZ, Predicate<BlockPos> stillARack) {

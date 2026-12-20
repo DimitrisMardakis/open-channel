@@ -1,0 +1,70 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#module",
+    "module": "openchannel:block/rack_module",
+    "socket": "openchannel:block/antenna_base_connector"
+  },
+  "elements": [
+    {
+      "from": [1, 1, 0],
+      "to": [15, 16, 14],
+      "faces": {
+        "north": {"texture": "#module"},
+        "east": {"texture": "#module"},
+        "south": {"texture": "#module"},
+        "west": {"texture": "#module"},
+        "up": {"texture": "#module"},
+        "down": {"texture": "#module"}
+      }
+    },
+    {
+      "from": [3, 11, 0],
+      "to": [5, 15, 1],
+      "faces": {
+        "north": {"texture": "#socket"},
+        "east": {"texture": "#socket"},
+        "south": {"texture": "#socket"},
+        "west": {"texture": "#socket"},
+        "up": {"texture": "#socket"},
+        "down": {"texture": "#socket"}
+      }
+    },
+    {
+      "from": [11, 11, 0],
+      "to": [13, 15, 1],
+      "faces": {
+        "north": {"texture": "#socket"},
+        "east": {"texture": "#socket"},
+        "south": {"texture": "#socket"},
+        "west": {"texture": "#socket"},
+        "up": {"texture": "#socket"},
+        "down": {"texture": "#socket"}
+      }
+    },
+    {
+      "from": [3, 3, 0],
+      "to": [5, 7, 1],
+      "faces": {
+        "north": {"texture": "#socket"},
+        "east": {"texture": "#socket"},
+        "south": {"texture": "#socket"},
+        "west": {"texture": "#socket"},
+        "up": {"texture": "#socket"},
+        "down": {"texture": "#socket"}
+      }
+    },
+    {
+      "from": [11, 3, 0],
+      "to": [13, 7, 1],
+      "faces": {
+        "north": {"texture": "#socket"},
+        "east": {"texture": "#socket"},
+        "south": {"texture": "#socket"},
+        "west": {"texture": "#socket"},
+        "up": {"texture": "#socket"},
+        "down": {"texture": "#socket"}
+      }
+    }
+  ]
+}

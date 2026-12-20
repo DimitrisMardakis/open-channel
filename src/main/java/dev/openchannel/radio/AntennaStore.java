@@ -4,6 +4,8 @@ import dev.openchannel.block.PanelAim;
 import dev.openchannel.block.AntennaMast;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.AntennaMatch;
+import dev.openchannel.signal.AutoTune;
 import dev.openchannel.signal.Feeder;
 import dev.openchannel.signal.AntennaMode;
 import dev.openchannel.world.BlockAnchor;
@@ -46,6 +48,9 @@ public final class AntennaStore extends SavedData {
     private static final String TAG_LANDLINE = "landline";
     private static final String TAG_RUN = "run";
     private static final String TAG_DUPLEXER = "duplexer";
+    private static final String TAG_MATCH = "match";
+    private static final String TAG_DIPLEXER = "diplexer";
+    private static final String TAG_FM_DIPOLE = "fm_dipole";
     private static final String TAG_PANELS = "panels";
     private static final String TAG_SITE_LISTS = "site_lists";
     private static final String TAG_UNPOWERED = "unpowered";
@@ -97,7 +102,7 @@ public final class AntennaStore extends SavedData {
     private record Entry(UUID id, BlockPos at, String name, AntennaMode mode, @Nullable UUID owner,
                          int mastBlocks, Feeder feeder, @Nullable Antenna.Cabled cabled, boolean duplexed,
                          List<AntennaMast.MountedPanel> panels, Set<Frequency> frequencies, Set<Frequency> blocked,
-                         boolean everything) {}
+                         boolean everything, AntennaMatch match, boolean diplexed, boolean fmDipole) {}
 
     public AntennaStore() {}
 
@@ -128,7 +133,8 @@ public final class AntennaStore extends SavedData {
                     one.hasUUID(TAG_SITE) ? new Antenna.Cabled(one.getUUID(TAG_SITE),
                             Feeder.byId(one.getString(TAG_LANDLINE)), one.getInt(TAG_RUN)) : null,
                     one.getBoolean(TAG_DUPLEXER), AntennaMast.unpacked(one.getIntArray(TAG_PANELS)), frequencies,
-                    blocked, one.getBoolean(TAG_EVERYTHING));
+                    blocked, one.getBoolean(TAG_EVERYTHING), AntennaMatch.byId(one.getString(TAG_MATCH)),
+                    one.getBoolean(TAG_DIPLEXER), one.getBoolean(TAG_FM_DIPOLE));
             if (store.byPos.put(at, entry) == null) store.countIn(at);
         }
         ListTag sites = tag.getList(TAG_SITE_LISTS, Tag.TAG_COMPOUND);
@@ -175,6 +181,9 @@ public final class AntennaStore extends SavedData {
             }
             one.putBoolean(TAG_EVERYTHING, entry.everything());
             one.putBoolean(TAG_DUPLEXER, entry.duplexed());
+            one.putString(TAG_MATCH, entry.match().id());
+            one.putBoolean(TAG_DIPLEXER, entry.diplexed());
+            one.putBoolean(TAG_FM_DIPOLE, entry.fmDipole());
             if (!entry.panels().isEmpty()) one.putIntArray(TAG_PANELS, AntennaMast.packed(entry.panels()));
             list.add(one);
         }
@@ -211,10 +220,35 @@ public final class AntennaStore extends SavedData {
                          Feeder feeder, @Nullable Antenna.Cabled cabled, boolean duplexed,
                          List<AntennaMast.MountedPanel> panels, Set<Frequency> frequencies, Set<Frequency> blocked,
                          boolean everything) {
+        remember(at, name, mode, owner, mastBlocks, feeder, cabled, duplexed, panels, frequencies, blocked, everything,
+                AntennaMatch.NONE);
+    }
+
+    public void remember(BlockPos at, String name, AntennaMode mode, @Nullable UUID owner, int mastBlocks,
+                         Feeder feeder, @Nullable Antenna.Cabled cabled, boolean duplexed,
+                         List<AntennaMast.MountedPanel> panels, Set<Frequency> frequencies, Set<Frequency> blocked,
+                         boolean everything, AntennaMatch match) {
+        remember(at, name, mode, owner, mastBlocks, feeder, cabled, duplexed, panels, frequencies, blocked, everything,
+                match, false);
+    }
+
+    public void remember(BlockPos at, String name, AntennaMode mode, @Nullable UUID owner, int mastBlocks,
+                         Feeder feeder, @Nullable Antenna.Cabled cabled, boolean duplexed,
+                         List<AntennaMast.MountedPanel> panels, Set<Frequency> frequencies, Set<Frequency> blocked,
+                         boolean everything, AntennaMatch match, boolean diplexed) {
+        remember(at, name, mode, owner, mastBlocks, feeder, cabled, duplexed, panels, frequencies, blocked, everything,
+                match, diplexed, false);
+    }
+
+    public void remember(BlockPos at, String name, AntennaMode mode, @Nullable UUID owner, int mastBlocks,
+                         Feeder feeder, @Nullable Antenna.Cabled cabled, boolean duplexed,
+                         List<AntennaMast.MountedPanel> panels, Set<Frequency> frequencies, Set<Frequency> blocked,
+                         boolean everything, AntennaMatch match, boolean diplexed, boolean fmDipole) {
         Entry was = byPos.get(at);
         UUID id = was != null ? was.id() : UUID.randomUUID();
         Entry now = new Entry(id, at.immutable(), name, mode, owner, mastBlocks, feeder, cabled, duplexed,
-                List.copyOf(panels), Set.copyOf(frequencies), Set.copyOf(blocked), everything);
+                List.copyOf(panels), Set.copyOf(frequencies), Set.copyOf(blocked), everything,
+                match == null ? AntennaMatch.NONE : match, diplexed, fmDipole);
         if (cabled != null) siteList(cabled.siteId(), frequencies, blocked, everything);
         if (!now.equals(was)) {
             if (byPos.put(now.at(), now) == null) countIn(now.at());
@@ -225,8 +259,27 @@ public final class AntennaStore extends SavedData {
 
     public void measure(BlockPos at, int mastBlocks, Feeder feeder, @Nullable Antenna.Cabled cabled) {
         Entry was = byPos.get(at);
+        measure(at, mastBlocks, feeder, cabled, was == null ? AntennaMatch.NONE : was.match());
+    }
+
+    public void measure(BlockPos at, int mastBlocks, Feeder feeder, @Nullable Antenna.Cabled cabled,
+                        AntennaMatch match) {
+        Entry was = byPos.get(at);
+        measure(at, mastBlocks, feeder, cabled, match, was != null && was.diplexed());
+    }
+
+    public void measure(BlockPos at, int mastBlocks, Feeder feeder, @Nullable Antenna.Cabled cabled,
+                        AntennaMatch match, boolean diplexed) {
+        Entry was = byPos.get(at);
+        measure(at, mastBlocks, feeder, cabled, match, diplexed, was != null && was.fmDipole());
+    }
+
+    public void measure(BlockPos at, int mastBlocks, Feeder feeder, @Nullable Antenna.Cabled cabled,
+                        AntennaMatch match, boolean diplexed, boolean fmDipole) {
+        Entry was = byPos.get(at);
         if (was == null) {
-            remember(at, "", AntennaMode.RELAYING, null, mastBlocks, feeder, cabled, false, Set.of(), true);
+            remember(at, "", AntennaMode.RELAYING, null, mastBlocks, feeder, cabled, false, List.of(), Set.of(),
+                    Set.of(), true, match, diplexed, fmDipole);
             return;
         }
         String name = was.name();
@@ -248,7 +301,8 @@ public final class AntennaStore extends SavedData {
                 everything = shared.everything();
             }
         }
-        remember(at, name, mode, owner, mastBlocks, feeder, cabled, duplexed, panels, frequencies, blocked, everything);
+        remember(at, name, mode, owner, mastBlocks, feeder, cabled, duplexed, panels, frequencies, blocked, everything,
+                match, diplexed, fmDipole);
     }
 
     public void setAntennaName(BlockPos at, String name) {
@@ -336,7 +390,8 @@ public final class AntennaStore extends SavedData {
     private static Entry withConfig(Entry was, String name, AntennaMode mode, Set<Frequency> frequencies,
                                     Set<Frequency> blocked, boolean everything) {
         return new Entry(was.id(), was.at(), name, mode, was.owner(), was.mastBlocks(), was.feeder(), was.cabled(),
-                was.duplexed(), was.panels(), Set.copyOf(frequencies), Set.copyOf(blocked), everything);
+                was.duplexed(), was.panels(), Set.copyOf(frequencies), Set.copyOf(blocked), everything, was.match(),
+                was.diplexed(), was.fmDipole());
     }
 
     private void storeEntry(Entry now) {
@@ -395,7 +450,9 @@ public final class AntennaStore extends SavedData {
 
     public void forget(BlockPos at) {
         if (unpowered.remove(at)) setDirty();
-        if (byPos.remove(at) != null) {
+        Entry gone = byPos.remove(at);
+        if (gone != null) {
+            AutoTune.forget(gone.id());
             countOut(at);
             revision++;
             setDirty();
@@ -414,7 +471,7 @@ public final class AntennaStore extends SavedData {
                     || !really.panels().equals(entry.panels())) {
                 remember(entry.at(), entry.name(), entry.mode(), entry.owner(), really.mastBlocks(),
                         really.feeder(), entry.cabled(), entry.duplexed(), really.panels(), entry.frequencies(),
-                        entry.blocked(), entry.everything());
+                        entry.blocked(), entry.everything(), entry.match(), entry.diplexed(), entry.fmDipole());
             }
         }
         for (BlockPos at : gone) {
@@ -450,7 +507,8 @@ public final class AntennaStore extends SavedData {
                     entry.mastBlocks(), shared == null ? entry.frequencies() : shared.allowed(),
                     shared == null ? entry.blocked() : shared.blocked(),
                     shared == null ? entry.everything() : shared.everything(), entry.feeder(),
-                    entry.cabled(), entry.duplexed(), panelsOf(entry, level, anchor, foot, top)));
+                    entry.cabled(), entry.duplexed(), panelsOf(entry, level, anchor, foot, top), entry.match(),
+                    entry.diplexed(), entry.fmDipole()));
         }
         return withinCapacity(level, out);
     }

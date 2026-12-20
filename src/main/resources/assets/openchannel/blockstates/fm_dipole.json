@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "openchannel:block/fm_dipole"
+    }
+  }
+}

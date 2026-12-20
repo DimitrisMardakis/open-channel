@@ -63,7 +63,8 @@ public record SignalModel(double transmitPowerDb, double clearMarginDb, double o
     }
 
     public double mastSizeLossDb(Antenna antenna, @Nullable Frequency frequency) {
-        return physical() ? AntennaSize.mastLossDb(antenna.mastBlocks(), frequency) : 0.0;
+        return physical() ? AntennaSize.mastLossDb(antenna.mastBlocks(), frequency)
+                + antenna.matchLossDb(frequency) : 0.0;
     }
 
     public BandPlan.Band band(Frequency frequency) {

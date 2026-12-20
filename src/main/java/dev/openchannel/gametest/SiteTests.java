@@ -3,6 +3,7 @@ package dev.openchannel.gametest;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.AntennaMatch;
 import dev.openchannel.signal.AntennaMode;
 import dev.openchannel.signal.Feeder;
 import dev.openchannel.signal.PathLosses;
@@ -155,7 +156,8 @@ public final class SiteTests {
 
     private static Antenna playtestMast(double x, AntennaMode mode, @Nullable UUID site) {
         Antenna mast = new Antenna(UUID.randomUUID(), Level.OVERWORLD, "", mode, new Vec3(x, 64, 0),
-                new Vec3(x, 86, 0), 22, Set.of(F), Set.of(), true, Feeder.SHIELDED, null, false, List.of());
+                new Vec3(x, 86, 0), 22, Set.of(F), Set.of(), true, Feeder.SHIELDED, null, false, List.of(),
+                AntennaMatch.NONE, false, false);
         return site == null ? mast : mast.cabledTo(site, Feeder.SHIELDED, 2);
     }
 

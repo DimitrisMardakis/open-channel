@@ -128,7 +128,8 @@ public final class StationTests {
                                                         dev.openchannel.signal.AntennaMode mode) {
         return new dev.openchannel.signal.Antenna(antenna.id(), antenna.dimension(), antenna.name(), mode,
                 antenna.controller(), antenna.tip(), antenna.mastBlocks(), antenna.frequencies(), antenna.blocked(),
-                antenna.passesEverything(), antenna.feeder(), antenna.cabled(), antenna.duplexed(), antenna.panels());
+                antenna.passesEverything(), antenna.feeder(), antenna.cabled(), antenna.duplexed(), antenna.panels(),
+                antenna.match(), antenna.diplexed(), antenna.fmDipole());
     }
 
     @GameTest(template = "empty", timeoutTicks = 60)

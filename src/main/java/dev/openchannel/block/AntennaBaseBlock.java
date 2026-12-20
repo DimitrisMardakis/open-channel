@@ -1,6 +1,7 @@
 package dev.openchannel.block;
 
 import com.mojang.serialization.MapCodec;
+import dev.openchannel.signal.AntennaMatch;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionResult;
@@ -76,6 +77,11 @@ public class AntennaBaseBlock extends BaseEntityBlock {
                     : Component.translatable("message.openchannel.antenna_base_tower", base.height(),
                             Component.translatable(base.feeder().translationKey()));
             player.displayClientMessage(message, true);
+            AntennaMatch match = AntennaTunerBlock.beside(level, pos);
+            if (match != AntennaMatch.NONE) {
+                player.displayClientMessage(Component.translatable("message.openchannel.antenna_base_match",
+                        Component.translatable(match.translationKey())), true);
+            }
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
     }

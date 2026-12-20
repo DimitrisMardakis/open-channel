@@ -288,6 +288,7 @@ public final class RadioNetwork {
         Snapshot snapshot = build(players, BlockRadioRegistry.devices(band), band, model, PATH_LOSSES)
                 .withRelays(relays(server, model, worlds, materials));
         current = snapshot;
+        AntennaLightning.tick(server);
 
         long now = System.currentTimeMillis();
         PATH_LOSSES.update(snapshot, worlds, materials, OpenChannelConfig.pathLossSettings(),

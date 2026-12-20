@@ -23,14 +23,29 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 public final class CableRenderer {
     private static final double CLEARANCE = 0.5;
     private static final float RADIUS = 2.0f / 16.0f / 2.0f;
     private static final int SIDES = 8;
     private static final ResourceLocation TEXTURE = OpenChannel.id("textures/block/cable_black.png");
+    private static final Map<Level, Map<PathKey, CachedPath>> PATHS = new WeakHashMap<>();
+    private static final int PATH_CHECK_TICKS = 20;
 
     public record Endpoint(Vec3 position, Vec3 normal) {}
+    private record PathKey(Endpoint start, Endpoint end) {}
+    private static final class CachedPath {
+        private final List<Vec3> points;
+        private long checkedAt;
+
+        private CachedPath(List<Vec3> points, long checkedAt) {
+            this.points = points;
+            this.checkedAt = checkedAt;
+        }
+    }
 
     private CableRenderer() {}
 
@@ -79,6 +94,10 @@ public final class CableRenderer {
         Direction second = first.getOpposite();
         if (!sideBlocked(level, base, first)) return first;
         if (!sideBlocked(level, base, second)) return second;
+        Direction eastWest = rack.getX() < base.getX() ? Direction.WEST : Direction.EAST;
+        if (!sideBlocked(level, base, eastWest)) return eastWest;
+        Direction other = eastWest.getOpposite();
+        if (!sideBlocked(level, base, other)) return other;
         return first;
     }
 
@@ -90,8 +109,7 @@ public final class CableRenderer {
 
     public static void render(PoseStack pose, MultiBufferSource buffers, Level level, BlockPos origin,
                               Endpoint start, Endpoint end) {
-        List<Vec3> points = CablePath.build(level, start.position(), start.normal(),
-                end.position(), end.normal(), 0.12);
+        List<Vec3> points = path(level, start, end);
         if (points.size() < 2) return;
         VertexConsumer buffer = buffers.getBuffer(RenderType.entityCutoutNoCull(TEXTURE));
         PoseStack.Pose poseLast = pose.last();
@@ -119,6 +137,24 @@ public final class CableRenderer {
             }
             previous = ring;
             previousLength = length;
+        }
+    }
+
+    private static List<Vec3> path(Level level, Endpoint start, Endpoint end) {
+        PathKey key = new PathKey(start, end);
+        long now = level.getGameTime();
+        synchronized (PATHS) {
+            Map<PathKey, CachedPath> paths = PATHS.computeIfAbsent(level, ignored -> new HashMap<>());
+            CachedPath cached = paths.get(key);
+            if (cached != null && now - cached.checkedAt < PATH_CHECK_TICKS) return cached.points;
+            if (cached != null && CablePath.pathClear(level, cached.points, 0.12)) {
+                cached.checkedAt = now;
+                return cached.points;
+            }
+            List<Vec3> points = CablePath.build(level, start.position(), start.normal(),
+                    end.position(), end.normal(), 0.12);
+            paths.put(key, new CachedPath(points, now));
+            return points;
         }
     }
 

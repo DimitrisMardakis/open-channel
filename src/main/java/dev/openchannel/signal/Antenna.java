@@ -13,7 +13,8 @@ import java.util.UUID;
 public record Antenna(UUID id, ResourceKey<Level> dimension, String name, AntennaMode mode, Vec3 controller,
                       Vec3 tip, int mastBlocks, Set<Frequency> frequencies, Set<Frequency> blocked,
                       boolean passesEverything,
-                      Feeder feeder, @Nullable Cabled cabled, boolean duplexed, List<Panel> panels) {
+                      Feeder feeder, @Nullable Cabled cabled, boolean duplexed, List<Panel> panels,
+                      AntennaMatch match, boolean diplexed, boolean fmDipole) {
     private static final Vec3 UP = new Vec3(0, 1, 0);
 
     public record Panel(Vec3 boresight) {
@@ -35,6 +36,8 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     }
 
     public static final double DUPLEXER_DB = 1.5;
+    public static final double DIPLEXER_DB = 1.5;
+    public static final double FM_DIPOLE_GAIN_DB = 3.0;
     public record Cabled(UUID siteId, Feeder cable, int runBlocks) {
         public static final int MOST_RUN_BLOCKS = 32;
 
@@ -58,21 +61,37 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
         mode = mode == null ? AntennaMode.RELAYING : mode;
         feeder = feeder == null ? Feeder.NONE : feeder;
         panels = panels == null ? List.of() : List.copyOf(panels);
+        match = match == null ? AntennaMatch.NONE : match;
     }
 
     public Antenna cabledTo(UUID siteId, Feeder cable, int runBlocks) {
         return new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies, blocked, passesEverything,
-                feeder, new Cabled(siteId, cable, runBlocks), duplexed, panels);
+                feeder, new Cabled(siteId, cable, runBlocks), duplexed, panels, match, diplexed, fmDipole);
     }
 
     public Antenna withPanels(List<Panel> panels) {
         return new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies, blocked, passesEverything,
-                feeder, cabled, duplexed, panels);
+                feeder, cabled, duplexed, panels, match, diplexed, fmDipole);
     }
 
     public Antenna withDuplexer() {
         return duplexed ? this : new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies, blocked,
-                passesEverything, feeder, cabled, true, panels);
+                passesEverything, feeder, cabled, true, panels, match, diplexed, fmDipole);
+    }
+
+    public Antenna withMatch(AntennaMatch match) {
+        return new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies, blocked,
+                passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole);
+    }
+
+    public Antenna withDiplexer() {
+        return diplexed ? this : new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies,
+                blocked, passesEverything, feeder, cabled, duplexed, panels, match, true, fmDipole);
+    }
+
+    public Antenna withFmDipole() {
+        return fmDipole ? this : new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies,
+                blocked, passesEverything, feeder, cabled, duplexed, panels, match, diplexed, true);
     }
 
     public boolean sharesSiteWith(Antenna other) {
@@ -81,7 +100,7 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
 
     public Antenna standingAlone() {
         return cabled == null ? this : new Antenna(id, dimension, name, mode, controller, tip, mastBlocks,
-                frequencies, blocked, passesEverything, feeder, null, duplexed, panels);
+                frequencies, blocked, passesEverything, feeder, null, duplexed, panels, match, diplexed, fmDipole);
     }
 
     public double landlineDb() {
@@ -97,7 +116,8 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
                                   Set<Frequency> frequencies, boolean passesEverything, Feeder feeder) {
         int height = Math.max(0, mastBlocks);
         return new Antenna(id, dimension, "", AntennaMode.RELAYING, controller, controller.add(0, height, 0), height,
-                frequencies, Set.of(), passesEverything, feeder, null, false, List.of());
+                frequencies, Set.of(), passesEverything, feeder, null, false, List.of(), AntennaMatch.NONE, false,
+                false);
     }
 
     public double gainDb() {
@@ -164,8 +184,55 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     }
 
     public boolean passes(Frequency frequency) {
-        return mode != AntennaMode.OFF && !blocked.contains(frequency)
-                && (passesEverything || frequencies.contains(frequency));
+        if (mode == AntennaMode.OFF || blocked.contains(frequency)) return false;
+        if (fmDipole && AntennaMatching.fmBroadcast(frequency)) return true;
+        if (match != AntennaMatch.NONE && AntennaMatching.mediumWave(frequency)) {
+            if (match == AntennaMatch.AUTO) return true;
+            if (!diplexed) {
+                return AntennaMatching.within(frequency, AntennaMatching.centerHertz(mastBlocks), match);
+            }
+            for (double center : matchCentersHz()) {
+                if (AntennaMatching.within(frequency, center, match)) return true;
+            }
+            return false;
+        }
+        return passesEverything || frequencies.contains(frequency);
+    }
+
+    public double matchLossDb(Frequency frequency) {
+        double dipole = fmDipole && AntennaMatching.fmBroadcast(frequency) ? -FM_DIPOLE_GAIN_DB : 0.0;
+        if (!AntennaMatching.mediumWave(frequency)) return dipole;
+        double diplexer = (diplexed ? DIPLEXER_DB : 0.0) + dipole;
+        if (match == AntennaMatch.NONE) return diplexer;
+        if (match == AntennaMatch.AUTO) return AutoTune.lossDb(id, frequency) + diplexer;
+        if (!diplexed) {
+            double center = AntennaMatching.centerHertz(mastBlocks);
+            return center > 0.0 ? AntennaMatching.lossDb(frequency, center, match) + diplexer : diplexer;
+        }
+        List<Double> centers = matchCentersHz();
+        if (centers.isEmpty()) return diplexer;
+        double nearest = centers.get(0);
+        double nearestOffset = AntennaMatching.offset(frequency, nearest);
+        for (int i = 1; i < centers.size(); i++) {
+            double offset = AntennaMatching.offset(frequency, centers.get(i));
+            if (offset < nearestOffset) {
+                nearest = centers.get(i);
+                nearestOffset = offset;
+            }
+        }
+        return AntennaMatching.lossDb(frequency, nearest, match) + diplexer;
+    }
+
+    private List<Double> matchCentersHz() {
+        if (!diplexed) {
+            double center = AntennaMatching.centerHertz(mastBlocks);
+            return center > 0.0 ? List.of(center) : List.of();
+        }
+        List<Double> centers = frequencies.stream().filter(AntennaMatching::mediumWave).sorted().limit(2)
+                .map(Frequency::hertz).toList();
+        if (!centers.isEmpty()) return centers;
+        double center = AntennaMatching.centerHertz(mastBlocks);
+        return center > 0.0 ? List.of(center) : List.of();
     }
 
     public double fullQualityBlocks(SignalModel signal) {

@@ -42,7 +42,10 @@ public final class Relay {
     private final Settings settings;
     private final float[][] between;
     private final Map<Frequency, float[][]> matrices;
+    private final Map<Frequency, AutoMatrix> autoMatrices;
     private final SiteCircuits circuits;
+
+    private record AutoMatrix(long generation, float[][] matrix) {}
 
     public Relay(List<Antenna> antennas, ResourceKey<Level> dimension, SignalModel signal, PathLosses losses,
                  Settings settings) {
@@ -52,6 +55,7 @@ public final class Relay {
         this.losses = losses;
         this.settings = settings;
         this.matrices = new ConcurrentHashMap<>();
+        this.autoMatrices = new ConcurrentHashMap<>();
         this.circuits = SiteCircuits.NONE;
         int n = this.antennas.size();
         this.between = new float[n][n];
@@ -67,6 +71,7 @@ public final class Relay {
         this.losses = from.losses;
         this.settings = from.settings;
         this.matrices = new ConcurrentHashMap<>();
+        this.autoMatrices = new ConcurrentHashMap<>();
         this.circuits = from.circuits;
         this.between = new float[from.between.length][];
         for (int i = 0; i < between.length; i++) between[i] = from.between[i].clone();
@@ -80,6 +85,7 @@ public final class Relay {
         this.settings = from.settings;
         this.between = from.between;
         this.matrices = from.matrices;
+        this.autoMatrices = from.autoMatrices;
         this.circuits = circuits;
     }
 
@@ -124,6 +130,19 @@ public final class Relay {
 
     private float[][] matrix(@Nullable Frequency frequency) {
         if (frequency == null || !signal.physical()) return between;
+        for (Antenna antenna : antennas) {
+            if (antenna.match() == AntennaMatch.AUTO) {
+                long generation = AutoTune.generation();
+                AutoMatrix cached = autoMatrices.get(frequency);
+                if (cached != null && cached.generation() == generation) return cached.matrix();
+                float[][] fresh = new float[antennas.size()][antennas.size()];
+                for (int i = 0; i < antennas.size(); i++) {
+                    for (int j = i + 1; j < antennas.size(); j++) pair(fresh, i, j, frequency);
+                }
+                autoMatrices.put(frequency, new AutoMatrix(AutoTune.generation(), fresh));
+                return fresh;
+            }
+        }
         return matrices.computeIfAbsent(frequency, key -> {
             float[][] out = new float[antennas.size()][antennas.size()];
             for (int i = 0; i < antennas.size(); i++) {
@@ -167,7 +186,7 @@ public final class Relay {
 
     private static boolean sameStanding(Antenna then, Antenna is) {
         return then.id().equals(is.id()) && then.mode() == is.mode() && then.duplexed() == is.duplexed()
-                && java.util.Objects.equals(then.cabled(), is.cabled());
+                && java.util.Objects.equals(then.cabled(), is.cabled()) && then.match() == is.match();
     }
 
     public static boolean movedApart(Antenna then, Antenna is, double restBlocks) {
@@ -202,6 +221,7 @@ public final class Relay {
         double gain = a.gainDb(to, signal) + b.gainDb(from, signal);
         if (frequency != null && signal.physical()) {
             gain -= signal.mastSizeLossDb(a, frequency) - signal.stationPowerDb(frequency);
+            gain -= b.matchLossDb(frequency);
             return signal.quality(from, to, losses.lossDb(dimension, a, b), gain, frequency);
         }
         if (signal.quality(signal.marginDb(from, to, -gain)) <= 0f) return 0f;
@@ -308,7 +328,7 @@ public final class Relay {
             double sizeLoss = signal.radioSizeLossDb(frequency);
             for (Vec3 from : transmitters) {
                 float q = signal.quality(from, a.tip(), entryLoss.applyAsDouble(a),
-                        a.gainDb(from, signal) - sizeLoss, frequency);
+                        a.gainDb(from, signal) - sizeLoss - a.matchLossDb(frequency), frequency);
                 if (q > reach[i]) reach[i] = q;
             }
             reach[i] = enterSite(a, reach[i], frequency);

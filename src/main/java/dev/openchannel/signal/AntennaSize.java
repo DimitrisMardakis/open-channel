@@ -16,6 +16,11 @@ public final class AntennaSize {
         return QUARTER_WAVE_BLOCKS * QUARTER_WAVE_HERTZ / frequency.hertz();
     }
 
+    public static double resonantHertz(int mastBlocks) {
+        if (mastBlocks <= 0) return 0.0;
+        return QUARTER_WAVE_BLOCKS * QUARTER_WAVE_HERTZ / mastBlocks;
+    }
+
     public static double lossDb(double heightBlocks, @Nullable Frequency frequency) {
         double quarter = quarterWaveBlocks(frequency);
         if (!(quarter > 0.0) || !Double.isFinite(quarter)) return 0.0;

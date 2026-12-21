@@ -1,5 +1,6 @@
 package dev.openchannel.voice;
 
+import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.radio.Modulation;
 
 import java.util.concurrent.ThreadLocalRandom;
@@ -50,6 +51,8 @@ public final class RadioStatic {
         short[] source = unity ? audio : resample(audio, pitch);
         if (clear) return source;
         if (modulation != Modulation.AM) return fmCutouts(source, endQuality);
+        float noiseGain = (float) OpenChannelConfig.amNoiseGain();
+        float crackleRate = (float) OpenChannelConfig.amCrackleRate();
         float q0 = Math.clamp(startQuality, 0f, 1f), q1 = Math.clamp(endQuality, 0f, 1f);
         ThreadLocalRandom random = ThreadLocalRandom.current();
         short[] out = new short[source.length];
@@ -61,9 +64,9 @@ public final class RadioStatic {
             float weakness = 1f - q;
             float voiceGain = q * q;
             hiss = hiss * 0.55f + (random.nextFloat() * 2f - 1f) * 0.45f;
-            float noiseLevel = 0.30f * 32767f * (float) Math.pow(weakness, 1.25);
+            float noiseLevel = noiseGain * 32767f * (float) Math.pow(weakness, 1.25);
             float pop = 0f;
-            if (random.nextFloat() < 0.0012f * weakness) {
+            if (random.nextFloat() < crackleRate * weakness) {
                 crackle = (random.nextFloat() * 2f - 1f) * (0.4f + 0.6f * random.nextFloat());
             } else {
                 crackle *= 0.82f;
@@ -76,10 +79,12 @@ public final class RadioStatic {
     }
 
     private static short[] fmCutouts(short[] source, float quality) {
+        float floor = (float) OpenChannelConfig.fmCutoutFloor();
+        float ceil = (float) OpenChannelConfig.fmCutoutCeil();
         float q = Math.clamp(quality, 0f, 1f);
-        if (q <= 0.20f) return new short[source.length];
-        if (q >= 0.45f) return source;
-        float pass = (q - 0.20f) / 0.25f;
+        if (q <= floor) return new short[source.length];
+        if (q >= ceil) return source;
+        float pass = (q - floor) / (ceil - floor);
         ThreadLocalRandom random = ThreadLocalRandom.current();
         short[] out = new short[source.length];
         for (int from = 0; from < source.length; from += 480) {

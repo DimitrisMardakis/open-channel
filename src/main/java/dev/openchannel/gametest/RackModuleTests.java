@@ -9,6 +9,7 @@ import dev.openchannel.rack.BayState;
 import dev.openchannel.rack.ModuleBehaviour;
 import dev.openchannel.rack.ModuleChain;
 import dev.openchannel.rack.ModuleConfig;
+import dev.openchannel.rack.ModuleSize;
 import dev.openchannel.rack.RackSignal;
 import dev.openchannel.rack.RackBays;
 import dev.openchannel.registry.ModBlocks;
@@ -53,6 +54,19 @@ public final class RackModuleTests {
 
     private static ItemStack full() {
         return new ItemStack(ModItems.FULL_MODULE.get());
+    }
+
+    @GameTest(template = "empty")
+    public static void aFullBlockRackSplitsOneSignalToFourSockets(GameTestHelper helper) {
+        RackSignal input = RackSignal.of(Frequency.ofHundredths(100), Modulation.AM, 5.0);
+        boolean[] emitted = new boolean[4];
+        ModItems.FULL_BLOCK_RACK.get().behaviour().process(0, input, ModuleConfig.EMPTY,
+                (port, signal) -> emitted[port] = signal == input);
+        check(helper, ModItems.FULL_BLOCK_RACK.get().size() == ModuleSize.FULL,
+                "the full-block rack takes the whole rack");
+        check(helper, emitted[0] && emitted[1] && emitted[2] && emitted[3],
+                "one input reaches all four sockets");
+        helper.succeed();
     }
 
     private static void bays(GameTestHelper helper, BayState... expected) {

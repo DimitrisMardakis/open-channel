@@ -1,5 +1,6 @@
 package dev.openchannel.voice;
 
+import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.radio.Modulation;
 
 import java.util.Map;
@@ -40,11 +41,11 @@ public final class RadioAudio {
         private Filter(Modulation modulation) {
             this.modulation = modulation;
             if (modulation == Modulation.AM) {
-                high = Biquad.highPass(300.0, SAMPLE_RATE, Q);
-                low = Biquad.lowPass(3_000.0, SAMPLE_RATE, Q);
+                high = Biquad.highPass(OpenChannelConfig.amHighPassHz(), SAMPLE_RATE, Q);
+                low = Biquad.lowPass(OpenChannelConfig.amLowPassHz(), SAMPLE_RATE, Q);
             } else {
-                high = Biquad.highPass(80.0, SAMPLE_RATE, Q);
-                low = Biquad.lowPass(12_000.0, SAMPLE_RATE, Q);
+                high = Biquad.highPass(OpenChannelConfig.fmHighPassHz(), SAMPLE_RATE, Q);
+                low = Biquad.lowPass(OpenChannelConfig.fmLowPassHz(), SAMPLE_RATE, Q);
             }
         }
 

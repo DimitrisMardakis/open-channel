@@ -5,6 +5,7 @@ import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.AntennaMatch;
 import dev.openchannel.signal.AntennaMode;
 import dev.openchannel.signal.Feeder;
 import net.minecraft.core.BlockPos;
@@ -31,7 +32,8 @@ public final class FrequencyListTests {
 
     private static Antenna antenna(Set<Frequency> allowed, Set<Frequency> blocked, boolean everything) {
         return new Antenna(UUID.randomUUID(), Level.OVERWORLD, "", AntennaMode.RELAYING, Vec3.ZERO,
-                new Vec3(0, 16, 0), 16, allowed, blocked, everything, Feeder.NONE, null, false, List.of());
+                new Vec3(0, 16, 0), 16, allowed, blocked, everything, Feeder.NONE, null, false, List.of(),
+                AntennaMatch.NONE, false, false);
     }
 
     @GameTest(template = "empty")

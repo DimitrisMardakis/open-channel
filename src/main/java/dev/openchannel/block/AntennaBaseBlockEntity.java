@@ -4,6 +4,7 @@ import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.AntennaMatch;
 import dev.openchannel.signal.Feeder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -22,9 +23,15 @@ public class AntennaBaseBlockEntity extends BlockEntity {
     private static final String TAG_SITE = "site";
     private static final String TAG_LANDLINE = "landline";
     private static final String TAG_RUN = "run";
+    private static final String TAG_MATCH = "match";
+    private static final String TAG_DIPLEXER = "diplexer";
+    private static final String TAG_FM_DIPOLE = "fm_dipole";
 
     private int height;
     private Feeder feeder = Feeder.NONE;
+    private AntennaMatch match = AntennaMatch.NONE;
+    private boolean diplexed;
+    private boolean fmDipole;
     @Nullable
     private Antenna.Cabled cabled;
 
@@ -38,6 +45,18 @@ public class AntennaBaseBlockEntity extends BlockEntity {
 
     public Feeder feeder() {
         return feeder;
+    }
+
+    public AntennaMatch match() {
+        return match;
+    }
+
+    public boolean diplexed() {
+        return diplexed;
+    }
+
+    public boolean fmDipole() {
+        return fmDipole;
     }
 
     @Nullable
@@ -56,11 +75,19 @@ public class AntennaBaseBlockEntity extends BlockEntity {
     public void remeasure() {
         if (level == null || level.isClientSide) return;
         LatticeTower.Measure now = LatticeTower.measure(level, worldPosition);
+
         Antenna.Cabled wired = siteNow();
-        if (now.counted() != height || now.feeder() != feeder || !Objects.equals(wired, cabled)) {
+        AntennaMatch nowMatch = AntennaTunerBlock.beside(level, worldPosition);
+        boolean nowDiplexed = DiplexerBlock.beside(level, worldPosition);
+        boolean nowFmDipole = FmDipoleBlock.sitsOn(level, worldPosition, now.counted());
+        if (now.counted() != height || now.feeder() != feeder || !Objects.equals(wired, cabled)
+                || nowMatch != match || nowDiplexed != diplexed || nowFmDipole != fmDipole) {
             height = now.counted();
             feeder = now.feeder();
             cabled = wired;
+            match = nowMatch;
+            diplexed = nowDiplexed;
+            fmDipole = nowFmDipole;
             setChanged();
         }
         write();
@@ -82,7 +109,7 @@ public class AntennaBaseBlockEntity extends BlockEntity {
             store.forget(worldPosition);
             return;
         }
-        store.measure(worldPosition, height, feeder, cabled);
+        store.measure(worldPosition, height, feeder, cabled, match, diplexed, fmDipole);
     }
 
     private void erase() {
@@ -106,6 +133,9 @@ public class AntennaBaseBlockEntity extends BlockEntity {
         super.saveAdditional(tag, registries);
         tag.putInt(TAG_HEIGHT, height);
         tag.putString(TAG_FEEDER, feeder.id());
+        tag.putString(TAG_MATCH, match.id());
+        tag.putBoolean(TAG_DIPLEXER, diplexed);
+        tag.putBoolean(TAG_FM_DIPOLE, fmDipole);
         if (cabled != null) {
             tag.putUUID(TAG_SITE, cabled.siteId());
             tag.putString(TAG_LANDLINE, cabled.cable().id());
@@ -118,6 +148,9 @@ public class AntennaBaseBlockEntity extends BlockEntity {
         super.loadAdditional(tag, registries);
         height = Math.clamp(tag.getInt(TAG_HEIGHT), 0, AntennaMast.MOST_BLOCKS);
         feeder = Feeder.byId(tag.getString(TAG_FEEDER));
+        match = AntennaMatch.byId(tag.getString(TAG_MATCH));
+        diplexed = tag.getBoolean(TAG_DIPLEXER);
+        fmDipole = tag.getBoolean(TAG_FM_DIPOLE);
         if (height == 0) feeder = Feeder.NONE;
         cabled = tag.hasUUID(TAG_SITE)
                 ? new Antenna.Cabled(tag.getUUID(TAG_SITE), Feeder.byId(tag.getString(TAG_LANDLINE)),

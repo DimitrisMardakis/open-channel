@@ -2,6 +2,7 @@ package dev.openchannel.registry;
 
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.*;
+import dev.openchannel.signal.AntennaMatch;
 import dev.openchannel.signal.Feeder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.item.BlockItem;
@@ -88,6 +89,44 @@ public final class ModBlocks {
                     .sound(SoundType.METAL)
                     .requiresCorrectToolForDrops());
 
+    public static final DeferredBlock<DiplexerBlock> DIPLEXER = BLOCKS.registerBlock("diplexer",
+            DiplexerBlock::new,
+            BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_LIGHT_GRAY)
+                    .strength(1.5f)
+                    .sound(SoundType.METAL)
+                    .requiresCorrectToolForDrops());
+
+    public static final DeferredBlock<SurgeProtectionBlock> SURGE_PROTECTOR =
+            BLOCKS.registerBlock("surge_protector", SurgeProtectionBlock::new,
+                    BlockBehaviour.Properties.of()
+                            .mapColor(MapColor.COLOR_LIGHT_GRAY)
+                            .strength(1.5f)
+                            .sound(SoundType.METAL)
+                            .requiresCorrectToolForDrops());
+
+    public static final DeferredBlock<FmDipoleBlock> FM_DIPOLE = BLOCKS.registerBlock("fm_dipole",
+            FmDipoleBlock::new,
+            BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_LIGHT_GRAY)
+                    .strength(1.0f)
+                    .sound(SoundType.METAL)
+                    .noOcclusion());
+
+    public static final DeferredBlock<AntennaTunerBlock> WIDE_MATCH = tuner("wide_match", AntennaMatch.WIDE);
+    public static final DeferredBlock<AntennaTunerBlock> HIGH_Q_MATCH = tuner("high_q_match", AntennaMatch.HIGH_Q);
+    public static final DeferredBlock<AntennaTunerBlock> AUTO_TUNE_MOTOR =
+            tuner("auto_tune_motor", AntennaMatch.AUTO);
+
+    private static DeferredBlock<AntennaTunerBlock> tuner(String name, AntennaMatch match) {
+        return BLOCKS.registerBlock(name, properties -> new AntennaTunerBlock(properties, match),
+                BlockBehaviour.Properties.of()
+                        .mapColor(MapColor.COLOR_LIGHT_GRAY)
+                        .strength(1.5f)
+                        .sound(SoundType.METAL)
+                        .requiresCorrectToolForDrops());
+    }
+
     public static final DeferredBlock<PanelBlock> SECTOR_PANEL = BLOCKS.registerBlock("sector_panel",
             PanelBlock::new,
             BlockBehaviour.Properties.of()
@@ -148,6 +187,24 @@ public final class ModBlocks {
 
     public static final DeferredItem<BlockItem> DUPLEXER_ITEM =
             ITEMS.registerSimpleBlockItem("duplexer", DUPLEXER, new Item.Properties());
+
+    public static final DeferredItem<BlockItem> DIPLEXER_ITEM =
+            ITEMS.registerSimpleBlockItem("diplexer", DIPLEXER, new Item.Properties());
+
+    public static final DeferredItem<BlockItem> SURGE_PROTECTOR_ITEM =
+            ITEMS.registerSimpleBlockItem("surge_protector", SURGE_PROTECTOR, new Item.Properties());
+
+    public static final DeferredItem<BlockItem> FM_DIPOLE_ITEM =
+            ITEMS.registerSimpleBlockItem("fm_dipole", FM_DIPOLE, new Item.Properties());
+
+    public static final DeferredItem<BlockItem> WIDE_MATCH_ITEM =
+            ITEMS.registerSimpleBlockItem("wide_match", WIDE_MATCH, new Item.Properties());
+
+    public static final DeferredItem<BlockItem> HIGH_Q_MATCH_ITEM =
+            ITEMS.registerSimpleBlockItem("high_q_match", HIGH_Q_MATCH, new Item.Properties());
+
+    public static final DeferredItem<BlockItem> AUTO_TUNE_MOTOR_ITEM =
+            ITEMS.registerSimpleBlockItem("auto_tune_motor", AUTO_TUNE_MOTOR, new Item.Properties());
 
     public static final DeferredItem<BlockItem> SECTOR_PANEL_ITEM =
             ITEMS.registerSimpleBlockItem("sector_panel", SECTOR_PANEL, new Item.Properties());

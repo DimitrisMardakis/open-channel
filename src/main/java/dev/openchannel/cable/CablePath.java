@@ -112,9 +112,67 @@ public final class CablePath {
             result = resample(result, startNormal, endNormal);
             result = avoidSegments(level, result, radius);
             result = smoothCollisionFree(level, result, radius);
+            result = repelSelf(level, result, radius);
         }
         return result;
     }
+
+    private static List<Vec3> repelSelf(Level level, List<Vec3> points, double radius) {
+        List<Vec3> result = new ArrayList<>(points);
+        if (result.size() < 8) return result;
+        double spacing = Math.max(0.18, radius * 1.5);
+        for (int pass = 0; pass < 2; pass++) {
+            Map<Cell, List<Integer>> grid = new HashMap<>();
+            for (int i = 0; i < result.size(); i++) {
+                Vec3 point = result.get(i);
+                grid.computeIfAbsent(cell(point, spacing), key -> new ArrayList<>()).add(i);
+            }
+            Vec3[] moves = new Vec3[result.size()];
+            java.util.Arrays.fill(moves, Vec3.ZERO);
+            for (int i = 1; i < result.size() - 1; i++) {
+                Vec3 point = result.get(i);
+                Cell at = cell(point, spacing);
+                Vec3 push = Vec3.ZERO;
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dy = -1; dy <= 1; dy++) {
+                        for (int dz = -1; dz <= 1; dz++) {
+                            List<Integer> near = grid.get(new Cell(at.x() + dx, at.y() + dy, at.z() + dz));
+                            if (near == null) continue;
+                            for (int j : near) {
+                                if (Math.abs(i - j) <= 6) continue;
+                                Vec3 away = point.subtract(result.get(j));
+                                double distance = away.length();
+                                if (distance < spacing && distance > 1.0e-5) {
+                                    push = push.add(away.scale((spacing - distance) / distance));
+                                }
+                            }
+                        }
+                    }
+                }
+                moves[i] = push;
+            }
+            for (int i = 1; i < result.size() - 1; i++) {
+                Vec3 move = moves[i];
+                double length = move.length();
+                if (length < 1.0e-6) continue;
+                double step = Math.min(length, spacing * 0.25);
+                Vec3 candidate = result.get(i).add(move.scale(step / length));
+                if (!collides(level, candidate, radius)
+                        && !segmentCollides(level, result.get(i - 1), candidate, radius)
+                        && !segmentCollides(level, candidate, result.get(i + 1), radius)) {
+                    result.set(i, candidate);
+                }
+            }
+        }
+        return result;
+    }
+
+    private static Cell cell(Vec3 point, double spacing) {
+        return new Cell((int) Math.floor(point.x / spacing), (int) Math.floor(point.y / spacing),
+                (int) Math.floor(point.z / spacing));
+    }
+
+    private record Cell(int x, int y, int z) {}
 
     private static List<Vec3> resample(List<Vec3> points, Vec3 startNormal, Vec3 endNormal) {
         int count = points.size();
@@ -279,6 +337,13 @@ public final class CablePath {
             if (collides(level, a.add(b.subtract(a).scale(sample / (double) samples)), radius)) {
                 return false;
             }
+        }
+        return true;
+    }
+
+    public static boolean pathClear(Level level, List<Vec3> points, double radius) {
+        for (int i = 0; i + 1 < points.size(); i++) {
+            if (!clearSegment(level, points.get(i), points.get(i + 1), radius)) return false;
         }
         return true;
     }

@@ -9,6 +9,7 @@ import dev.openchannel.block.TestLatticeBlock;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.AntennaMatch;
 import dev.openchannel.signal.AntennaMode;
 import dev.openchannel.signal.Feeder;
 import net.minecraft.core.BlockPos;
@@ -73,6 +74,35 @@ public final class LatticeAntennaTests {
             check(helper, antenna.id().equals(AntennaStore.of(helper.getLevel()).idAt(helper.absolutePos(FOOT))),
                     "the base position is the antenna position");
             helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void aTunerBesideTheBaseTunesTheAntenna(GameTestHelper helper) {
+        build(helper, FOOT, 6, LatticeCable.HARDLINE);
+        helper.setBlock(FOOT.west(), ModBlocks.WIDE_MATCH.get());
+        helper.runAfterDelay(2, () -> {
+            Antenna antenna = standingAt(helper, FOOT);
+            check(helper, antenna != null && antenna.match() == AntennaMatch.WIDE,
+                    "a wide match beside the base tunes the antenna");
+            helper.setBlock(FOOT.west(), ModBlocks.AUTO_TUNE_MOTOR.get());
+            helper.runAfterDelay(2, () -> {
+                Antenna automatic = standingAt(helper, FOOT);
+                check(helper, automatic != null && automatic.match() == AntennaMatch.AUTO,
+                        "the auto-tune motor takes over when it is beside the base");
+                helper.setBlock(FOOT.east(), ModBlocks.DIPLEXER.get());
+                helper.runAfterDelay(2, () -> {
+                    Antenna both = standingAt(helper, FOOT);
+                    check(helper, both != null && both.diplexed(), "a diplexer beside the base joins its two bands");
+                    helper.setBlock(FOOT.above(7), ModBlocks.FM_DIPOLE.get());
+                    helper.runAfterDelay(2, () -> {
+                        Antenna tuned = standingAt(helper, FOOT);
+                        check(helper, tuned != null && tuned.fmDipole(),
+                                "an FM dipole on top of the tower is the antenna's FM radiator");
+                        helper.succeed();
+                    });
+                });
+            });
         });
     }
 

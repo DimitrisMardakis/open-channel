@@ -327,7 +327,8 @@ public final class AntennaTests {
         return new Antenna(antenna.id(), antenna.dimension(), antenna.name(), mode, antenna.controller(),
                 antenna.tip(), antenna.mastBlocks(), antenna.frequencies(), antenna.blocked(),
                 antenna.passesEverything(),
-                antenna.feeder(), antenna.cabled(), antenna.duplexed(), antenna.panels());
+                antenna.feeder(), antenna.cabled(), antenna.duplexed(), antenna.panels(), antenna.match(),
+                antenna.diplexed(), antenna.fmDipole());
     }
 
     @GameTest(template = "empty")
@@ -576,7 +577,8 @@ public final class AntennaTests {
         return new Antenna(antenna.id(), antenna.dimension(), antenna.name(), antenna.mode(),
                 antenna.controller().add(east, 0, 0),
                 antenna.tip().add(east, 0, 0), antenna.mastBlocks(), antenna.frequencies(), antenna.blocked(),
-                antenna.passesEverything(), antenna.feeder(), antenna.cabled(), antenna.duplexed(), antenna.panels());
+                antenna.passesEverything(), antenna.feeder(), antenna.cabled(), antenna.duplexed(), antenna.panels(),
+                antenna.match(), antenna.diplexed(), antenna.fmDipole());
     }
 
     @Nullable

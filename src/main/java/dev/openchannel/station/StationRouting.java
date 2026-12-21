@@ -54,7 +54,7 @@ public final class StationRouting {
             Relay.Arrival arrival = relay.bestArrival(reach, to.position(),
                     mast -> snapshot.losses().entryLossDb(to, mast) - to.gainDb(), station.frequency());
             if (arrival.quality() <= 0f) continue;
-            SiteCircuits.Effect sites = relay.circuits().through(arrival.sites(), station.frequency(), snapshot.signal());
+            SiteCircuits.Effect sites = relay.circuits().across(arrival.hops(), station.frequency(), snapshot.signal());
             List<AudioStep> audio = new ArrayList<>(feed.audio());
             audio.addAll(sites.audio());
             links.add(new Link(to, arrival.quality(), sites.pitch() * clear.pitch(), audio));

@@ -1,7 +1,9 @@
 package dev.openchannel.rack;
 
 import dev.openchannel.OpenChannel;
+import dev.openchannel.block.AntennaBaseBlockEntity;
 import dev.openchannel.block.RackBlockEntity;
+import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.rack.circuit.ExplicitWiring;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.circuit.SiteCircuit;
@@ -58,7 +60,7 @@ public final class RackModuleStore extends SavedData {
     @Nullable
     private volatile CachedCircuits cached;
 
-    private record CachedCircuits(long revision, SiteWiring wiring, SiteCircuits circuits) {}
+    private record CachedCircuits(long revision, long antennas, SiteWiring wiring, SiteCircuits circuits) {}
 
     private final Map<ModuleNode.Id, Transmitter.Route> routes = new HashMap<>();
     private long routesAt = -1;
@@ -159,6 +161,39 @@ public final class RackModuleStore extends SavedData {
         changed();
     }
 
+    @Nullable
+    public UUID patchedSiteOf(BlockPos base) {
+        for (Map.Entry<UUID, CompoundTag> site : siteWiring.entrySet()) {
+            for (Wire wire : ExplicitWiring.read(site.getValue())) {
+                if (!base.equals(wire.to().antenna()) || !wire.from().module()) continue;
+                if (wire.from().port() != AntennaController.JACK_OUT) continue;
+                ItemStack stack = moduleAt(wire.from().node());
+                if (stack != null && AntennaController.isController(stack)) return site.getKey();
+            }
+        }
+        return null;
+    }
+
+    private void refreshBases(List<Wire> changed) {
+        if (level == null) return;
+        java.util.Set<BlockPos> bases = new java.util.HashSet<>();
+        for (Wire wire : changed) {
+            if (wire.from().isAntenna()) bases.add(wire.from().antenna());
+            if (wire.to().isAntenna()) bases.add(wire.to().antenna());
+        }
+        for (BlockPos base : bases) {
+            if (level.isLoaded(base) && level.getBlockEntity(base) instanceof AntennaBaseBlockEntity antenna) {
+                antenna.remeasure();
+            }
+        }
+    }
+
+    public void forgetAntenna(BlockPos base) {
+        for (UUID site : List.copyOf(siteWiring.keySet())) {
+            removeWires(site, wire -> wire.touchesAntenna(base));
+        }
+    }
+
     public List<Wire> wiresOf(UUID site) {
         return ExplicitWiring.read(wiringOf(site));
     }
@@ -168,12 +203,19 @@ public final class RackModuleStore extends SavedData {
         if (wires.contains(wire)) return;
         wires.add(wire);
         setWiringOf(site, ExplicitWiring.write(wires));
+        refreshBases(List.of(wire));
     }
 
     public boolean removeWires(UUID site, Predicate<Wire> which) {
         List<Wire> wires = new ArrayList<>(wiresOf(site));
-        if (!wires.removeIf(which)) return false;
+        List<Wire> removed = new ArrayList<>();
+        for (Wire wire : wires) {
+            if (which.test(wire)) removed.add(wire);
+        }
+        if (removed.isEmpty()) return false;
+        wires.removeAll(removed);
         setWiringOf(site, ExplicitWiring.write(wires));
+        refreshBases(removed);
         return true;
     }
 
@@ -273,7 +315,11 @@ public final class RackModuleStore extends SavedData {
     public SiteCircuits circuits() {
         SiteWiring how = wiring;
         CachedCircuits had = cached;
-        if (had != null && had.revision() == revision && had.wiring() == how) return had.circuits();
+        AntennaStore antennaStore = level == null ? null : AntennaStore.of(level);
+        long antennaRevision = antennaStore == null ? -1 : antennaStore.revision();
+        if (had != null && had.revision() == revision && had.antennas() == antennaRevision && had.wiring() == how) {
+            return had.circuits();
+        }
         Map<UUID, TreeMap<ModuleNode.Id, ModuleNode>> bySite = new HashMap<>();
         byPos.forEach((at, entry) -> {
             if (entry.site() == null) return;
@@ -287,10 +333,21 @@ public final class RackModuleStore extends SavedData {
             }
         });
         Map<UUID, SiteCircuit> circuits = new HashMap<>();
-        bySite.forEach((site, nodes) -> circuits.put(site, SiteCircuit.build(how,
-                new SiteWiring.Layout(site, new ArrayList<>(nodes.values()), wiringOf(site)))));
-        SiteCircuits built = new SiteCircuits(circuits);
-        cached = new CachedCircuits(revision, how, built);
+        Map<UUID, BlockPos> bases = new HashMap<>();
+        bySite.forEach((site, nodes) -> {
+            circuits.put(site, SiteCircuit.build(how,
+                    new SiteWiring.Layout(site, new ArrayList<>(nodes.values()), wiringOf(site))));
+            if (antennaStore == null) return;
+            for (Wire wire : wiresOf(site)) {
+                for (Wire.End end : List.of(wire.from(), wire.to())) {
+                    if (!end.isAntenna()) continue;
+                    UUID id = antennaStore.idAt(end.antenna());
+                    if (id != null) bases.put(id, end.antenna());
+                }
+            }
+        });
+        SiteCircuits built = new SiteCircuits(circuits, bases);
+        cached = new CachedCircuits(revision, antennaRevision, how, built);
         return built;
     }
 

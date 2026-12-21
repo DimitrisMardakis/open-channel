@@ -92,6 +92,10 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
         this.transmitter = transmitter;
         setChanged();
         write();
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(),
+                    net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+        }
     }
 
     @Override
@@ -281,6 +285,17 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
             tag.putLong(TAG_TRANSMITTER, transmitter.rack().asLong());
             tag.putInt(TAG_TRANSMITTER_BAY, transmitter.bay());
         }
+    }
+
+    @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        return saveCustomOnly(registries);
+    }
+
+    @Override
+    public net.minecraft.network.protocol.Packet<net.minecraft.network.protocol.game.ClientGamePacketListener>
+            getUpdatePacket() {
+        return net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket.create(this);
     }
 
     @Override

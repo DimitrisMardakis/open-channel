@@ -162,7 +162,7 @@ public final class ControllerBindingTests {
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aControllerNeedsABaseWiredToItsOwnSite(GameTestHelper helper) {
+    public static void aControllerBringsABaseWithNoLandlineOntoItsSite(GameTestHelper helper) {
         tower(helper, FOOT, 3);
         Checks.mainframe(helper, CABINET);
         helper.setBlock(RACK, ModBlocks.EQUIPMENT_RACK.get());
@@ -170,20 +170,19 @@ public final class ControllerBindingTests {
         check(helper, rack.insert(0, controller()), "a controller unit is fitted");
         helper.runAfterDelay(10, () -> {
             check(helper, base(helper, FOOT).cabled() == null, "no landline, so the base is off the site");
-            check(helper, bind(helper, RACK, 0, FOOT) == AntennaController.Result.WRONG_SITE,
-                    "a base off the rack's site is refused");
             check(helper, bind(helper, RACK, 0, FOOT.above(10)) == AntennaController.Result.BASE_GONE,
                     "a place with no base is refused");
-            check(helper, AntennaController.bound(rack.moduleAt(0)) == null, "no binding was kept");
-            helper.setBlock(CABLE, ModBlocks.SHIELDED_LANDLINE.get());
-            helper.runAfterDelay(10, () -> {
-                check(helper, base(helper, FOOT).cabled() != null, "the base finds the mainframe now");
-                check(helper, bind(helper, RACK, 0, FOOT) == AntennaController.Result.DONE,
-                        "once wired to the site it binds");
-                check(helper, helper.absolutePos(FOOT).equals(AntennaController.bound(rack.moduleAt(0))),
-                        "and the unit points at the base");
-                helper.succeed();
-            });
+            check(helper, bind(helper, RACK, 0, FOOT) == AntennaController.Result.DONE,
+                    "the controller's cable binds the lone base");
+            check(helper, helper.absolutePos(FOOT).equals(AntennaController.bound(rack.moduleAt(0))),
+                    "and the unit points at the base");
+            check(helper, rack.siteId() != null && base(helper, FOOT).cabled() != null
+                            && rack.siteId().equals(base(helper, FOOT).cabled().siteId()),
+                    "which joins the rack's site through that cable");
+            check(helper, AntennaController.clear(helper.getLevel(), helper.absolutePos(RACK), 0)
+                    == AntennaController.Result.DONE, "clearing the binding");
+            check(helper, base(helper, FOOT).cabled() == null, "takes the base back off the site");
+            helper.succeed();
         });
     }
 
@@ -351,6 +350,8 @@ public final class ControllerBindingTests {
             check(helper, other != null && other.siteList() && other.frequencies().contains(A)
                             && !other.everything(),
                     "the other base shares the site list");
+            check(helper, AntennaController.clear(helper.getLevel(), helper.absolutePos(RACK), 0)
+                    == AntennaController.Result.DONE, "the controller lets go, so only the landline holds it");
 
             helper.setBlock(CABLE, Blocks.AIR);
             helper.runAfterDelay(10, () -> {

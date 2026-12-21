@@ -1,5 +1,6 @@
 package dev.openchannel.block;
 
+import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.signal.Antenna;
@@ -13,6 +14,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
+import java.util.UUID;
 
 public class AntennaBaseBlockEntity extends BlockEntity {
     private static final String TAG_HEIGHT = "height";
@@ -43,10 +45,18 @@ public class AntennaBaseBlockEntity extends BlockEntity {
         return cabled;
     }
 
+    @Nullable
+    private Antenna.Cabled siteNow() {
+        Antenna.Cabled wired = Landline.traceFrom(level, level.dimension(), worldPosition);
+        if (wired != null || !(level instanceof ServerLevel server)) return wired;
+        UUID patched = RackModuleStore.of(server).patchedSiteOf(worldPosition);
+        return patched == null ? null : new Antenna.Cabled(patched, Feeder.NONE, 0);
+    }
+
     public void remeasure() {
         if (level == null || level.isClientSide) return;
         LatticeTower.Measure now = LatticeTower.measure(level, worldPosition);
-        Antenna.Cabled wired = Landline.traceFrom(level, level.dimension(), worldPosition);
+        Antenna.Cabled wired = siteNow();
         if (now.counted() != height || now.feeder() != feeder || !Objects.equals(wired, cabled)) {
             height = now.counted();
             feeder = now.feeder();
@@ -58,7 +68,7 @@ public class AntennaBaseBlockEntity extends BlockEntity {
 
     public void remeasureIfMoved() {
         if (level == null || level.isClientSide) return;
-        Antenna.Cabled wired = Landline.traceFrom(level, level.dimension(), worldPosition);
+        Antenna.Cabled wired = siteNow();
         if (Objects.equals(wired, cabled)) return;
         cabled = wired;
         setChanged();

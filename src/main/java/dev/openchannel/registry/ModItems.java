@@ -3,7 +3,9 @@ package dev.openchannel.registry;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.LatticeCable;
 import dev.openchannel.item.HandheldRadioItem;
+import dev.openchannel.item.PatchCableItem;
 import dev.openchannel.item.TestCableItem;
+import dev.openchannel.rack.AntennaController;
 import dev.openchannel.rack.ModuleBehaviour;
 import dev.openchannel.rack.ModuleSize;
 import dev.openchannel.rack.RackModuleItem;
@@ -30,6 +32,8 @@ public final class ModItems {
             properties -> new TestCableItem(properties, LatticeCable.SHIELDED));
     public static final DeferredItem<TestCableItem> TEST_CABLE_HARDLINE = ITEMS.registerItem("test_cable_hardline",
             properties -> new TestCableItem(properties, LatticeCable.HARDLINE));
+    public static final DeferredItem<PatchCableItem> PATCH_CABLE = ITEMS.registerItem("patch_cable",
+            PatchCableItem::new);
 
     public static final List<DeferredItem<RackModuleItem>> RACK_MODULES = new ArrayList<>();
 
@@ -39,7 +43,7 @@ public final class ModItems {
     public static final DeferredItem<RackModuleItem> ROBOT_VOICE =
             module("robot_voice", ModuleSize.HALF, RobotVoice.behaviour());
     public static final DeferredItem<RackModuleItem> ANTENNA_CONTROLLER =
-            module("antenna_controller", ModuleSize.HALF);
+            module("antenna_controller", ModuleSize.HALF, AntennaController.behaviour());
     public static final DeferredItem<RackModuleItem> TRANSMITTER =
             module("transmitter", ModuleSize.HALF, Transmitter.behaviour());
 

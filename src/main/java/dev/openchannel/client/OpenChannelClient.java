@@ -36,6 +36,9 @@ public final class OpenChannelClient {
         modBus.addListener(net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers.class,
                 event -> event.registerBlockEntityRenderer(dev.openchannel.registry.ModBlocks.RACK_BLOCK_ENTITY.get(),
                         RackRenderer::new));
+        modBus.addListener(net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers.class,
+                event -> event.registerBlockEntityRenderer(
+                        dev.openchannel.registry.ModBlocks.STATION_BLOCK_ENTITY.get(), StationRenderer::new));
 
         HandheldRadioItem.frequencyScreenOpener = OpenChannelClient::openHandheldWindow;
         RadioBlock.windowOpener = (pos, player) -> openPlacedWindow(pos);

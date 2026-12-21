@@ -45,6 +45,19 @@ public class StationBlock extends BaseEntityBlock {
     }
 
     @Override
+    protected net.minecraft.world.ItemInteractionResult useItemOn(net.minecraft.world.item.ItemStack held,
+                                                                   BlockState state, Level level, BlockPos pos,
+                                                                   Player player,
+                                                                   net.minecraft.world.InteractionHand hand,
+                                                                   BlockHitResult hit) {
+        if (!(held.getItem() instanceof dev.openchannel.item.PatchCableItem)) {
+            return net.minecraft.world.ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        }
+        held.useOn(new net.minecraft.world.item.context.UseOnContext(player, hand, hit));
+        return net.minecraft.world.ItemInteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
                                                BlockHitResult hit) {
         if (player instanceof ServerPlayer server && level.getBlockEntity(pos) instanceof StationBlockEntity station) {

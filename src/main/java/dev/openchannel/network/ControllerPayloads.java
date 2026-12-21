@@ -29,43 +29,6 @@ public final class ControllerPayloads {
 
     private ControllerPayloads() {}
 
-    public record Bind(BlockPos at, int bay, BlockPos base) implements CustomPacketPayload {
-        public static final Type<Bind> TYPE = new Type<>(OpenChannel.id("controller_bind"));
-        public static final StreamCodec<ByteBuf, Bind> STREAM_CODEC = StreamCodec.composite(
-                BlockPos.STREAM_CODEC, Bind::at,
-                ByteBufCodecs.VAR_INT, Bind::bay,
-                BlockPos.STREAM_CODEC, Bind::base,
-                Bind::new);
-
-        @Override
-        public Type<Bind> type() { return TYPE; }
-
-        static void handle(Bind payload, IPayloadContext context) {
-            ServerPlayer player = editable(context, payload.at(), payload.bay());
-            if (player == null) return;
-            report(context, AntennaController.bind(player.serverLevel(), payload.at(), payload.bay(), payload.base()),
-                    payload.at(), payload.bay());
-        }
-    }
-
-    public record Clear(BlockPos at, int bay) implements CustomPacketPayload {
-        public static final Type<Clear> TYPE = new Type<>(OpenChannel.id("controller_clear"));
-        public static final StreamCodec<ByteBuf, Clear> STREAM_CODEC = StreamCodec.composite(
-                BlockPos.STREAM_CODEC, Clear::at,
-                ByteBufCodecs.VAR_INT, Clear::bay,
-                Clear::new);
-
-        @Override
-        public Type<Clear> type() { return TYPE; }
-
-        static void handle(Clear payload, IPayloadContext context) {
-            ServerPlayer player = editable(context, payload.at(), payload.bay());
-            if (player == null) return;
-            report(context, AntennaController.clear(player.serverLevel(), payload.at(), payload.bay()),
-                    payload.at(), payload.bay());
-        }
-    }
-
     public record SetMode(BlockPos at, int bay, AntennaMode mode) implements CustomPacketPayload {
         public static final Type<SetMode> TYPE = new Type<>(OpenChannel.id("controller_mode"));
         public static final StreamCodec<ByteBuf, SetMode> STREAM_CODEC = StreamCodec.composite(

@@ -2,6 +2,7 @@ package dev.openchannel.rack;
 
 public final class RackBays {
     public static final int COUNT = 4;
+    public static final int PIXELS = 16 / COUNT;
 
     private RackBays() {}
 

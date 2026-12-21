@@ -66,6 +66,14 @@ public final class PatchCableTests {
 
     private PatchCableTests() {}
 
+    private static ModuleBehaviour oneWayGain(double db) {
+        return ModuleBehaviour.builder()
+                .input("in", 3f, 1.5f)
+                .output("out", 13f, 1.5f)
+                .signal((in, config) -> in.plusDb(db))
+                .build();
+    }
+
     private static ModuleBehaviour gain(double db) {
         return ModuleBehaviour.builder().signal((in, config) -> in.plusDb(db)).build();
     }
@@ -100,8 +108,8 @@ public final class PatchCableTests {
     @GameTest(template = "empty")
     public static void modulesLayOutTheirOwnPortsAndPlainOnesGetADefault(GameTestHelper helper) {
         ModuleBehaviour plain = ModuleBehaviour.NONE;
-        check(helper, plain.ports().size() == 2 && plain.inputs() == 1 && plain.outputs() == 1,
-                "a plain module has one input and one output: " + plain.ports());
+        check(helper, plain.ports().size() == 2 && plain.ports().stream().allMatch(p -> p.type() == Port.Type.JACK),
+                "a plain module has two jacks, A and B: " + plain.ports());
         ModuleBehaviour controller = AntennaController.behaviour();
         Port jack = controller.ports().get(portIndex(controller, "Antenna"));
         check(helper, jack.type() == Port.Type.JACK && jack.in() == AntennaController.JACK_IN
@@ -154,7 +162,7 @@ public final class PatchCableTests {
             Cabling.ModulePort out = port(helper, 0, transmitter, "RF");
             Cabling.ModulePort rf = port(helper, 2, controller, "RF");
             Cabling.ModulePort aerial = port(helper, 2, controller, "Antenna");
-            Cabling.ModulePort txIn = port(helper, 0, transmitter, "Audio in");
+            Cabling.ModulePort txIn = port(helper, 0, transmitter, "Audio");
             check(helper, Cabling.connect(helper.getLevel(), rf, out) == Cabling.Result.DONE,
                     "two RF jacks join, whichever end goes first");
             ModuleNode.Id tx = new ModuleNode.Id(helper.absolutePos(RACK), 0);
@@ -239,7 +247,7 @@ public final class PatchCableTests {
     @GameTest(template = "empty")
     public static void aSignalOnlyFlowsFromTheAntennaItCameInOnToTheOnesCabledOut(GameTestHelper helper) {
         BlockPos a = new BlockPos(0, 64, 0), b = new BlockPos(100, 64, 0);
-        ModuleNode amp = node(1, gain(3));
+        ModuleNode amp = node(1, oneWayGain(3));
         ModuleNode controller = node(0, AntennaController.behaviour());
         SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(controller, amp), List.of(
                 AntennaController.jackWire(controller.id(), a),
@@ -276,7 +284,7 @@ public final class PatchCableTests {
         check(helper, transmitter != null, "found a part-strength spot near A");
         float[] plain = bare.reachFrom(List.of(transmitter), F);
 
-        ModuleNode amp = node(0, gain(3));
+        ModuleNode amp = node(0, oneWayGain(3));
         SiteCircuit aToB = new SiteCircuit(site, List.of(amp), List.of(
                 Wire.of(Wire.End.antennaAt(baseA), Wire.End.of(amp.id(), 0)),
                 Wire.of(Wire.End.of(amp.id(), 0), Wire.End.antennaAt(baseB))));
@@ -346,7 +354,7 @@ public final class PatchCableTests {
             var studio = (dev.openchannel.station.StationBlockEntity) helper.getBlockEntity(studioAt);
             Cabling.Station output = new Cabling.Station(helper.absolutePos(studioAt));
             ModuleBehaviour transmitter = Transmitter.behaviour(), controller = AntennaController.behaviour();
-            Cabling.ModulePort audioIn = port(helper, 0, transmitter, "Audio in");
+            Cabling.ModulePort audioIn = port(helper, 0, transmitter, "Audio");
             ModuleNode.Id tx = new ModuleNode.Id(helper.absolutePos(RACK), 0);
             check(helper, Cabling.connect(helper.getLevel(), output, new Cabling.Base(helper.absolutePos(FOOT)))
                     == Cabling.Result.NOT_TRANSMITTER, "a station feeds a module, not a tower");
@@ -489,11 +497,11 @@ public final class PatchCableTests {
             ModuleBehaviour robot = dev.openchannel.rack.modules.RobotVoice.behaviour();
             Cabling.Station output = new Cabling.Station(helper.absolutePos(studioAt));
             ModuleNode.Id tx = new ModuleNode.Id(helper.absolutePos(RACK), 0);
-            check(helper, Cabling.connect(helper.getLevel(), output, portAt(helper, upper, 0, robot, "in 1"))
+            check(helper, Cabling.connect(helper.getLevel(), output, portAt(helper, upper, 0, robot, "A"))
                     == Cabling.Result.DONE, "the station plugs into the robot voice's input");
             check(helper, studio.transmitter() == null, "which isn't a transmitter yet");
-            check(helper, Cabling.connect(helper.getLevel(), portAt(helper, upper, 0, robot, "out 1"),
-                    port(helper, 0, transmitter, "Audio in")) == Cabling.Result.DONE, "robot voice into the transmitter");
+            check(helper, Cabling.connect(helper.getLevel(), portAt(helper, upper, 0, robot, "B"),
+                    port(helper, 0, transmitter, "Audio")) == Cabling.Result.DONE, "robot voice into the transmitter");
             check(helper, tx.equals(studio.transmitter()), "so the station now feeds that transmitter");
             check(helper, Cabling.connect(helper.getLevel(), port(helper, 0, transmitter, "RF"),
                     port(helper, 2, controller, "RF")) == Cabling.Result.DONE, "transmitter to controller");
@@ -503,7 +511,7 @@ public final class PatchCableTests {
             check(helper, !feed.antennas().isEmpty(), "the station goes on air");
             check(helper, feed.audio().stream().anyMatch(step -> step.item().equals(OpenChannel.id("robot_voice"))),
                     "through the robot voice: " + feed.audio());
-            check(helper, Cabling.unplug(helper.getLevel(), portAt(helper, upper, 0, robot, "out 1")) == 1,
+            check(helper, Cabling.unplug(helper.getLevel(), portAt(helper, upper, 0, robot, "B")) == 1,
                     "unplugging the robot voice from the transmitter");
             check(helper, studio.transmitter() == null, "takes the station back off it");
             helper.succeed();

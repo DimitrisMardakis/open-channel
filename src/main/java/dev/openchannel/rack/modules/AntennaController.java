@@ -68,6 +68,7 @@ public final class AntennaController {
                 .jack("RF", 3f, 3.5f)
                 .jack("Antenna", 13f, 3.5f)
                 .routing((port, in, config, out) -> out.emit(port == JACK_IN ? RF_OUT : JACK_OUT, in))
+                .unchained()
                 .build();
     }
 

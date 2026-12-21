@@ -69,15 +69,15 @@ public final class Cabling {
     }
 
     private static boolean transmitterAudioIn(Resolved end) {
-        return Transmitter.isTransmitter(end.stack()) && end.port().type() == Port.Type.IN;
+        return Transmitter.isTransmitter(end.stack()) && end.port().takesIn() && end.port().in() == Transmitter.AUDIO_IN;
     }
 
     private static boolean transmitterRf(Resolved end) {
-        return Transmitter.isTransmitter(end.stack()) && end.port().type() == Port.Type.JACK;
+        return Transmitter.isTransmitter(end.stack()) && end.port().sendsOut() && end.port().out() == Transmitter.RF_OUT;
     }
 
     private static boolean receiverRf(Resolved end) {
-        return Receiver.isReceiver(end.stack()) && end.port().type() == Port.Type.JACK;
+        return Receiver.isReceiver(end.stack()) && end.port().takesIn() && end.port().in() == Receiver.RF_IN;
     }
 
     private static boolean diplexerBranch(Resolved end) {
@@ -87,7 +87,7 @@ public final class Cabling {
 
     private static boolean receiverFits(Resolved receiver, Resolved other) {
         if (receiverRf(receiver)) return controllerRf(other) || diplexerBranch(other);
-        return Transmitter.isTransmitter(other.stack()) && other.port().type() == Port.Type.IN;
+        return other.port().takesIn();
     }
 
     private static boolean diplexerFits(Resolved diplexer, Resolved other) {

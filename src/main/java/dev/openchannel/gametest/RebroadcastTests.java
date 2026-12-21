@@ -97,6 +97,12 @@ public final class RebroadcastTests {
         check(helper, result == Cabling.Result.DONE, what + ": " + result);
     }
 
+    private static List<SiteCircuits.Translator> translatorsHere(GameTestHelper helper) {
+        UUID site = MainframeBlock.siteIdAt(helper.getLevel().dimension(), helper.absolutePos(CABINET));
+        return RackModuleStore.of(helper.getLevel()).circuits().translators().stream()
+                .filter(translator -> translator.site().equals(site)).toList();
+    }
+
     @GameTest(template = "empty")
     public static void aReceiverIsTunedLikeARadioBlock(GameTestHelper helper) {
         RackBlockEntity rack = rack(helper, LOWER);
@@ -134,7 +140,7 @@ public final class RebroadcastTests {
             ModuleRadio.stateOf(upper, 0).setFrequency(SEND);
             ModuleBehaviour receiver = Receiver.behaviour(), transmitter = Transmitter.behaviour();
             ModuleBehaviour controller = AntennaController.behaviour();
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, LOWER, 0, receiver, "Audio out"),
+            check(helper, Cabling.connect(helper.getLevel(), port(helper, LOWER, 0, receiver, "Audio"),
                     new Cabling.Base(helper.absolutePos(NEAR_FOOT))) == Cabling.Result.RECEIVER_SIDES,
                     "a receiver doesn't cable to a tower");
             check(helper, Cabling.connect(helper.getLevel(), port(helper, LOWER, 0, receiver, "RF"),
@@ -144,18 +150,18 @@ public final class RebroadcastTests {
                     "listening controller to the near tower");
             cable(helper, port(helper, LOWER, 2, controller, "RF"), port(helper, LOWER, 0, receiver, "RF"),
                     "listening controller to the receiver");
-            cable(helper, port(helper, LOWER, 0, receiver, "Audio out"), port(helper, UPPER, 0, transmitter, "Audio in"),
+            cable(helper, port(helper, LOWER, 0, receiver, "Audio"), port(helper, UPPER, 0, transmitter, "Audio"),
                     "receiver into the transmitter");
             cable(helper, port(helper, UPPER, 0, transmitter, "RF"), port(helper, UPPER, 2, controller, "RF"),
                     "transmitter to the sending controller");
             cable(helper, port(helper, UPPER, 2, controller, "Antenna"), new Cabling.Base(helper.absolutePos(FAR_FOOT)),
                     "sending controller to the far tower");
             check(helper, Cabling.connect(helper.getLevel(), new Cabling.Station(helper.absolutePos(studioAt)),
-                    port(helper, UPPER, 0, transmitter, "Audio in")) == Cabling.Result.PORT_IN_USE,
+                    port(helper, UPPER, 0, transmitter, "Audio")) == Cabling.Result.PORT_IN_USE,
                     "a station can't share the transmitter's input with the receiver");
 
             var antennas = dev.openchannel.radio.AntennaStore.of(helper.getLevel());
-            List<SiteCircuits.Translator> translators = RackModuleStore.of(helper.getLevel()).circuits().translators();
+            List<SiteCircuits.Translator> translators = translatorsHere(helper);
             check(helper, translators.size() == 1, "one rebroadcast chain: " + translators);
             SiteCircuits.Translator found = translators.getFirst();
             check(helper, found.hears().equals(HEAR) && found.sends().equals(SEND),
@@ -165,6 +171,12 @@ public final class RebroadcastTests {
                     "listening on the near tower, sending from the far one");
             UUID site = MainframeBlock.siteIdAt(helper.getLevel().dimension(), helper.absolutePos(CABINET));
             check(helper, site.equals(found.site()), "on the mainframe's site");
+            Cabling.ModulePort rxAudio = port(helper, LOWER, 0, receiver, "Audio");
+            check(helper, Cabling.unplug(helper.getLevel(), rxAudio) == 1, "unplugging the audio cable");
+            check(helper, translatorsHere(helper).isEmpty(), "ends the rebroadcast");
+            cable(helper, port(helper, UPPER, 0, transmitter, "Audio"), rxAudio, "cabled again, transmitter end first");
+            check(helper, translatorsHere(helper).size() == 1,
+                    "and the audio jacks work whichever end went in first");
             helper.succeed();
         });
     }
@@ -290,7 +302,7 @@ public final class RebroadcastTests {
                     "with no transmitter the station has no frequency to send on");
             ModuleRadio.stateOf(lower, 0).setFrequency(SEND);
             cable(helper, new Cabling.Station(helper.absolutePos(studioAt)),
-                    port(helper, LOWER, 0, Transmitter.behaviour(), "Audio in"), "station into the transmitter");
+                    port(helper, LOWER, 0, Transmitter.behaviour(), "Audio"), "station into the transmitter");
             Station airing = Transmitter.onAir(helper.getLevel(), studio.station());
             check(helper, airing.frequency().equals(SEND),
                     "the station goes out on the transmitter's frequency: " + airing.frequency());
@@ -299,6 +311,50 @@ public final class RebroadcastTests {
                     .equals(Frequency.ofHundredths(9500)), "and follows the transmitter when it's retuned");
             check(helper, Frequency.ofHundredths(9500).equals(Transmitter.sendingOn(helper.getLevel(),
                     studio.transmitter())), "which is what the station screen shows");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void aReceiversSignalCanBeShapedBeforeItIsResent(GameTestHelper helper) {
+        tower(helper, NEAR_FOOT);
+        tower(helper, FAR_FOOT);
+        Checks.mainframe(helper, CABINET);
+        RackBlockEntity lower = rack(helper, LOWER), upper = rack(helper, UPPER), top = rack(helper, TOP);
+        lower.insert(0, new ItemStack(ModItems.RECEIVER.get()));
+        lower.insert(2, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
+        upper.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
+        upper.insert(2, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
+        top.insert(0, new ItemStack(ModItems.ROBOT_VOICE.get()));
+        helper.runAfterDelay(10, () -> {
+            ModuleRadio.stateOf(lower, 0).setFrequency(HEAR);
+            ModuleRadio.stateOf(upper, 0).setFrequency(SEND);
+            ModuleBehaviour receiver = Receiver.behaviour(), transmitter = Transmitter.behaviour();
+            ModuleBehaviour controller = AntennaController.behaviour();
+            ModuleBehaviour robot = dev.openchannel.rack.modules.RobotVoice.behaviour();
+            cable(helper, port(helper, LOWER, 2, controller, "Antenna"), new Cabling.Base(helper.absolutePos(NEAR_FOOT)),
+                    "listening controller to the near tower");
+            cable(helper, port(helper, LOWER, 2, controller, "RF"), port(helper, LOWER, 0, receiver, "RF"),
+                    "listening controller to the receiver");
+            cable(helper, port(helper, LOWER, 0, receiver, "Audio"), port(helper, TOP, 0, robot, "A"),
+                    "receiver into the robot voice");
+            cable(helper, port(helper, TOP, 0, robot, "B"), port(helper, UPPER, 0, transmitter, "Audio"),
+                    "robot voice into the transmitter");
+            cable(helper, port(helper, UPPER, 0, transmitter, "RF"), port(helper, UPPER, 2, controller, "RF"),
+                    "transmitter to the sending controller");
+            cable(helper, port(helper, UPPER, 2, controller, "Antenna"), new Cabling.Base(helper.absolutePos(FAR_FOOT)),
+                    "sending controller to the far tower");
+            List<SiteCircuits.Translator> translators = translatorsHere(helper);
+            check(helper, translators.size() == 1, "the chain still rebroadcasts: " + translators);
+            SiteCircuits.Translator found = translators.getFirst();
+            check(helper, found.transmitter().equals(new ModuleNode.Id(helper.absolutePos(UPPER), 0))
+                    && found.sends().equals(SEND), "through the transmitter after the robot voice");
+            check(helper, found.audio().stream().anyMatch(step -> step.item().equals(OpenChannel.id("robot_voice"))),
+                    "and what goes out has been through the robot voice: " + found.audio());
+            check(helper, Cabling.unplug(helper.getLevel(), port(helper, TOP, 0, robot, "B")) == 1,
+                    "unplugging the robot voice from the transmitter");
+            check(helper, translatorsHere(helper).isEmpty(),
+                    "breaks the rebroadcast");
             helper.succeed();
         });
     }

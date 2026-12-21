@@ -254,14 +254,14 @@ public final class RackModuleStore extends SavedData {
         for (Cables.Plug plug : across(wires, controller, behaviour.input(AntennaController.RF_IN))) {
             ItemStack stack = moduleOf(plug);
             if (stack != null && Diplexer.isDiplexer(stack)
-                    && plug.is(plug.node(), diplexer.output(Diplexer.TO_CONTROLLER))) {
+                    && plug.is(plug.node(), diplexer.output(Diplexer.COMMON))) {
                 return plug.node();
             }
         }
         for (Cables.Plug plug : across(wires, controller, behaviour.output(AntennaController.RF_OUT))) {
             ItemStack stack = moduleOf(plug);
             if (stack != null && Diplexer.isDiplexer(stack)
-                    && plug.is(plug.node(), diplexer.input(Diplexer.FROM_CONTROLLER))) {
+                    && plug.is(plug.node(), diplexer.input(Diplexer.COMMON))) {
                 return plug.node();
             }
         }
@@ -312,7 +312,7 @@ public final class RackModuleStore extends SavedData {
             boolean branch = plug.is(plug.node(), diplexer.output(Diplexer.BRANCH_A))
                     || plug.is(plug.node(), diplexer.output(Diplexer.BRANCH_B));
             if (Diplexer.isDiplexer(stack) && branch) {
-                for (Cables.Plug in : across(wires, plug.node(), diplexer.input(Diplexer.FROM_CONTROLLER))) {
+                for (Cables.Plug in : across(wires, plug.node(), diplexer.input(Diplexer.COMMON))) {
                     ItemStack source = moduleOf(in);
                     if (source != null && AntennaController.isController(source) && in.is(in.node(), rfOut)) {
                         return baseFedBy(site, in.node());
@@ -322,6 +322,8 @@ public final class RackModuleStore extends SavedData {
         }
         return null;
     }
+
+    private static final double CLEAR_MARGIN_DB = 12.0;
 
     private List<SiteCircuits.Translator> translatorsOn(UUID site, AntennaStore antennas) {
         List<SiteCircuits.Translator> out = new ArrayList<>();
@@ -333,16 +335,22 @@ public final class RackModuleStore extends SavedData {
             BlockPos hearing = listeningBase(site, receiver);
             UUID listensOn = hearing == null ? null : antennas.idAt(hearing);
             if (listensOn == null) continue;
+            List<ModuleNode.Id> starts = new ArrayList<>();
             for (Cables.Plug plug : across(wires, receiver, audioOut)) {
-                ItemStack stack = moduleOf(plug);
-                if (stack == null || !Transmitter.isTransmitter(stack) || !ModuleRadio.isOn(stack)) continue;
-                ModuleNode.Id transmitter = plug.node();
-                Transmitter.Route route = routeOf(transmitter);
-                UUID sendsFrom = route.base() == null ? null : antennas.idAt(route.base());
-                if (route.status() != Transmitter.Status.ON_AIR || sendsFrom == null) continue;
-                out.add(new SiteCircuits.Translator(site, receiver, ModuleRadio.frequencyOf(found.stack()), listensOn,
-                        transmitter, ModuleRadio.frequencyOf(stack), sendsFrom));
+                if (plug.module()) starts.add(plug.node());
             }
+            StationPath path = transmitterFrom(wires, starts);
+            ItemStack stack = path == null ? null : moduleAt(path.transmitter());
+            if (stack == null || !ModuleRadio.isOn(stack)) continue;
+            Frequency hears = ModuleRadio.frequencyOf(found.stack());
+            RackSignal shaped = ModuleChain.of(path.before()).run(RackSignal.of(hears,
+                    dev.openchannel.radio.BandPlan.DEFAULT.band(hears).modulation(), CLEAR_MARGIN_DB));
+            if (shaped == null) continue;
+            Transmitter.Route route = routeOf(path.transmitter());
+            UUID sendsFrom = route.base() == null ? null : antennas.idAt(route.base());
+            if (route.status() != Transmitter.Status.ON_AIR || sendsFrom == null) continue;
+            out.add(new SiteCircuits.Translator(site, receiver, hears, listensOn, path.transmitter(),
+                    ModuleRadio.frequencyOf(stack), sendsFrom, shaped.pitch(), Transmitter.audioOf(path.before())));
         }
         return out;
     }
@@ -367,11 +375,19 @@ public final class RackModuleStore extends SavedData {
     @Nullable
     public StationPath stationPath(UUID site, BlockPos station) {
         List<Wire> wires = wiresOf(site);
+        List<ModuleNode.Id> starts = new ArrayList<>();
+        for (Wire wire : wires) {
+            if (wire.fromStation(station) && wire.to().module()) starts.add(wire.to().node());
+        }
+        return transmitterFrom(wires, starts);
+    }
+
+    @Nullable
+    private StationPath transmitterFrom(List<Wire> wires, List<ModuleNode.Id> starts) {
         java.util.Map<ModuleNode.Id, ModuleNode.Id> cameFrom = new java.util.HashMap<>();
         java.util.ArrayDeque<ModuleNode.Id> queue = new java.util.ArrayDeque<>();
-        for (Wire wire : wires) {
-            if (!wire.fromStation(station) || !wire.to().module()) continue;
-            if (cameFrom.putIfAbsent(wire.to().node(), wire.to().node()) == null) queue.add(wire.to().node());
+        for (ModuleNode.Id start : starts) {
+            if (cameFrom.putIfAbsent(start, start) == null) queue.add(start);
         }
         int steps = 0;
         while (!queue.isEmpty() && steps++ < Transmitter.MOST_STEPS) {

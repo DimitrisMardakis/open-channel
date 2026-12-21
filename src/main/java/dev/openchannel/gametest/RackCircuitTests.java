@@ -63,6 +63,14 @@ public final class RackCircuitTests {
         return SiteCircuit.build(BayOrderWiring.INSTANCE, new SiteWiring.Layout(site, List.of(nodes), new CompoundTag()));
     }
 
+    private static ModuleBehaviour oneWayGain(double db) {
+        return ModuleBehaviour.builder()
+                .input("in", 3f, 1.5f)
+                .output("out", 13f, 1.5f)
+                .signal((in, config) -> in.plusDb(db))
+                .build();
+    }
+
     private static ModuleBehaviour gain(double db) {
         return ModuleBehaviour.builder().signal((in, config) -> in.plusDb(db)).build();
     }
@@ -380,7 +388,7 @@ public final class RackCircuitTests {
     @GameTest(template = "empty")
     public static void aJackCabledToAPlainPortOnlyCarriesTheWayThatPortGoes(GameTestHelper helper) {
         BlockPos x = new BlockPos(0, 64, 0), y = new BlockPos(50, 64, 0);
-        ModuleNode jacks = node(0, twoJacks(3)), plain = node(1, gain(3));
+        ModuleNode jacks = node(0, twoJacks(3)), plain = node(1, oneWayGain(3));
         SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(jacks, plain), List.of(
                 Wire.of(Wire.End.antennaAt(x), Wire.End.of(jacks.id(), 0)),
                 Wire.of(Wire.End.of(jacks.id(), 1), Wire.End.of(plain.id(), 0)),
@@ -418,6 +426,34 @@ public final class RackCircuitTests {
                         Wire.of(Wire.End.of(diplexer.id(), 1), Wire.End.of(receiver.id(), 0))));
         check(helper, circuit.connects(tower, tower) == false,
                 "what the tower hears reaches the diplexer's branches but never comes back up it");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aPlainModulePassesSignalsBothWaysBetweenItsTwoJacks(GameTestHelper helper) {
+        BlockPos x = new BlockPos(0, 64, 0), y = new BlockPos(50, 64, 0);
+        ModuleNode amp = node(0, gain(3));
+        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(amp), List.of(
+                Wire.of(Wire.End.antennaAt(x), Wire.End.of(amp.id(), 0)),
+                Wire.of(Wire.End.of(amp.id(), 0), Wire.End.antennaAt(y))));
+        SiteCircuit.Pass outward = circuit.run(SIGNAL, x, y), back = circuit.run(SIGNAL, y, x);
+        check(helper, outward != null && outward.signal().marginDb() == 9.0, "A to B: " + outward);
+        check(helper, back != null && back.signal().marginDb() == 9.0, "and B back to A: " + back);
+        check(helper, circuit.run(SIGNAL, x, x) == null, "never straight back out the jack it came in");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void theSplitterFeedsAllFourOutputsAndAnyOutputFeedsItsInput(GameTestHelper helper) {
+        BlockPos in = new BlockPos(0, 64, 0), second = new BlockPos(50, 64, 0), fourth = new BlockPos(90, 64, 0);
+        ModuleNode splitter = node(0, dev.openchannel.rack.modules.FullBlockRack.behaviour());
+        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(splitter), List.of(
+                Wire.of(Wire.End.antennaAt(in), Wire.End.of(splitter.id(), 0)),
+                Wire.of(Wire.End.of(splitter.id(), 1), Wire.End.antennaAt(second)),
+                Wire.of(Wire.End.of(splitter.id(), 3), Wire.End.antennaAt(fourth))));
+        check(helper, circuit.connects(in, second) && circuit.connects(in, fourth), "the input reaches every output");
+        check(helper, circuit.connects(second, in) && circuit.connects(fourth, in), "and each output reaches the input");
+        check(helper, !circuit.connects(second, fourth), "but not each other");
         helper.succeed();
     }
 }

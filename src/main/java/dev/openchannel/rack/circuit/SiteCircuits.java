@@ -16,7 +16,17 @@ public record SiteCircuits(Map<UUID, SiteCircuit> bySite, Map<UUID, BlockPos> ba
     public static final SiteCircuits NONE = new SiteCircuits(Map.of());
 
     public record Translator(UUID site, ModuleNode.Id receiver, Frequency hears, UUID listensOn,
-                             ModuleNode.Id transmitter, Frequency sends, UUID sendsFrom) {}
+                             ModuleNode.Id transmitter, Frequency sends, UUID sendsFrom, float pitch,
+                             List<AudioStep> audio) {
+        public Translator {
+            audio = List.copyOf(audio);
+        }
+
+        public Translator(UUID site, ModuleNode.Id receiver, Frequency hears, UUID listensOn,
+                          ModuleNode.Id transmitter, Frequency sends, UUID sendsFrom) {
+            this(site, receiver, hears, listensOn, transmitter, sends, sendsFrom, 1f, List.of());
+        }
+    }
 
     public SiteCircuits {
         bySite = Map.copyOf(bySite);

@@ -215,7 +215,7 @@
   "message.openchannel.transmitter_wrong_site": "That module is on another site",
   "message.openchannel.transmitter_taken": "Another source already feeds that transmitter",
   "item.openchannel.patch_cable": "Patch Cable",
-  "tooltip.openchannel.cable_hint": "Right-click a port, then another port or an antenna base. Sneak-right-click to unplug.",
+  "tooltip.openchannel.cable_hint": "Look at a port to see its name. Right-click it, then another port, an antenna base or a station. Sneak-right-click to unplug.",
   "tooltip.openchannel.cable_pending": "One end is plugged in. Right-click the other end.",
   "message.openchannel.cable_no_port": "No port there",
   "message.openchannel.cable_started": "Plugged into %s - now right-click the other end",
@@ -237,9 +237,10 @@
   "item.openchannel.auto_tune_motor": "Auto-tune Motor Module",
   "message.openchannel.cable_tuner_sides": "A tuner's Line goes to the controller's Antenna jack, its Antenna to the base",
   "item.openchannel.receiver": "Receiver",
-  "message.openchannel.cable_receiver_sides": "A receiver's RF jack goes to a controller's RF jack or a diplexer branch, its Audio out to a transmitter's Audio in",
+  "message.openchannel.cable_receiver_sides": "A receiver's RF jack goes to a controller's RF jack or a diplexer branch",
   "item.openchannel.diplexer": "Diplexer",
   "message.openchannel.cable_diplexer_sides": "A diplexer's branches take transmitters' and receivers' RF jacks, its Common jack goes to a controller's RF jack",
   "screen.openchannel.station_frequency_from_transmitter": "Set on the transmitter module",
-  "screen.openchannel.station_no_transmitter_frequency": "Cable the station into a transmitter"
+  "screen.openchannel.station_no_transmitter_frequency": "Cable the station into a transmitter",
+  "message.openchannel.cable_hover": "%s"
 }

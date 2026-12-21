@@ -1,6 +1,5 @@
 package dev.openchannel.rack.circuit;
 
-import dev.openchannel.rack.Port;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -34,19 +33,12 @@ public final class ExplicitWiring implements SiteWiring {
         }
         List<ModuleNode> rest = new ArrayList<>();
         for (ModuleNode node : layout.nodes()) {
-            if (!patched.contains(node.id()) && !hasJack(node) && node.behaviour().chained()) rest.add(node);
+            if (!patched.contains(node.id()) && node.behaviour().chained()) rest.add(node);
         }
         List<Wire> out = new ArrayList<>(BayOrderWiring.INSTANCE.wire(
                 new Layout(layout.site(), rest, new CompoundTag())));
         out.addAll(explicit);
         return out;
-    }
-
-    private static boolean hasJack(ModuleNode node) {
-        for (Port port : node.behaviour().ports()) {
-            if (port.type() == Port.Type.JACK) return true;
-        }
-        return false;
     }
 
     public static List<Wire> read(CompoundTag wiring) {

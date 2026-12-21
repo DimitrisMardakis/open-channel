@@ -28,8 +28,12 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, @Nullab
     }
 
     public void process(int port, RackSignal in, ModuleConfig config, PortFunction.Outputs out) {
-        if (signal == null) out.emit(0, in);
+        if (signal == null) out.emit(passOn(port), in);
         else signal.process(port, in, config, out);
+    }
+
+    public int passOn(int arrived) {
+        return arrived >= 0 && arrived < outputs ? arrived : 0;
     }
 
     @Nullable
@@ -87,6 +91,8 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, @Nullab
         @Nullable
         private PortFunction signal;
         @Nullable
+        private SignalFunction simple;
+        @Nullable
         private AudioFunction audio;
         private final CompoundTag defaults = new CompoundTag();
         private boolean chained = true;
@@ -119,16 +125,22 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, @Nullab
             return this;
         }
 
+        public Builder jack(String name, float u, float v, int in, int out) {
+            placed.add(new Port(Port.Type.JACK, in, out, u, v, name));
+            nextIn = Math.max(nextIn, in + 1);
+            nextOut = Math.max(nextOut, out + 1);
+            return this;
+        }
+
         public Builder signal(SignalFunction function) {
-            this.signal = (port, in, config, out) -> {
-                RackSignal passed = function.apply(in, config);
-                if (passed != null) out.emit(0, passed);
-            };
+            this.simple = function;
+            this.signal = null;
             return this;
         }
 
         public Builder routing(PortFunction function) {
             this.signal = function;
+            this.simple = null;
             return this;
         }
 
@@ -144,7 +156,10 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, @Nullab
 
         public ModuleBehaviour build() {
             List<Port> ports = new ArrayList<>(placed);
-            if (placed.isEmpty()) {
+            if (placed.isEmpty() && inputs == 1 && outputs == 1) {
+                ports.add(new Port(Port.Type.JACK, 0, 1, 2.5f, DEFAULT_V, "A"));
+                ports.add(new Port(Port.Type.JACK, 1, 0, 13.5f, DEFAULT_V, "B"));
+            } else if (placed.isEmpty()) {
                 for (int i = 0; i < Math.max(1, inputs); i++) {
                     ports.add(new Port(Port.Type.IN, i, -1, 2.5f + i * SPACING, DEFAULT_V, "in " + (i + 1)));
                 }
@@ -152,7 +167,18 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, @Nullab
                     ports.add(new Port(Port.Type.OUT, -1, i, 13.5f - i * SPACING, DEFAULT_V, "out " + (i + 1)));
                 }
             }
-            return new ModuleBehaviour(inputs, outputs, ports, signal, audio, defaults, chained);
+            PortFunction routed = signal;
+            if (simple != null) {
+                SignalFunction function = simple;
+                int outs = Math.max(1, outputs);
+                for (Port port : ports) if (port.sendsOut()) outs = Math.max(outs, port.out() + 1);
+                int count = outs;
+                routed = (port, in, config, out) -> {
+                    RackSignal passed = function.apply(in, config);
+                    if (passed != null) out.emit(port >= 0 && port < count ? port : 0, passed);
+                };
+            }
+            return new ModuleBehaviour(inputs, outputs, ports, routed, audio, defaults, chained);
         }
     }
 }

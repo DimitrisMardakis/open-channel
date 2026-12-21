@@ -204,7 +204,9 @@ public final class RadioNetwork {
                             if (quality <= 0f) continue;
                             SiteCircuits.Effect sites = relay.circuits().across(arrival.hops(), translator.sends(),
                                     signal);
-                            best.merge(to, new LinkQuality(quality, sites.pitch(), sites.audio()),
+                            List<AudioStep> audio = new ArrayList<>(translator.audio());
+                            audio.addAll(sites.audio());
+                            best.merge(to, new LinkQuality(quality, sites.pitch() * translator.pitch(), audio),
                                     (a, b) -> a.quality() >= b.quality() ? a : b);
                         }
                     }

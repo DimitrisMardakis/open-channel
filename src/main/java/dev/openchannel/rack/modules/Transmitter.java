@@ -31,6 +31,7 @@ public final class Transmitter {
     public static final int MOST_STEPS = 64;
     public static final int AUDIO_IN = 0;
     public static final int RF_OUT = 0;
+    public static final int RF_IN = 1;
 
     public enum Status { NO_TRANSMITTER, NOT_WIRED, NO_BASE, ON_AIR }
 
@@ -50,8 +51,8 @@ public final class Transmitter {
 
     public static ModuleBehaviour behaviour() {
         return ModuleBehaviour.builder()
-                .input("Audio in", 3f, 3.5f)
-                .jack("RF", 13f, 3.5f)
+                .jack("Audio", 3f, 3.5f, AUDIO_IN, 1)
+                .jack("RF", 13f, 3.5f, RF_IN, RF_OUT)
                 .routing((port, in, config, out) -> {
                     if (port == AUDIO_IN) out.emit(RF_OUT, in);
                 })
@@ -97,7 +98,7 @@ public final class Transmitter {
                 if (stack == null || !(stack.getItem() instanceof RackModuleItem module)) continue;
                 if (Receiver.isReceiver(stack)) continue;
                 if (Diplexer.isDiplexer(stack)) {
-                    queue.add(new Leaving(to, module.behaviour().output(Diplexer.TO_CONTROLLER)));
+                    queue.add(new Leaving(to, module.behaviour().output(Diplexer.COMMON)));
                     continue;
                 }
                 if (AntennaController.isController(stack)) {
@@ -116,7 +117,7 @@ public final class Transmitter {
         return best;
     }
 
-    private static List<AudioStep> audioOf(List<ItemStack> stacks) {
+    public static List<AudioStep> audioOf(List<ItemStack> stacks) {
         List<AudioStep> out = new ArrayList<>();
         for (ItemStack stack : stacks) {
             if (!(stack.getItem() instanceof RackModuleItem module) || module.behaviour().audio() == null) continue;

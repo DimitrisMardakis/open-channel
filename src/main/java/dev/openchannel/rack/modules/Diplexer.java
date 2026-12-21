@@ -7,8 +7,7 @@ import net.minecraft.world.item.ItemStack;
 public final class Diplexer {
     public static final int BRANCH_A = 0;
     public static final int BRANCH_B = 1;
-    public static final int TO_CONTROLLER = 2;
-    public static final int FROM_CONTROLLER = 2;
+    public static final int COMMON = 2;
 
     private Diplexer() {}
 
@@ -18,13 +17,14 @@ public final class Diplexer {
                 .jack("B", 3f, 11f)
                 .jack("Common", 13f, 7.5f)
                 .routing((port, in, config, out) -> {
-                    if (port == FROM_CONTROLLER) {
+                    if (port == COMMON) {
                         out.emit(BRANCH_A, in);
                         out.emit(BRANCH_B, in);
                     } else {
-                        out.emit(TO_CONTROLLER, in);
+                        out.emit(COMMON, in);
                     }
                 })
+                .unchained()
                 .build();
     }
 

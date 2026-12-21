@@ -16,6 +16,7 @@ public class AntennaTunerModule {
                 .jack("Line", 3f, 3.5f)
                 .jack("Antenna", 13f, 3.5f)
                 .routing((port, in, config, out) -> out.emit(port == LINE ? ANTENNA : LINE, in))
+                .unchained()
                 .build();
     }
 

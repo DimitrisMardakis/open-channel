@@ -12,8 +12,8 @@ public final class Receiver {
 
     public static ModuleBehaviour behaviour() {
         return ModuleBehaviour.builder()
-                .output("Audio out", 13f, 3.5f)
-                .jack("RF", 3f, 3.5f)
+                .jack("RF", 3f, 3.5f, RF_IN, 1)
+                .jack("Audio", 13f, 3.5f, 1, AUDIO_OUT)
                 .routing((port, in, config, out) -> {})
                 .unchained()
                 .build();

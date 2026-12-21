@@ -33,6 +33,7 @@ public final class OpenChannelClient {
         modBus.addListener(OpenChannelClient::clientSetup);
         RadioControls.register(modBus);
         RadioHud.register(modBus);
+        CableHover.register();
         modBus.addListener(net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers.class,
                 event -> event.registerBlockEntityRenderer(dev.openchannel.registry.ModBlocks.RACK_BLOCK_ENTITY.get(),
                         RackRenderer::new));

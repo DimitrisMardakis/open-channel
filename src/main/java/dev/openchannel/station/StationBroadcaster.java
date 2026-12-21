@@ -199,7 +199,10 @@ public final class StationBroadcaster {
                 for (RadioNetwork.Link link : StationRouting.receivers(snapshot, relayed,
                         Transmitter.feedOf(home, relayed))) {
                     float quality = link.quality() * strength;
-                    if (quality > 0f) links.add(new RadioNetwork.Link(link.receiver(), quality, link.pitch(), link.audio()));
+                    if (quality <= 0f) continue;
+                    List<dev.openchannel.rack.circuit.AudioStep> audio = new ArrayList<>(translator.audio());
+                    audio.addAll(link.audio());
+                    links.add(new RadioNetwork.Link(link.receiver(), quality, link.pitch() * translator.pitch(), audio));
                 }
                 air(server, api, stations, snapshot, hearing, now, relayed, links, next);
             }

@@ -353,4 +353,54 @@ public final class RackCircuitTests {
                 "and so does a placed radio's speaker");
         helper.succeed();
     }
+
+    private static ModuleBehaviour twoJacks(double db) {
+        return ModuleBehaviour.builder()
+                .jack("A", 3f, 1.5f)
+                .jack("B", 13f, 1.5f)
+                .routing((port, in, config, out) -> out.emit(port == 0 ? 1 : 0, in.plusDb(db)))
+                .build();
+    }
+
+    @GameTest(template = "empty")
+    public static void aCableBetweenTwoJacksOrAJackAndATowerCarriesSignalsBothWays(GameTestHelper helper) {
+        BlockPos x = new BlockPos(0, 64, 0), y = new BlockPos(50, 64, 0);
+        ModuleNode first = node(0, twoJacks(3)), second = node(1, twoJacks(3));
+        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(first, second), List.of(
+                Wire.of(Wire.End.antennaAt(x), Wire.End.of(first.id(), 0)),
+                Wire.of(Wire.End.of(first.id(), 1), Wire.End.of(second.id(), 0)),
+                Wire.of(Wire.End.of(second.id(), 1), Wire.End.antennaAt(y))));
+        SiteCircuit.Pass outward = circuit.run(SIGNAL, x, y), back = circuit.run(SIGNAL, y, x);
+        check(helper, outward != null && outward.signal().marginDb() == 12.0, "x to y through both: " + outward);
+        check(helper, back != null && back.signal().marginDb() == 12.0, "and y back to x the same way: " + back);
+        check(helper, back.path().equals(List.of(second, first)), "visiting them in reverse");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aJackCabledToAPlainPortOnlyCarriesTheWayThatPortGoes(GameTestHelper helper) {
+        BlockPos x = new BlockPos(0, 64, 0), y = new BlockPos(50, 64, 0);
+        ModuleNode jacks = node(0, twoJacks(3)), plain = node(1, gain(3));
+        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(jacks, plain), List.of(
+                Wire.of(Wire.End.antennaAt(x), Wire.End.of(jacks.id(), 0)),
+                Wire.of(Wire.End.of(jacks.id(), 1), Wire.End.of(plain.id(), 0)),
+                Wire.of(Wire.End.of(plain.id(), 0), Wire.End.antennaAt(y))));
+        SiteCircuit.Pass outward = circuit.run(SIGNAL, x, y);
+        check(helper, outward != null && outward.signal().marginDb() == 12.0, "x to y works: " + outward);
+        check(helper, circuit.run(SIGNAL, y, x) == null, "but a plain input and output can't carry it back");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aSignalNeverComesStraightBackOutOfTheJackItEntered(GameTestHelper helper) {
+        BlockPos x = new BlockPos(0, 64, 0);
+        ModuleBehaviour single = ModuleBehaviour.builder().jack("J", 8f, 1.5f)
+                .signal((in, config) -> in.plusDb(3)).build();
+        ModuleNode echo = node(0, single);
+        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(echo), List.of(
+                Wire.of(Wire.End.of(echo.id(), 0), Wire.End.antennaAt(x))));
+        check(helper, circuit.cabled(x), "the jack is cabled to the tower");
+        check(helper, circuit.run(SIGNAL, x, x) == null, "but what the tower hears isn't bounced back up it");
+        helper.succeed();
+    }
 }

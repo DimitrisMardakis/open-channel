@@ -1,3 +1,3 @@
 {
-  "parent": "openchannel:block/antenna_tuner"
+  "parent": "openchannel:block/rack_module_full"
 }

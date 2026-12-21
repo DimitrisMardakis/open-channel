@@ -1,6 +1,6 @@
 package dev.openchannel.client;
 
-import dev.openchannel.rack.AntennaController;
+import dev.openchannel.rack.modules.AntennaController;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;

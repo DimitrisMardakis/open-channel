@@ -6,7 +6,7 @@ import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 
-import java.util.Optional;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 public sealed interface RadioTarget {
@@ -16,9 +16,40 @@ public sealed interface RadioTarget {
 
     record Placed(BlockPos pos, UUID radioId) implements RadioTarget {}
 
-    StreamCodec<ByteBuf, RadioTarget> STREAM_CODEC = StreamCodec.composite(
-            UUIDUtil.STREAM_CODEC, RadioTarget::radioId,
-            ByteBufCodecs.optional(BlockPos.STREAM_CODEC), target -> target instanceof Placed placed
-                    ? Optional.of(placed.pos()) : Optional.empty(),
-            (id, pos) -> pos.<RadioTarget>map(p -> new Placed(p, id)).orElseGet(() -> new Carried(id)));
+    record Module(BlockPos rack, int bay) implements RadioTarget {
+        public Module {
+            rack = rack.immutable();
+        }
+
+        @Override
+        public UUID radioId() {
+            return UUID.nameUUIDFromBytes(("rack_module:" + rack.asLong() + ":" + bay).getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    StreamCodec<ByteBuf, RadioTarget> STREAM_CODEC = StreamCodec.of((buffer, target) -> {
+        switch (target) {
+            case Carried carried -> {
+                ByteBufCodecs.VAR_INT.encode(buffer, 0);
+                UUIDUtil.STREAM_CODEC.encode(buffer, carried.radioId());
+            }
+            case Placed placed -> {
+                ByteBufCodecs.VAR_INT.encode(buffer, 1);
+                UUIDUtil.STREAM_CODEC.encode(buffer, placed.radioId());
+                BlockPos.STREAM_CODEC.encode(buffer, placed.pos());
+            }
+            case Module module -> {
+                ByteBufCodecs.VAR_INT.encode(buffer, 2);
+                BlockPos.STREAM_CODEC.encode(buffer, module.rack());
+                ByteBufCodecs.VAR_INT.encode(buffer, module.bay());
+            }
+        }
+    }, buffer -> switch (ByteBufCodecs.VAR_INT.decode(buffer)) {
+        case 0 -> new Carried(UUIDUtil.STREAM_CODEC.decode(buffer));
+        case 1 -> {
+            UUID id = UUIDUtil.STREAM_CODEC.decode(buffer);
+            yield new Placed(BlockPos.STREAM_CODEC.decode(buffer), id);
+        }
+        default -> new Module(BlockPos.STREAM_CODEC.decode(buffer), ByteBufCodecs.VAR_INT.decode(buffer));
+    });
 }

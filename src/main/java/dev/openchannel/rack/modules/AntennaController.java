@@ -1,8 +1,12 @@
-package dev.openchannel.rack;
+package dev.openchannel.rack.modules;
 
 import dev.openchannel.block.AntennaBaseBlockEntity;
 import dev.openchannel.block.RackBlockEntity;
+import dev.openchannel.rack.ModuleBehaviour;
+import dev.openchannel.rack.RackBays;
+import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.rack.circuit.ModuleNode;
+import dev.openchannel.rack.circuit.Cables;
 import dev.openchannel.rack.circuit.Wire;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.radio.Frequency;
@@ -61,10 +65,10 @@ public final class AntennaController {
 
     public static ModuleBehaviour behaviour() {
         return ModuleBehaviour.builder()
-                .input("RF in", 3f, 3.5f)
-                .output("RF out", 13f, 3.5f)
-                .jack("Antenna", 8f, 3.5f)
+                .jack("RF", 3f, 3.5f)
+                .jack("Antenna", 13f, 3.5f)
                 .routing((port, in, config, out) -> out.emit(port == JACK_IN ? RF_OUT : JACK_OUT, in))
+                .unchained()
                 .build();
     }
 
@@ -73,7 +77,7 @@ public final class AntennaController {
     }
 
     public static boolean onJack(Wire wire, ModuleNode.Id controller) {
-        return wire.from().equals(Wire.End.of(controller, JACK_OUT)) || wire.to().equals(Wire.End.of(controller, JACK_IN));
+        return Cables.touches(wire, controller, behaviour().output(JACK_OUT));
     }
 
     public static boolean isController(ItemStack stack) {
@@ -223,6 +227,16 @@ public final class AntennaController {
         modules.removeWires(site, wire -> onJack(wire, id));
         modules.addWire(site, jackWire(id, baseAt));
         return Result.DONE;
+    }
+
+    public static void setBound(ServerLevel level, BlockPos rackAt, int bay, @Nullable BlockPos base) {
+        Unit unit = unitAt(level, rackAt, bay);
+        if (unit == null) return;
+        CompoundTag tag = tagOf(unit.stack());
+        if (base == null) tag.remove(TAG_BOUND);
+        else tag.putLong(TAG_BOUND, base.asLong());
+        store(unit.stack(), tag);
+        unit.rack().moduleChanged();
     }
 
     public static Result clear(ServerLevel level, BlockPos rackAt, int bay) {

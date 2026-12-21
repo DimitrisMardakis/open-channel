@@ -1,10 +1,6 @@
 package dev.openchannel.client;
 
-import dev.openchannel.config.OpenChannelConfig;
-import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.BandPlan;
-import dev.openchannel.radio.FrequencyBand;
-import dev.openchannel.radio.FrequencyInput;
 import dev.openchannel.station.StationPayloads;
 import dev.openchannel.station.StationView;
 import net.minecraft.ChatFormatting;
@@ -37,13 +33,9 @@ public class StationScreen extends Screen {
     private static final int COLOR_SLOT_SHADOW = 0xFF373737;
     private static final int COLOR_LABEL = 0xFF404040;
     private static final int COLOR_DIGITS = 0xFFFFFFFF;
-    private static final int COLOR_DIGITS_INVALID = 0xFFFF5555;
-    private static final int COLOR_TYPING = 0xFFFFFF55;
+    private static final int COLOR_NO_TRANSMITTER = 0xFF888888;
 
     private StationView view;
-    private final FrequencyBand band;
-    private FrequencyInput input;
-    private boolean typing;
     private int left;
     private int top;
     private int ticks;
@@ -61,8 +53,6 @@ public class StationScreen extends Screen {
     public StationScreen(StationView view) {
         super(Component.translatable("block.openchannel.station"));
         this.view = view;
-        this.band = OpenChannelConfig.bandOrDefault();
-        this.input = new FrequencyInput(band.wholeDigits());
     }
 
     public static void show(StationView view) {
@@ -98,8 +88,7 @@ public class StationScreen extends Screen {
                 .bounds(left + 8, top + 86, PANEL_WIDTH - 16, 18)
                 .tooltip(Tooltip.create(Component.translatable("screen.openchannel.station_source_hint")))
                 .build());
-        powerButton = addRenderableWidget(Button.builder(Component.empty(), b -> apply(view.frequency(), view.source(),
-                        !view.on()))
+        powerButton = addRenderableWidget(Button.builder(Component.empty(), b -> apply(view.source(), !view.on()))
                 .bounds(left + 8, top + 108, PANEL_WIDTH - 16, 18).build());
         previousButton = addRenderableWidget(Button.builder(Component.literal("<"), b -> skip(false))
                 .bounds(left + 8, top + 130, 20, 18)
@@ -236,7 +225,7 @@ public class StationScreen extends Screen {
 
     private void openFiles() {
         if (minecraft != null) {
-            minecraft.setScreen(new StationFilesScreen(this, view, file -> apply(view.frequency(), file, view.on())));
+            minecraft.setScreen(new StationFilesScreen(this, view, file -> apply(file, view.on())));
         }
     }
 
@@ -244,13 +233,9 @@ public class StationScreen extends Screen {
         PacketDistributor.sendToServer(new StationPayloads.Skip(view.at(), forward));
     }
 
-    private void apply(Frequency frequency, String source, boolean on) {
+    private void apply(String source, boolean on) {
         String name = nameBox != null ? nameBox.getValue() : view.name();
-        PacketDistributor.sendToServer(new StationPayloads.Apply(view.at(), name, frequency, source, on));
-    }
-
-    private boolean inputValid() {
-        return band.contains(input.frequency());
+        PacketDistributor.sendToServer(new StationPayloads.Apply(view.at(), name, source, on));
     }
 
     @Override
@@ -274,10 +259,8 @@ public class StationScreen extends Screen {
         graphics.drawString(font, Component.translatable("screen.openchannel.station_name"), left + 8, top + 22,
                 COLOR_LABEL, false);
 
-        String digits = typing
-                ? (inputValid() ? BandPlan.DEFAULT.display(input.frequency()) : input.display())
-                : BandPlan.DEFAULT.display(view.frequency());
-        int colour = typing ? (inputValid() ? COLOR_TYPING : COLOR_DIGITS_INVALID) : COLOR_DIGITS;
+        String digits = view.frequency() == null ? "--.--" : BandPlan.DEFAULT.display(view.frequency());
+        int colour = view.frequency() == null ? COLOR_NO_TRANSMITTER : COLOR_DIGITS;
         float scale = 2.0f;
         int centerX = left + PANEL_WIDTH / 2;
         graphics.pose().pushPose();
@@ -286,13 +269,11 @@ public class StationScreen extends Screen {
         graphics.pose().scale(scale, scale, 1);
         graphics.drawString(font, digits, 0, 0, colour, true);
         graphics.pose().popPose();
-        Component hint = typing
-                ? (inputValid() ? Component.translatable("screen.openchannel.station_enter")
-                        : Component.translatable("screen.openchannel.band", BandPlan.DEFAULT.format(band.minimum()),
-                        BandPlan.DEFAULT.format(band.maximum())))
-                : Component.translatable("screen.openchannel.station_click_to_tune");
+        Component hint = Component.translatable(view.frequency() == null
+                ? "screen.openchannel.station_no_transmitter_frequency"
+                : "screen.openchannel.station_frequency_from_transmitter");
         graphics.drawString(font, hint, centerX - font.width(hint) / 2, top + DISPLAY_TOP + DISPLAY_HEIGHT + 2,
-                typing && !inputValid() ? 0xFFAA0000 : COLOR_LABEL, false);
+                COLOR_LABEL, false);
 
         Component status = switch (view.status()) {
             case OFF -> Component.translatable("screen.openchannel.station_status_off").withStyle(ChatFormatting.GRAY);
@@ -305,7 +286,8 @@ public class StationScreen extends Screen {
             case LEFT_OFF -> Component.translatable("screen.openchannel.station_status_left_off")
                     .withStyle(ChatFormatting.GOLD);
             case QUIET -> Component.translatable("screen.openchannel.station_status_quiet",
-                    BandPlan.DEFAULT.display(view.frequency())).withStyle(ChatFormatting.YELLOW);
+                    view.frequency() == null ? "--.--" : BandPlan.DEFAULT.display(view.frequency()))
+                    .withStyle(ChatFormatting.YELLOW);
             case ON_AIR -> Component.translatable("screen.openchannel.station_status_on_air", view.listeners())
                     .withStyle(ChatFormatting.GREEN);
             case NO_POWER -> Component.translatable("screen.openchannel.station_status_no_power")
@@ -334,60 +316,10 @@ public class StationScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        boolean onDisplay = mouseX >= left + 8 && mouseX < left + PANEL_WIDTH - 8 && mouseY >= top + DISPLAY_TOP
-                && mouseY < top + DISPLAY_TOP + DISPLAY_HEIGHT;
-        if (button == 0 && onDisplay) {
-            if (!typing) {
-                typing = true;
-                input = new FrequencyInput(band.wholeDigits());
-                if (nameBox != null) nameBox.setFocused(false);
-                setFocused(null);
-            }
-            return true;
-        }
-        typing = false;
-        return super.mouseClicked(mouseX, mouseY, button);
-    }
-
-    @Override
-    public boolean charTyped(char character, int modifiers) {
-        if (typing && character >= '0' && character <= '9') {
-            input.typeDigit(character - '0');
-            return true;
-        }
-        return super.charTyped(character, modifiers);
-    }
-
-    @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (typing) {
-            switch (keyCode) {
-                case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
-                    if (inputValid()) {
-                        apply(input.frequency(), view.source(), view.on());
-                        typing = false;
-                    }
-                    return true;
-                }
-                case GLFW.GLFW_KEY_BACKSPACE -> {
-                    input.backspace();
-                    return true;
-                }
-                case GLFW.GLFW_KEY_DELETE -> {
-                    input.clear();
-                    return true;
-                }
-                case GLFW.GLFW_KEY_ESCAPE -> {
-                    typing = false;
-                    return true;
-                }
-                default -> {}
-            }
-        }
         if ((keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) && nameBox != null
                 && nameBox.isFocused()) {
-            apply(view.frequency(), view.source(), view.on());
+            apply(view.source(), view.on());
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
@@ -395,7 +327,7 @@ public class StationScreen extends Screen {
 
     @Override
     public void onClose() {
-        if (nameBox != null && !nameBox.getValue().equals(view.name())) apply(view.frequency(), view.source(), view.on());
+        if (nameBox != null && !nameBox.getValue().equals(view.name())) apply(view.source(), view.on());
         super.onClose();
     }
 

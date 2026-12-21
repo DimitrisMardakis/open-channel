@@ -6,7 +6,7 @@ import dev.openchannel.block.LatticeCable;
 import dev.openchannel.block.MainframeBlock;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.block.TestLatticeBlock;
-import dev.openchannel.rack.AntennaController;
+import dev.openchannel.rack.modules.AntennaController;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.registry.ModBlocks;

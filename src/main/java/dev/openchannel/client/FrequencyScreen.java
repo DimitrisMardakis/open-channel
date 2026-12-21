@@ -85,7 +85,7 @@ public class FrequencyScreen extends Screen {
                     slotWidth, PRESET_HEIGHT, slot));
         }
 
-        boolean placed = target instanceof RadioTarget.Placed;
+        boolean placed = !(target instanceof RadioTarget.Carried);
         int buttons = placed ? 3 : 2;
         int buttonGap = 4;
         int buttonWidth = (PANEL_WIDTH - 16 - buttonGap * (buttons - 1)) / buttons;

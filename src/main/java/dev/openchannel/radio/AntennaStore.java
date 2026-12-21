@@ -51,6 +51,7 @@ public final class AntennaStore extends SavedData {
     private static final String TAG_MATCH = "match";
     private static final String TAG_DIPLEXER = "diplexer";
     private static final String TAG_FM_DIPOLE = "fm_dipole";
+    private static final String TAG_BANDS = "diplexer_bands";
     private static final String TAG_PANELS = "panels";
     private static final String TAG_SITE_LISTS = "site_lists";
     private static final String TAG_UNPOWERED = "unpowered";
@@ -93,6 +94,7 @@ public final class AntennaStore extends SavedData {
             new SavedData.Factory<>(AntennaStore::new, AntennaStore::load, null);
 
     private final Map<BlockPos, Entry> byPos = new HashMap<>();
+    private final Map<BlockPos, List<Frequency>> bandsAt = new HashMap<>();
     private final Map<Long, Integer> perChunk = new HashMap<>();
     private final Map<UUID, SiteList> siteLists = new HashMap<>();
     private final Set<BlockPos> unpowered = new HashSet<>();
@@ -136,6 +138,12 @@ public final class AntennaStore extends SavedData {
                     blocked, one.getBoolean(TAG_EVERYTHING), AntennaMatch.byId(one.getString(TAG_MATCH)),
                     one.getBoolean(TAG_DIPLEXER), one.getBoolean(TAG_FM_DIPOLE));
             if (store.byPos.put(at, entry) == null) store.countIn(at);
+            int[] bands = one.getIntArray(TAG_BANDS);
+            if (bands.length > 0) {
+                List<Frequency> read = new ArrayList<>();
+                for (int hundredths : bands) if (hundredths >= 0) read.add(Frequency.ofHundredths(hundredths));
+                store.bandsAt.put(at, List.copyOf(read));
+            }
         }
         ListTag sites = tag.getList(TAG_SITE_LISTS, Tag.TAG_COMPOUND);
         for (int i = 0; i < sites.size(); i++) {
@@ -184,6 +192,10 @@ public final class AntennaStore extends SavedData {
             one.putString(TAG_MATCH, entry.match().id());
             one.putBoolean(TAG_DIPLEXER, entry.diplexed());
             one.putBoolean(TAG_FM_DIPOLE, entry.fmDipole());
+            List<Frequency> bands = bandsAt.get(entry.at());
+            if (bands != null && !bands.isEmpty()) {
+                one.putIntArray(TAG_BANDS, bands.stream().mapToInt(Frequency::hundredths).toArray());
+            }
             if (!entry.panels().isEmpty()) one.putIntArray(TAG_PANELS, AntennaMast.packed(entry.panels()));
             list.add(one);
         }
@@ -448,8 +460,33 @@ public final class AntennaStore extends SavedData {
         return !unpowered.contains(at);
     }
 
+    public void setBands(BlockPos at, List<Frequency> bands) {
+        List<Frequency> now = List.copyOf(bands);
+        List<Frequency> was = bandsAt.getOrDefault(at, List.of());
+        if (was.equals(now)) return;
+        if (now.isEmpty()) bandsAt.remove(at);
+        else bandsAt.put(at.immutable(), now);
+        revision++;
+        setDirty();
+    }
+
+    public List<Frequency> bandsAt(BlockPos at) {
+        return bandsAt.getOrDefault(at, List.of());
+    }
+
+    private static Set<Frequency> withBands(Set<Frequency> listed, List<Frequency> bands) {
+        if (bands.isEmpty()) return listed;
+        Set<Frequency> out = new HashSet<>();
+        for (Frequency frequency : listed) {
+            if (!dev.openchannel.signal.AntennaMatching.mediumWave(frequency)) out.add(frequency);
+        }
+        out.addAll(bands);
+        return Set.copyOf(out);
+    }
+
     public void forget(BlockPos at) {
         if (unpowered.remove(at)) setDirty();
+        bandsAt.remove(at);
         Entry gone = byPos.remove(at);
         if (gone != null) {
             AutoTune.forget(gone.id());
@@ -504,7 +541,8 @@ public final class AntennaStore extends SavedData {
             if (top == null) continue;
             SiteList shared = siteListOf(entry.cabled() == null ? null : entry.cabled().siteId());
             out.add(new Antenna(entry.id(), level.dimension(), entry.name(), entry.mode(), foot, top,
-                    entry.mastBlocks(), shared == null ? entry.frequencies() : shared.allowed(),
+                    entry.mastBlocks(), withBands(shared == null ? entry.frequencies() : shared.allowed(),
+                            entry.diplexed() ? bandsAt(entry.at()) : List.of()),
                     shared == null ? entry.blocked() : shared.blocked(),
                     shared == null ? entry.everything() : shared.everything(), entry.feeder(),
                     entry.cabled(), entry.duplexed(), panelsOf(entry, level, anchor, foot, top), entry.match(),

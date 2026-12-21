@@ -35,6 +35,11 @@ public record Station(UUID id, ResourceKey<Level> dimension, BlockPos at, String
                 PlayMode.LOOP_ALL, site);
     }
 
+    public Station tunedTo(Frequency frequency) {
+        return frequency.equals(this.frequency) ? this : new Station(id, dimension, at, name, frequency, source, on,
+                playback, mode, site, transmitter);
+    }
+
     public boolean sounding() {
         return playing() && playback.running();
     }

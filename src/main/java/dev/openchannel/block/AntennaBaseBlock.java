@@ -98,7 +98,7 @@ public class AntennaBaseBlock extends BaseEntityBlock {
                     : Component.translatable("message.openchannel.antenna_base_tower", base.height(),
                             Component.translatable(base.feeder().translationKey()));
             player.displayClientMessage(message, true);
-            AntennaMatch match = AntennaTunerBlock.beside(level, pos);
+            AntennaMatch match = base.match();
             if (match != AntennaMatch.NONE) {
                 player.displayClientMessage(Component.translatable("message.openchannel.antenna_base_match",
                         Component.translatable(match.translationKey())), true);

@@ -54,9 +54,6 @@ public class ControllerScreen extends Screen implements FrequencyListHost {
     @Nullable private Button frequenciesButton;
     @Nullable private Button checkButton;
     @Nullable private Button lockButton;
-    @Nullable private Button clearButton;
-    private final List<Button> baseButtons = new ArrayList<>();
-    private String shownBases = "";
     private int scroll;
 
     public ControllerScreen(ControllerView view) {
@@ -104,60 +101,12 @@ public class ControllerScreen extends Screen implements FrequencyListHost {
                     : "screen.openchannel.antenna_open"));
             lockButton.active = may;
         }
-        if (clearButton != null) clearButton.active = view.present() && view.bound() != null && may;
         if (nameBox != null) nameBox.setEditable(edit);
         if (keyBox != null) keyBox.setEditable(may && view.present());
     }
 
-    private boolean canBind(ControllerView.Base base) {
-        if (!view.present() || !view.mayChange()) return false;
-        if (base.at().equals(view.bound())) return false;
-        return !base.taken();
-    }
-
-    private Component bindLabel(ControllerView.Base base) {
-        if (base.at().equals(view.bound())) {
-            return Component.translatable("screen.openchannel.controller_bound_tag");
-        }
-        if (base.taken()) return Component.translatable("screen.openchannel.controller_taken_tag");
-        return Component.translatable("screen.openchannel.controller_bind");
-    }
-
-    private String baseSignature() {
-        StringBuilder out = new StringBuilder();
-        out.append(scroll).append('|').append(view.present()).append('|').append(view.mayChange())
-                .append('|').append(view.bound());
-        for (ControllerView.Base base : view.bases()) {
-            out.append('|').append(base.at().asLong()).append(',').append(base.name()).append(',')
-                    .append(base.mastBlocks()).append(',').append(base.feeder().id()).append(',')
-                    .append(base.taken());
-        }
-        return out.toString();
-    }
-
     private void refreshBases() {
         scroll = Math.clamp(scroll, 0, Math.max(0, view.bases().size() - ROWS));
-        String sig = baseSignature();
-        if (sig.equals(shownBases)) return;
-        shownBases = sig;
-        for (Button one : baseButtons) removeWidget(one);
-        baseButtons.clear();
-        if (!view.present()) return;
-        for (int row = 0; row < ROWS && row + scroll < view.bases().size(); row++) {
-            ControllerView.Base base = view.bases().get(row + scroll);
-            int y = top + LIST_TOP + 2 + row * ROW_HEIGHT;
-            Button bind = Button.builder(bindLabel(base), b -> send(new ControllerPayloads.Bind(
-                            view.at(), view.bay(), base.at())))
-                    .bounds(left + PANEL_WIDTH - 8 - 54, y + 2, 54, 16)
-                    .tooltip(Tooltip.create(Component.translatable(base.at().equals(view.bound())
-                            ? "screen.openchannel.controller_bound_tag"
-                            : base.taken() ? "screen.openchannel.controller_taken_hint"
-                            : "screen.openchannel.controller_bind_hint")))
-                    .build();
-            bind.active = canBind(base);
-            baseButtons.add(bind);
-            addRenderableWidget(bind);
-        }
     }
 
     @Override
@@ -222,19 +171,9 @@ public class ControllerScreen extends Screen implements FrequencyListHost {
         lockButton = lock;
         addRenderableWidget(lock);
 
-        Button clear = Button.builder(Component.translatable("screen.openchannel.controller_clear"),
-                        b -> send(new ControllerPayloads.Clear(view.at(), view.bay())))
-                .bounds(left + PANEL_WIDTH - 8 - 54, top + 15, 54, 16)
-                .tooltip(Tooltip.create(Component.translatable("screen.openchannel.controller_clear_hint")))
-                .build();
-        clearButton = clear;
-        addRenderableWidget(clear);
-
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
                 .bounds(left + PANEL_WIDTH / 2 - 50, top + PANEL_HEIGHT - 24, 100, 18).build());
 
-        baseButtons.clear();
-        shownBases = "";
         refreshBases();
         refreshWidgets();
     }

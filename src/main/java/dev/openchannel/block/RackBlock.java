@@ -86,6 +86,10 @@ public class RackBlock extends BaseEntityBlock {
     @Override
     protected ItemInteractionResult useItemOn(ItemStack held, BlockState state, Level level, BlockPos pos,
                                               Player player, InteractionHand hand, BlockHitResult hit) {
+        if (held.getItem() instanceof dev.openchannel.item.PatchCableItem) {
+            held.useOn(new net.minecraft.world.item.context.UseOnContext(player, hand, hit));
+            return ItemInteractionResult.sidedSuccess(level.isClientSide);
+        }
         if (!(held.getItem() instanceof RackModuleItem)) return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         if (hit.getDirection() != state.getValue(FACING)
                 || !(level.getBlockEntity(pos) instanceof RackBlockEntity rack)) {

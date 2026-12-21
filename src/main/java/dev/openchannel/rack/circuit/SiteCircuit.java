@@ -4,27 +4,37 @@ import dev.openchannel.OpenChannel;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.Modulation;
 import dev.openchannel.rack.ModuleChain;
+import dev.openchannel.rack.Port;
 import dev.openchannel.rack.RackSignal;
 import dev.openchannel.signal.SignalModel;
+import net.minecraft.core.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class SiteCircuit {
     private static final int MOST_VISITS_PER_MODULE = 8;
+    private static final RackSignal PROBE = RackSignal.of(Frequency.ofHundredths(0), Modulation.FM, 0);
 
     private final UUID site;
     private final Map<ModuleNode.Id, ModuleNode> nodes = new LinkedHashMap<>();
     private final Map<Wire.End, List<Wire.End>> wires = new HashMap<>();
+    private final Set<BlockPos> antennas = new HashSet<>();
+    private final Map<Between, Boolean> reachable = new ConcurrentHashMap<>();
     private final boolean programmed;
     private final boolean connected;
+
+    private record Between(@Nullable BlockPos from, @Nullable BlockPos to) {}
 
     public SiteCircuit(UUID site, List<ModuleNode> nodes, List<Wire> wires) {
         this.site = site;
@@ -33,9 +43,39 @@ public final class SiteCircuit {
             this.nodes.put(node.id(), node);
             any |= node.behaviour().programmed();
         }
-        for (Wire wire : wires) this.wires.computeIfAbsent(wire.from(), from -> new ArrayList<>()).add(wire.to());
+        for (Wire wire : wires) {
+            link(wire.from(), wire.to());
+            Wire back = jackReturn(wire);
+            if (back != null) link(back.from(), back.to());
+        }
         this.programmed = any;
-        this.connected = run(RackSignal.of(Frequency.ofHundredths(0), Modulation.FM, 0)) != null;
+        this.connected = run(PROBE, null, null) != null;
+    }
+
+    private void link(Wire.End from, Wire.End to) {
+        List<Wire.End> out = wires.computeIfAbsent(from, end -> new ArrayList<>());
+        if (!out.contains(to)) out.add(to);
+        if (from.isAntenna()) antennas.add(from.antenna());
+        if (to.isAntenna()) antennas.add(to.antenna());
+    }
+
+    @Nullable
+    private Wire jackReturn(Wire wire) {
+        if (wire.to().isAntenna() && wire.from().module()) {
+            ModuleNode node = nodes.get(wire.from().node());
+            Port port = node == null ? null : node.behaviour().output(wire.from().port());
+            if (port != null && port.type() == Port.Type.JACK) {
+                return Wire.of(wire.to(), Wire.End.of(node.id(), port.in()));
+            }
+        }
+        if (wire.from().isAntenna() && wire.to().module()) {
+            ModuleNode node = nodes.get(wire.to().node());
+            Port port = node == null ? null : node.behaviour().input(wire.to().port());
+            if (port != null && port.type() == Port.Type.JACK) {
+                return Wire.of(Wire.End.of(node.id(), port.out()), wire.from());
+            }
+        }
+        return null;
     }
 
     public static SiteCircuit build(SiteWiring wiring, SiteWiring.Layout layout) {
@@ -76,16 +116,35 @@ public final class SiteCircuit {
         return programmed || !connected;
     }
 
+    public boolean routesAntennas() {
+        return !antennas.isEmpty();
+    }
+
+    public boolean cabled(BlockPos base) {
+        return antennas.contains(base);
+    }
+
+    public Set<BlockPos> antennas() {
+        return Set.copyOf(antennas);
+    }
+
     @Nullable
     public Pass run(RackSignal in) {
+        return run(in, null, null);
+    }
+
+    @Nullable
+    public Pass run(RackSignal in, @Nullable BlockPos fromAntenna, @Nullable BlockPos toAntenna) {
+        Wire.End start = fromAntenna == null ? Wire.End.SITE : Wire.End.antennaAt(fromAntenna);
+        Wire.End goal = toAntenna == null ? Wire.End.SITE : Wire.End.antennaAt(toAntenna);
         Deque<Flow> queue = new ArrayDeque<>();
         Map<ModuleNode.Id, Integer> visits = new HashMap<>();
-        for (Wire.End to : wires.getOrDefault(Wire.End.SITE, List.of())) queue.add(new Flow(to, in, List.of()));
+        for (Wire.End to : wires.getOrDefault(start, List.of())) queue.add(new Flow(to, in, List.of()));
         Pass best = null;
         while (!queue.isEmpty()) {
             Flow flow = queue.poll();
-            if (flow.at().site()) {
-                if (best == null || flow.signal().marginDb() > best.signal().marginDb()) {
+            if (!flow.at().module()) {
+                if (flow.at().equals(goal) && (best == null || flow.signal().marginDb() > best.signal().marginDb())) {
                     best = new Pass(flow.signal(), flow.path());
                 }
                 continue;
@@ -120,8 +179,29 @@ public final class SiteCircuit {
         return out == null ? 0f : model.quality(out.signal().marginDb(), frequency);
     }
 
+    public float transfer(float quality, Frequency frequency, SignalModel model, @Nullable BlockPos fromAntenna,
+                          @Nullable BlockPos toAntenna) {
+        if (quality <= 0f) return 0f;
+        if (!programmed) return connects(fromAntenna, toAntenna) ? quality : 0f;
+        RackSignal in = RackSignal.of(frequency, model.modulation(frequency), model.marginDbOf(quality, frequency));
+        Pass out = run(in, fromAntenna, toAntenna);
+        return out == null ? 0f : model.quality(out.signal().marginDb(), frequency);
+    }
+
+    public boolean connects(@Nullable BlockPos fromAntenna, @Nullable BlockPos toAntenna) {
+        return reachable.computeIfAbsent(new Between(fromAntenna, toAntenna),
+                key -> run(PROBE, key.from(), key.to()) != null);
+    }
+
     @Nullable
     public Pass clearPass(Frequency frequency, SignalModel model) {
-        return run(RackSignal.of(frequency, model.modulation(frequency), model.clearMarginDb()));
+        return clearPass(frequency, model, null, null);
+    }
+
+    @Nullable
+    public Pass clearPass(Frequency frequency, SignalModel model, @Nullable BlockPos fromAntenna,
+                          @Nullable BlockPos toAntenna) {
+        return run(RackSignal.of(frequency, model.modulation(frequency), model.clearMarginDb()), fromAntenna,
+                toAntenna);
     }
 }

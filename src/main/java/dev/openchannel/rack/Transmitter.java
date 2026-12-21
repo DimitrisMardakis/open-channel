@@ -44,7 +44,10 @@ public final class Transmitter {
     private Transmitter() {}
 
     public static ModuleBehaviour behaviour() {
-        return ModuleBehaviour.builder().ports(1, 1).build();
+        return ModuleBehaviour.builder()
+                .input("Audio in", 3f, 3.5f)
+                .output("RF out", 13f, 3.5f)
+                .build();
     }
 
     public static boolean isTransmitter(@Nullable ItemStack stack) {
@@ -66,7 +69,7 @@ public final class Transmitter {
         while (!queue.isEmpty() && steps++ < MOST_STEPS) {
             Wire.End from = queue.poll();
             for (Wire wire : wires) {
-                if (!wire.from().equals(from) || wire.to().site()) continue;
+                if (!wire.from().equals(from) || !wire.to().module()) continue;
                 ModuleNode.Id to = wire.to().node();
                 if (!seen.add(to)) continue;
                 ItemStack stack = store.moduleAt(to);
@@ -146,7 +149,7 @@ public final class Transmitter {
         UUID site = RackModuleStore.of(level).siteOf(transmitter.rack());
         if (site == null) return null;
         for (Wire wire : RackModuleStore.of(level).wiresOf(site)) {
-            if (wire.from().equals(Wire.End.of(transmitter, 0)) && !wire.to().site()) return wire.to().node();
+            if (wire.from().equals(Wire.End.of(transmitter, 0)) && wire.to().module()) return wire.to().node();
         }
         return null;
     }

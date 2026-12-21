@@ -1,7 +1,9 @@
 package dev.openchannel.rack.circuit;
 
 import dev.openchannel.radio.Frequency;
+import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.SignalModel;
+import net.minecraft.core.BlockPos;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -9,11 +11,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-public record SiteCircuits(Map<UUID, SiteCircuit> bySite) {
+public record SiteCircuits(Map<UUID, SiteCircuit> bySite, Map<UUID, BlockPos> bases) {
     public static final SiteCircuits NONE = new SiteCircuits(Map.of());
 
     public SiteCircuits {
         bySite = Map.copyOf(bySite);
+        bases = Map.copyOf(bases);
+    }
+
+    public SiteCircuits(Map<UUID, SiteCircuit> bySite) {
+        this(bySite, Map.of());
     }
 
     @Nullable
@@ -25,6 +32,21 @@ public record SiteCircuits(Map<UUID, SiteCircuit> bySite) {
         return bySite.isEmpty();
     }
 
+    @Nullable
+    public SiteCircuit routing(Antenna antenna) {
+        if (antenna.cabled() == null) return null;
+        SiteCircuit circuit = bySite.get(antenna.cabled().siteId());
+        return circuit != null && circuit.routesAntennas() ? circuit : null;
+    }
+
+    @Nullable
+    public BlockPos endOf(Antenna antenna, SiteCircuit circuit) {
+        BlockPos base = bases.get(antenna.id());
+        return base != null && circuit.cabled(base) ? base : null;
+    }
+
+    public record Hop(UUID site, @Nullable BlockPos from, @Nullable BlockPos to) {}
+
     public record Effect(float pitch, List<AudioStep> audio) {
         public static final Effect NONE = new Effect(1f, List.of());
 
@@ -34,13 +56,22 @@ public record SiteCircuits(Map<UUID, SiteCircuit> bySite) {
     }
 
     public Effect through(List<UUID> sites, Frequency frequency, SignalModel model) {
-        if (bySite.isEmpty() || sites.isEmpty()) return Effect.NONE;
+        List<Hop> hops = new ArrayList<>();
+        for (UUID site : sites) hops.add(new Hop(site, null, null));
+        return across(hops, frequency, model);
+    }
+
+    public Effect across(List<Hop> hops, Frequency frequency, SignalModel model) {
+        if (bySite.isEmpty() || hops.isEmpty()) return Effect.NONE;
         float pitch = 1f;
         List<AudioStep> audio = new ArrayList<>();
-        for (UUID site : sites) {
-            SiteCircuit circuit = bySite.get(site);
-            if (circuit == null || !circuit.changesSignals()) continue;
-            SiteCircuit.Pass pass = circuit.clearPass(frequency, model);
+        for (Hop hop : hops) {
+            SiteCircuit circuit = bySite.get(hop.site());
+            if (circuit == null) continue;
+            boolean routed = circuit.routesAntennas();
+            if (!routed && !circuit.changesSignals()) continue;
+            SiteCircuit.Pass pass = routed ? circuit.clearPass(frequency, model, hop.from(), hop.to())
+                    : circuit.clearPass(frequency, model);
             if (pass == null) continue;
             pitch *= pass.signal().pitch();
             audio.addAll(pass.audio());

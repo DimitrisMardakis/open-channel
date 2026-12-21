@@ -2,6 +2,8 @@ package dev.openchannel.rack;
 
 import dev.openchannel.block.AntennaBaseBlockEntity;
 import dev.openchannel.block.RackBlockEntity;
+import dev.openchannel.rack.circuit.ModuleNode;
+import dev.openchannel.rack.circuit.Wire;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.registry.ModItems;
@@ -29,6 +31,10 @@ public final class AntennaController {
     public static final int NAME_LIMIT = AntennaStore.NAME_LIMIT;
     public static final int KEY_LIMIT = AntennaStore.KEY_LIMIT;
     public static final int MOST_ENTRIES = AntennaStore.MOST_ENTRIES;
+    public static final int RF_IN = 0;
+    public static final int RF_OUT = 0;
+    public static final int JACK_IN = 1;
+    public static final int JACK_OUT = 1;
 
     public enum Result {
         DONE,
@@ -52,6 +58,23 @@ public final class AntennaController {
     }
 
     private AntennaController() {}
+
+    public static ModuleBehaviour behaviour() {
+        return ModuleBehaviour.builder()
+                .input("RF in", 3f, 3.5f)
+                .output("RF out", 13f, 3.5f)
+                .jack("Antenna", 8f, 3.5f)
+                .routing((port, in, config, out) -> out.emit(port == JACK_IN ? RF_OUT : JACK_OUT, in))
+                .build();
+    }
+
+    public static Wire jackWire(ModuleNode.Id controller, BlockPos base) {
+        return Wire.of(Wire.End.of(controller, JACK_OUT), Wire.End.antennaAt(base));
+    }
+
+    public static boolean onJack(Wire wire, ModuleNode.Id controller) {
+        return wire.from().equals(Wire.End.of(controller, JACK_OUT)) || wire.to().equals(Wire.End.of(controller, JACK_IN));
+    }
 
     public static boolean isController(ItemStack stack) {
         return stack.is(ModItems.ANTENNA_CONTROLLER.get());
@@ -185,7 +208,7 @@ public final class AntennaController {
         if (site == null) return Result.NO_SITE;
         AntennaStore.Snapshot base = AntennaStore.of(level).snapshotOf(baseAt);
         if (base == null) return Result.BASE_GONE;
-        if (base.cabled() == null || !base.cabled().siteId().equals(site)) return Result.WRONG_SITE;
+        if (base.cabled() != null && !base.cabled().siteId().equals(site)) return Result.WRONG_SITE;
         for (RackModuleStore.Found found : RackModuleStore.of(level).installedOn(site)) {
             if (found.rackAt().equals(rackAt) && found.bay() == bay) continue;
             if (!isController(found.stack())) continue;
@@ -195,6 +218,10 @@ public final class AntennaController {
         tag.putLong(TAG_BOUND, baseAt.asLong());
         store(unit.stack(), tag);
         unit.rack().moduleChanged();
+        ModuleNode.Id id = new ModuleNode.Id(rackAt, bay);
+        RackModuleStore modules = RackModuleStore.of(level);
+        modules.removeWires(site, wire -> onJack(wire, id));
+        modules.addWire(site, jackWire(id, baseAt));
         return Result.DONE;
     }
 
@@ -206,6 +233,9 @@ public final class AntennaController {
         tag.remove(TAG_BOUND);
         store(unit.stack(), tag);
         unit.rack().moduleChanged();
+        UUID site = siteOf(level, unit.rack());
+        ModuleNode.Id id = new ModuleNode.Id(rackAt, bay);
+        if (site != null) RackModuleStore.of(level).removeWires(site, wire -> onJack(wire, id));
         return Result.DONE;
     }
 

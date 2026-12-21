@@ -6,8 +6,11 @@ import dev.openchannel.OpenChannel;
 import dev.openchannel.block.RackBlock;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.cable.CablePath;
+import dev.openchannel.rack.Port;
 import dev.openchannel.rack.RackBays;
+import dev.openchannel.rack.RackFace;
 import dev.openchannel.rack.RackModuleItem;
+import dev.openchannel.rack.circuit.Wire;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -71,6 +74,22 @@ public final class CableRenderer {
         return new Endpoint(new Vec3(center.x + side.getStepX() * CLEARANCE,
                 rack.getBlockPos().getY() + y, center.z + side.getStepZ() * CLEARANCE),
                 Vec3.atLowerCornerOf(side.getNormal()));
+    }
+
+    @Nullable
+    public static Endpoint portAnchor(Level level, Wire.End end, boolean leaving) {
+        if (!end.module() || !(level.getBlockEntity(end.node().rack()) instanceof RackBlockEntity rack)) return null;
+        ItemStack stack = rack.moduleAt(end.node().bay());
+        if (!(stack.getItem() instanceof RackModuleItem module)) return null;
+        Port port = leaving ? module.behaviour().output(end.port()) : module.behaviour().input(end.port());
+        if (port == null) return rackAnchor(rack, end.node().bay());
+        Direction facing = rack.getBlockState().getValue(RackBlock.FACING);
+        return new Endpoint(RackFace.portPoint(rack.getBlockPos(), facing, end.node().bay(), port, 0.02),
+                Vec3.atLowerCornerOf(facing.getNormal()));
+    }
+
+    public static Endpoint baseAnchorFacing(Level level, BlockPos base, BlockPos toward) {
+        return baseAnchorOnSide(base, baseSocketSide(level, base, toward));
     }
 
     public static Endpoint baseAnchor(BlockPos base, Vec3 toward) {

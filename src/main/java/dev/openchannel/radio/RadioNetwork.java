@@ -180,7 +180,7 @@ public final class RadioNetwork {
                         Relay.Arrival arrival = relay.bestArrival(reach, to.position(),
                                 mast -> losses.entryLossDb(to, mast) - to.gainDb(), from.frequency());
                         if (arrival.quality() > 0f) {
-                            SiteCircuits.Effect sites = relay.circuits().through(arrival.sites(), from.frequency(),
+                            SiteCircuits.Effect sites = relay.circuits().across(arrival.hops(), from.frequency(),
                                     signal);
                             float pitch = RadioDoppler.audioPitch(from.position(), from.velocity(), to.position(),
                                     to.velocity(), dev.openchannel.config.OpenChannelConfig.audioPitchExaggeration())

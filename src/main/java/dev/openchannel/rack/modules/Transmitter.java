@@ -51,7 +51,10 @@ public final class Transmitter {
     public static ModuleBehaviour behaviour() {
         return ModuleBehaviour.builder()
                 .input("Audio in", 3f, 3.5f)
-                .output("RF out", 13f, 3.5f)
+                .jack("RF", 13f, 3.5f)
+                .routing((port, in, config, out) -> {
+                    if (port == AUDIO_IN) out.emit(RF_OUT, in);
+                })
                 .build();
     }
 

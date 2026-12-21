@@ -65,9 +65,8 @@ public final class AntennaController {
 
     public static ModuleBehaviour behaviour() {
         return ModuleBehaviour.builder()
-                .input("RF in", 3f, 3.5f)
-                .output("RF out", 13f, 3.5f)
-                .jack("Antenna", 8f, 3.5f)
+                .jack("RF", 3f, 3.5f)
+                .jack("Antenna", 13f, 3.5f)
                 .routing((port, in, config, out) -> out.emit(port == JACK_IN ? RF_OUT : JACK_OUT, in))
                 .build();
     }

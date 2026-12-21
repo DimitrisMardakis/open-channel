@@ -14,12 +14,9 @@ public final class Diplexer {
 
     public static ModuleBehaviour behaviour() {
         return ModuleBehaviour.builder()
-                .input("A in", 3f, 4f)
-                .output("A out", 7f, 4f)
-                .input("B in", 3f, 11f)
-                .output("B out", 7f, 11f)
-                .output("To controller", 13f, 4f)
-                .input("From controller", 13f, 11f)
+                .jack("A", 3f, 4f)
+                .jack("B", 3f, 11f)
+                .jack("Common", 13f, 7.5f)
                 .routing((port, in, config, out) -> {
                     if (port == FROM_CONTROLLER) {
                         out.emit(BRANCH_A, in);

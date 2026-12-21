@@ -237,9 +237,9 @@
   "item.openchannel.auto_tune_motor": "Auto-tune Motor Module",
   "message.openchannel.cable_tuner_sides": "A tuner's Line goes to the controller's Antenna jack, its Antenna to the base",
   "item.openchannel.receiver": "Receiver",
-  "message.openchannel.cable_receiver_sides": "A receiver's RF in comes from a controller or diplexer, its Audio out goes to a transmitter's Audio in",
+  "message.openchannel.cable_receiver_sides": "A receiver's RF jack goes to a controller's RF jack or a diplexer branch, its Audio out to a transmitter's Audio in",
   "item.openchannel.diplexer": "Diplexer",
-  "message.openchannel.cable_diplexer_sides": "A diplexer's branch inputs take transmitters, its branch outputs feed receivers, and its other side goes to a controller",
+  "message.openchannel.cable_diplexer_sides": "A diplexer's branches take transmitters' and receivers' RF jacks, its Common jack goes to a controller's RF jack",
   "screen.openchannel.station_frequency_from_transmitter": "Set on the transmitter module",
   "screen.openchannel.station_no_transmitter_frequency": "Cable the station into a transmitter"
 }

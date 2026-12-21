@@ -107,7 +107,7 @@ public final class PatchCableTests {
         check(helper, jack.type() == Port.Type.JACK && jack.in() == AntennaController.JACK_IN
                 && jack.out() == AntennaController.JACK_OUT, "the controller's antenna port is a jack: " + jack);
         check(helper, controller.inputs() == 2 && controller.outputs() == 2, "so it has two of each");
-        check(helper, controller.portAt(8.3f, 3.2f) == jack, "a click near the jack finds it");
+        check(helper, controller.portAt(13.3f, 3.2f) == jack, "a click near the jack finds it");
         check(helper, controller.portAt(8f, 6.5f) == null, "and one far from any port finds nothing");
         helper.succeed();
     }
@@ -144,33 +144,31 @@ public final class PatchCableTests {
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)
-    public static void cablesJoinAnOutputToAnInputOnePerPort(GameTestHelper helper) {
+    public static void rfJacksJoinOneCablePerPort(GameTestHelper helper) {
         site(helper);
         RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
         rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
         rack.insert(2, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
         helper.runAfterDelay(10, () -> {
             ModuleBehaviour transmitter = Transmitter.behaviour(), controller = AntennaController.behaviour();
-            Cabling.ModulePort out = port(helper, 0, transmitter, "RF out");
-            Cabling.ModulePort rfIn = port(helper, 2, controller, "RF in");
-            Cabling.ModulePort rfOut = port(helper, 2, controller, "RF out");
+            Cabling.ModulePort out = port(helper, 0, transmitter, "RF");
+            Cabling.ModulePort rf = port(helper, 2, controller, "RF");
+            Cabling.ModulePort aerial = port(helper, 2, controller, "Antenna");
             Cabling.ModulePort txIn = port(helper, 0, transmitter, "Audio in");
-            check(helper, Cabling.connect(helper.getLevel(), rfIn, out) == Cabling.Result.DONE,
-                    "an output and an input join, whichever end goes first");
+            check(helper, Cabling.connect(helper.getLevel(), rf, out) == Cabling.Result.DONE,
+                    "two RF jacks join, whichever end goes first");
             ModuleNode.Id tx = new ModuleNode.Id(helper.absolutePos(RACK), 0);
             ModuleNode.Id ctrl = new ModuleNode.Id(helper.absolutePos(RACK), 2);
             check(helper, ctrl.equals(Transmitter.controllerOf(helper.getLevel(), tx)),
                     "and the transmitter now feeds the controller");
-            check(helper, Cabling.connect(helper.getLevel(), rfOut, rfIn) == Cabling.Result.SAME_MODULE,
+            check(helper, Cabling.connect(helper.getLevel(), aerial, rf) == Cabling.Result.SAME_MODULE,
                     "a module can't be cabled to itself");
-            check(helper, Cabling.connect(helper.getLevel(), txIn, rfIn) == Cabling.Result.PORT_IN_USE,
-                    "a port takes one cable");
-            check(helper, Cabling.connect(helper.getLevel(), rfOut, port(helper, 0, transmitter, "RF out"))
-                    == Cabling.Result.PORT_IN_USE, "on either end");
+            check(helper, Cabling.connect(helper.getLevel(), txIn, rf) == Cabling.Result.PORT_IN_USE,
+                    "a jack takes one cable");
+            check(helper, Cabling.connect(helper.getLevel(), aerial, out) == Cabling.Result.PORT_IN_USE,
+                    "on either end");
             check(helper, Cabling.unplug(helper.getLevel(), out) == 1, "unplugging takes the cable out");
             check(helper, Transmitter.controllerOf(helper.getLevel(), tx) == null, "and the link with it");
-            check(helper, Cabling.connect(helper.getLevel(), txIn, rfIn) == Cabling.Result.WRONG_WAY,
-                    "two inputs can't be joined");
             helper.succeed();
         });
     }
@@ -195,7 +193,7 @@ public final class PatchCableTests {
                     .contains(AntennaController.jackWire(first, base)), "and the cable is the site's wire");
             check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "Antenna"), atBase)
                     == Cabling.Result.BASE_TAKEN, "a second controller can't take the same base");
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "RF in"), atBase)
+            check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "RF"), atBase)
                     == Cabling.Result.DONE, "but another module's input can listen to it");
             check(helper, Cabling.unplug(helper.getLevel(), atBase) == 2, "unplugging the base frees both cables");
             check(helper, AntennaController.bound(rack.moduleAt(0)) == null, "and unbinds the controller");
@@ -352,15 +350,13 @@ public final class PatchCableTests {
             ModuleNode.Id tx = new ModuleNode.Id(helper.absolutePos(RACK), 0);
             check(helper, Cabling.connect(helper.getLevel(), output, new Cabling.Base(helper.absolutePos(FOOT)))
                     == Cabling.Result.NOT_TRANSMITTER, "a station feeds a module, not a tower");
-            check(helper, Cabling.connect(helper.getLevel(), output, port(helper, 0, transmitter, "RF out"))
-                    == Cabling.Result.WRONG_WAY, "and only into its input");
             check(helper, Cabling.connect(helper.getLevel(), audioIn, output) == Cabling.Result.DONE,
                     "the station's output cables into the transmitter's Audio in");
             check(helper, tx.equals(studio.transmitter()), "so the station feeds that transmitter");
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "RF out"), audioIn)
+            check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "RF"), audioIn)
                     == Cabling.Result.PORT_IN_USE, "and the Audio in is taken");
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, 0, transmitter, "RF out"),
-                    port(helper, 2, controller, "RF in")) == Cabling.Result.DONE, "the transmitter feeds the controller");
+            check(helper, Cabling.connect(helper.getLevel(), port(helper, 0, transmitter, "RF"),
+                    port(helper, 2, controller, "RF")) == Cabling.Result.DONE, "the transmitter feeds the controller");
             check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "Antenna"),
                     new Cabling.Base(helper.absolutePos(FOOT))) == Cabling.Result.DONE, "and the controller the tower");
             check(helper, RackModuleStore.of(helper.getLevel()).routeOf(tx).status() == Transmitter.Status.ON_AIR,
@@ -437,8 +433,8 @@ public final class PatchCableTests {
             ModuleBehaviour tuner = AntennaTunerModule.behaviour();
             var base = (dev.openchannel.block.AntennaBaseBlockEntity) helper.getBlockEntity(lone);
             check(helper, base.cabled() == null, "the lone tower starts off any site");
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, 0, transmitter, "RF out"),
-                    port(helper, 2, controller, "RF in")) == Cabling.Result.DONE, "transmitter to controller");
+            check(helper, Cabling.connect(helper.getLevel(), port(helper, 0, transmitter, "RF"),
+                    port(helper, 2, controller, "RF")) == Cabling.Result.DONE, "transmitter to controller");
             check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "Antenna"),
                     portAt(helper, upper, 0, tuner, "Line")) == Cabling.Result.DONE, "controller to tuner");
             check(helper, Cabling.connect(helper.getLevel(), portAt(helper, upper, 0, tuner, "Antenna"),
@@ -499,8 +495,8 @@ public final class PatchCableTests {
             check(helper, Cabling.connect(helper.getLevel(), portAt(helper, upper, 0, robot, "out 1"),
                     port(helper, 0, transmitter, "Audio in")) == Cabling.Result.DONE, "robot voice into the transmitter");
             check(helper, tx.equals(studio.transmitter()), "so the station now feeds that transmitter");
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, 0, transmitter, "RF out"),
-                    port(helper, 2, controller, "RF in")) == Cabling.Result.DONE, "transmitter to controller");
+            check(helper, Cabling.connect(helper.getLevel(), port(helper, 0, transmitter, "RF"),
+                    port(helper, 2, controller, "RF")) == Cabling.Result.DONE, "transmitter to controller");
             check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "Antenna"),
                     new Cabling.Base(helper.absolutePos(FOOT))) == Cabling.Result.DONE, "controller to the tower");
             var feed = Transmitter.feedOf(helper.getLevel(), studio.station());

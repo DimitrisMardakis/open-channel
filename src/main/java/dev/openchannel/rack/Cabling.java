@@ -56,29 +56,43 @@ public final class Cabling {
         BASE_TAKEN, NOT_TRANSMITTER, TUNER_SIDES, RECEIVER_SIDES, DIPLEXER_SIDES
     }
 
+    private static boolean jack(Resolved end, int index) {
+        return end.port().type() == Port.Type.JACK && end.port().out() == index;
+    }
+
+    private static boolean controllerRf(Resolved end) {
+        return AntennaController.isController(end.stack()) && jack(end, AntennaController.RF_OUT);
+    }
+
+    private static boolean controllerAntenna(Resolved end) {
+        return AntennaController.isController(end.stack()) && jack(end, AntennaController.JACK_OUT);
+    }
+
+    private static boolean transmitterAudioIn(Resolved end) {
+        return Transmitter.isTransmitter(end.stack()) && end.port().type() == Port.Type.IN;
+    }
+
+    private static boolean transmitterRf(Resolved end) {
+        return Transmitter.isTransmitter(end.stack()) && end.port().type() == Port.Type.JACK;
+    }
+
+    private static boolean receiverRf(Resolved end) {
+        return Receiver.isReceiver(end.stack()) && end.port().type() == Port.Type.JACK;
+    }
+
     private static boolean diplexerBranch(Resolved end) {
-        if (!Diplexer.isDiplexer(end.stack())) return false;
-        Port port = end.port();
-        return port.type() == Port.Type.IN ? Diplexer.isBranch(port.in()) : Diplexer.isBranch(port.out());
+        return Diplexer.isDiplexer(end.stack()) && end.port().type() == Port.Type.JACK
+                && Diplexer.isBranch(end.port().out());
     }
 
     private static boolean receiverFits(Resolved receiver, Resolved other) {
-        if (receiver.port().takesIn()) {
-            return (AntennaController.isController(other.stack()) && other.port().type() == Port.Type.OUT)
-                    || (diplexerBranch(other) && other.port().type() == Port.Type.OUT);
-        }
-        return Transmitter.isTransmitter(other.stack()) && other.port().takesIn();
+        if (receiverRf(receiver)) return controllerRf(other) || diplexerBranch(other);
+        return Transmitter.isTransmitter(other.stack()) && other.port().type() == Port.Type.IN;
     }
 
     private static boolean diplexerFits(Resolved diplexer, Resolved other) {
-        if (diplexerBranch(diplexer)) {
-            return diplexer.port().type() == Port.Type.IN
-                    ? Transmitter.isTransmitter(other.stack()) && other.port().type() == Port.Type.OUT
-                    : Receiver.isReceiver(other.stack()) && other.port().takesIn();
-        }
-        if (!AntennaController.isController(other.stack())) return false;
-        return diplexer.port().type() == Port.Type.OUT ? other.port().type() == Port.Type.IN
-                : other.port().type() == Port.Type.OUT;
+        if (diplexerBranch(diplexer)) return transmitterRf(other) || receiverRf(other);
+        return controllerRf(other);
     }
 
     private static boolean tunerSide(Resolved end, int jack) {
@@ -127,8 +141,7 @@ public final class Cabling {
     }
 
     private static boolean occupied(ServerLevel level, RackModuleStore store, UUID site, Resolved end) {
-        if (end.port().takesIn() && Transmitter.isTransmitter(end.stack())
-                && Transmitter.feeding(level, end.plug().node()) != null) {
+        if (transmitterAudioIn(end) && Transmitter.feeding(level, end.plug().node()) != null) {
             return true;
         }
         for (Wire wire : store.wiresOf(site)) {
@@ -217,7 +230,7 @@ public final class Cabling {
         AntennaStore.Snapshot antenna = AntennaStore.of(level).snapshotOf(base);
         if (antenna == null) return Result.BASE_GONE;
         ModuleNode.Id node = end.plug().node();
-        boolean controllerJack = AntennaController.isController(end.stack()) && end.port().type() == Port.Type.JACK;
+        boolean controllerJack = controllerAntenna(end);
         boolean feeds = controllerJack || tunerSide(end, AntennaTunerModule.ANTENNA);
         if (antenna.cabled() == null ? !feeds : !antenna.cabled().siteId().equals(end.site())) {
             return Result.WRONG_SITE;
@@ -254,7 +267,7 @@ public final class Cabling {
             Resolved end = resolve(level, port);
             if (end == null || end.site() == null) return 0;
             ModuleNode.Id node = port.node();
-            if (Transmitter.isTransmitter(end.stack()) && end.port().takesIn()) {
+            if (transmitterAudioIn(end)) {
                 int removed = remove(store, end.site(), wire -> onPort(wire, node, end.port()));
                 if (removed > 0) return removed;
                 if (Transmitter.feeding(level, node) != null) {
@@ -263,7 +276,7 @@ public final class Cabling {
                 }
                 return 0;
             }
-            if (AntennaController.isController(end.stack()) && end.port().type() == Port.Type.JACK) {
+            if (controllerAntenna(end)) {
                 return AntennaController.clear(level, node.rack(), node.bay()) == AntennaController.Result.DONE ? 1 : 0;
             }
             return remove(store, end.site(), wire -> onPort(wire, node, end.port()));

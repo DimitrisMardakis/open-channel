@@ -403,4 +403,21 @@ public final class RackCircuitTests {
         check(helper, circuit.run(SIGNAL, x, x) == null, "but what the tower hears isn't bounced back up it");
         helper.succeed();
     }
+
+    @GameTest(template = "empty")
+    public static void aTowerDoesNotHearItselfBackThroughItsOwnDiplexer(GameTestHelper helper) {
+        BlockPos tower = new BlockPos(0, 64, 0);
+        ModuleNode controller = node(0, dev.openchannel.rack.modules.AntennaController.behaviour());
+        ModuleNode diplexer = node(1, dev.openchannel.rack.modules.Diplexer.behaviour());
+        ModuleNode transmitter = node(2, dev.openchannel.rack.modules.Transmitter.behaviour());
+        ModuleNode receiver = node(3, dev.openchannel.rack.modules.Receiver.behaviour());
+        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(controller, diplexer, transmitter, receiver),
+                List.of(dev.openchannel.rack.modules.AntennaController.jackWire(controller.id(), tower),
+                        Wire.of(Wire.End.of(diplexer.id(), 2), Wire.End.of(controller.id(), 0)),
+                        Wire.of(Wire.End.of(transmitter.id(), 0), Wire.End.of(diplexer.id(), 0)),
+                        Wire.of(Wire.End.of(diplexer.id(), 1), Wire.End.of(receiver.id(), 0))));
+        check(helper, circuit.connects(tower, tower) == false,
+                "what the tower hears reaches the diplexer's branches but never comes back up it");
+        helper.succeed();
+    }
 }

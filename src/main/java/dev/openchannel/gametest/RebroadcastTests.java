@@ -137,16 +137,16 @@ public final class RebroadcastTests {
             check(helper, Cabling.connect(helper.getLevel(), port(helper, LOWER, 0, receiver, "Audio out"),
                     new Cabling.Base(helper.absolutePos(NEAR_FOOT))) == Cabling.Result.RECEIVER_SIDES,
                     "a receiver doesn't cable to a tower");
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, LOWER, 0, receiver, "RF in"),
-                    port(helper, UPPER, 2, controller, "RF in")) == Cabling.Result.RECEIVER_SIDES,
-                    "and listens to a controller's RF out, not its input");
+            check(helper, Cabling.connect(helper.getLevel(), port(helper, LOWER, 0, receiver, "RF"),
+                    port(helper, UPPER, 2, controller, "Antenna")) == Cabling.Result.RECEIVER_SIDES,
+                    "and listens to a controller's RF jack, not its antenna jack");
             cable(helper, port(helper, LOWER, 2, controller, "Antenna"), new Cabling.Base(helper.absolutePos(NEAR_FOOT)),
                     "listening controller to the near tower");
-            cable(helper, port(helper, LOWER, 2, controller, "RF out"), port(helper, LOWER, 0, receiver, "RF in"),
+            cable(helper, port(helper, LOWER, 2, controller, "RF"), port(helper, LOWER, 0, receiver, "RF"),
                     "listening controller to the receiver");
             cable(helper, port(helper, LOWER, 0, receiver, "Audio out"), port(helper, UPPER, 0, transmitter, "Audio in"),
                     "receiver into the transmitter");
-            cable(helper, port(helper, UPPER, 0, transmitter, "RF out"), port(helper, UPPER, 2, controller, "RF in"),
+            cable(helper, port(helper, UPPER, 0, transmitter, "RF"), port(helper, UPPER, 2, controller, "RF"),
                     "transmitter to the sending controller");
             cable(helper, port(helper, UPPER, 2, controller, "Antenna"), new Cabling.Base(helper.absolutePos(FAR_FOOT)),
                     "sending controller to the far tower");
@@ -235,22 +235,20 @@ public final class RebroadcastTests {
             ModuleBehaviour diplexer = Diplexer.behaviour(), controller = AntennaController.behaviour();
             ModuleBehaviour transmitter = Transmitter.behaviour(), receiver = Receiver.behaviour();
             Cabling.Base base = new Cabling.Base(helper.absolutePos(NEAR_FOOT));
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, UPPER, 0, diplexer, "A out"),
-                    port(helper, TOP, 0, controller, "RF in")) == Cabling.Result.DIPLEXER_SIDES,
+            check(helper, Cabling.connect(helper.getLevel(), port(helper, UPPER, 0, diplexer, "A"),
+                    port(helper, TOP, 0, controller, "RF")) == Cabling.Result.DIPLEXER_SIDES,
                     "a diplexer's branch doesn't go to the controller");
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, UPPER, 0, diplexer, "B in"),
-                    port(helper, LOWER, 2, receiver, "RF in")) == Cabling.Result.RECEIVER_SIDES,
-                    "a branch's input doesn't feed a receiver");
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, UPPER, 0, diplexer, "To controller"), base)
+            check(helper, Cabling.connect(helper.getLevel(), port(helper, UPPER, 0, diplexer, "Common"),
+                    port(helper, LOWER, 2, receiver, "RF")) == Cabling.Result.RECEIVER_SIDES,
+                    "the Common jack doesn't feed a receiver");
+            check(helper, Cabling.connect(helper.getLevel(), port(helper, UPPER, 0, diplexer, "Common"), base)
                     == Cabling.Result.DIPLEXER_SIDES, "nor straight to the tower");
-            cable(helper, port(helper, LOWER, 0, transmitter, "RF out"), port(helper, UPPER, 0, diplexer, "A in"),
+            cable(helper, port(helper, LOWER, 0, transmitter, "RF"), port(helper, UPPER, 0, diplexer, "A"),
                     "transmitter into branch A");
-            cable(helper, port(helper, UPPER, 0, diplexer, "B out"), port(helper, LOWER, 2, receiver, "RF in"),
+            cable(helper, port(helper, UPPER, 0, diplexer, "B"), port(helper, LOWER, 2, receiver, "RF"),
                     "branch B to the receiver");
-            cable(helper, port(helper, UPPER, 0, diplexer, "To controller"), port(helper, TOP, 0, controller, "RF in"),
-                    "diplexer to the controller");
-            cable(helper, port(helper, TOP, 0, controller, "RF out"), port(helper, UPPER, 0, diplexer, "From controller"),
-                    "controller back to the diplexer");
+            cable(helper, port(helper, UPPER, 0, diplexer, "Common"), port(helper, TOP, 0, controller, "RF"),
+                    "diplexer to the controller, one cable both ways");
             cable(helper, port(helper, TOP, 0, controller, "Antenna"), base, "controller to the tower");
 
             RackModuleStore store = RackModuleStore.of(helper.getLevel());

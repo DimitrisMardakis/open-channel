@@ -120,8 +120,8 @@ public final class CablePath {
     private static List<Vec3> repelSelf(Level level, List<Vec3> points, double radius) {
         List<Vec3> result = new ArrayList<>(points);
         if (result.size() < 8) return result;
-        double spacing = Math.max(0.18, radius * 1.5);
-        for (int pass = 0; pass < 2; pass++) {
+        double spacing = Math.max(0.13, radius * 1.15);
+        for (int pass = 0; pass < 1; pass++) {
             Map<Cell, List<Integer>> grid = new HashMap<>();
             for (int i = 0; i < result.size(); i++) {
                 Vec3 point = result.get(i);
@@ -220,19 +220,17 @@ public final class CablePath {
     }
 
     private static Vec3 catmull(Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3, double t) {
-        double t2 = t * t;
-        double t3 = t2 * t;
-        return new Vec3(
-                0.5 * (2.0 * p1.x + (-p0.x + p2.x) * t
-                        + (2.0 * p0.x - 5.0 * p1.x + 4.0 * p2.x - p3.x) * t2
-                        + (-p0.x + 3.0 * p1.x - 3.0 * p2.x + p3.x) * t3),
-                0.5 * (2.0 * p1.y + (-p0.y + p2.y) * t
-                        + (2.0 * p0.y - 5.0 * p1.y + 4.0 * p2.y - p3.y) * t2
-                        + (-p0.y + 3.0 * p1.y - 3.0 * p2.y + p3.y) * t3),
-                0.5 * (2.0 * p1.z + (-p0.z + p2.z) * t
-                        + (2.0 * p0.z - 5.0 * p1.z + 4.0 * p2.z - p3.z) * t2
-                        + (-p0.z + 3.0 * p1.z - 3.0 * p2.z + p3.z) * t3)
-        );
+        double t0 = 0.0;
+        double t1 = t0 + Math.sqrt(Math.max(1.0e-4, p1.distanceTo(p0)));
+        double t2 = t1 + Math.sqrt(Math.max(1.0e-4, p2.distanceTo(p1)));
+        double t3 = t2 + Math.sqrt(Math.max(1.0e-4, p3.distanceTo(p2)));
+        double time = t1 + (t2 - t1) * t;
+        Vec3 a1 = p0.scale((t1 - time) / (t1 - t0)).add(p1.scale((time - t0) / (t1 - t0)));
+        Vec3 a2 = p1.scale((t2 - time) / (t2 - t1)).add(p2.scale((time - t1) / (t2 - t1)));
+        Vec3 a3 = p2.scale((t3 - time) / (t3 - t2)).add(p3.scale((time - t2) / (t3 - t2)));
+        Vec3 b1 = a1.scale((t2 - time) / (t2 - t0)).add(a2.scale((time - t0) / (t2 - t0)));
+        Vec3 b2 = a2.scale((t3 - time) / (t3 - t1)).add(a3.scale((time - t1) / (t3 - t1)));
+        return b1.scale((t2 - time) / (t2 - t1)).add(b2.scale((time - t1) / (t2 - t1)));
     }
 
     public static void avoidBlocks(Level level, List<Vec3> points, double radius) {
@@ -322,6 +320,28 @@ public final class CablePath {
         return false;
     }
 
+    private static boolean nearSolid(Level level, Vec3 point, double distance) {
+        BlockPos base = BlockPos.containing(point);
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    at.setWithOffset(base, dx, dy, dz);
+                    BlockState state = level.getBlockState(at);
+                    VoxelShape shape = state.getCollisionShape(level, at);
+                    if (shape.isEmpty()) continue;
+                    for (AABB box : shape.toAabbs()) {
+                        AABB grown = box.move(at.getX(), at.getY(), at.getZ()).inflate(distance);
+                        if (point.x >= grown.minX && point.x <= grown.maxX
+                                && point.y >= grown.minY && point.y <= grown.maxY
+                                && point.z >= grown.minZ && point.z <= grown.maxZ) return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     private static boolean segmentCollides(Level level, Vec3 a, Vec3 b, double radius) {
         for (int sample = 1; sample < 5; sample++) {
             Vec3 point = a.add(b.subtract(a).scale(sample / 5.0));
@@ -406,7 +426,9 @@ public final class CablePath {
                         Vec3 nextPos = nodePosition(start, next, step);
                         if (collides(level, nextPos, radius)) continue;
                         if (!clearSegment(level, currentPos, nextPos, radius)) continue;
-                        double tentative = current.g() + currentPos.distanceTo(nextPos);
+                        double stepCost = currentPos.distanceTo(nextPos);
+                        if (!nearSolid(level, nextPos, 0.8)) stepCost *= 1.4;
+                        double tentative = current.g() + stepCost;
                         if (tentative >= gScore.getOrDefault(next, Double.MAX_VALUE)) continue;
                         gScore.put(next, tentative);
                         parent.put(next, current.node());

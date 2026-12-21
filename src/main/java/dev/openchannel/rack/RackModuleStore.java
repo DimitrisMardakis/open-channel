@@ -12,6 +12,7 @@ import dev.openchannel.rack.modules.Receiver;
 import dev.openchannel.rack.modules.Transmitter;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.signal.AntennaMatch;
+import dev.openchannel.rack.circuit.Cables;
 import dev.openchannel.rack.circuit.ExplicitWiring;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.circuit.SiteCircuit;
@@ -187,15 +188,23 @@ public final class RackModuleStore extends SavedData {
         }
     }
 
-    private static boolean onJack(Wire wire, ModuleNode.Id node, int jack) {
-        return wire.from().equals(Wire.End.of(node, jack)) || wire.to().equals(Wire.End.of(node, jack));
+    @Nullable
+    public ModuleBehaviour behaviourOf(ModuleNode.Id id) {
+        ItemStack stack = moduleAt(id);
+        return stack != null && stack.getItem() instanceof RackModuleItem module ? module.behaviour() : null;
+    }
+
+    private List<Cables.Plug> across(List<Wire> wires, ModuleNode.Id node, @Nullable Port port) {
+        return port == null ? List.of() : Cables.across(wires, node, port, this::behaviourOf);
     }
 
     @Nullable
-    private static ModuleNode.Id otherModule(Wire wire, ModuleNode.Id node) {
-        if (node.equals(wire.from().node())) return wire.to().node();
-        if (node.equals(wire.to().node())) return wire.from().node();
-        return null;
+    private ItemStack moduleOf(Cables.Plug plug) {
+        return plug.module() ? moduleAt(plug.node()) : null;
+    }
+
+    private static Port controllerJack() {
+        return AntennaController.behaviour().output(AntennaController.JACK_OUT);
     }
 
     @Nullable
@@ -207,10 +216,11 @@ public final class RackModuleStore extends SavedData {
                 ModuleNode.Id node = wire.from().module() ? wire.from().node() : wire.to().node();
                 ItemStack stack = node == null ? null : moduleAt(node);
                 if (stack == null) continue;
-                if (AntennaController.isController(stack) && onJack(wire, node, AntennaController.JACK_OUT)) {
+                if (AntennaController.isController(stack) && Cables.touches(wire, node, controllerJack())) {
                     return diplexed(wires, new Feed(site.getKey(), node, null, AntennaMatch.NONE));
                 }
-                if (AntennaTunerModule.isTuner(stack) && onJack(wire, node, AntennaTunerModule.ANTENNA)) {
+                Port aerial = AntennaTunerModule.behaviour().output(AntennaTunerModule.ANTENNA);
+                if (AntennaTunerModule.isTuner(stack) && Cables.touches(wire, node, aerial)) {
                     return diplexed(wires, new Feed(site.getKey(), controllerBehind(wires, node), node,
                             AntennaTunerModule.matchOf(stack)));
                 }
@@ -223,15 +233,16 @@ public final class RackModuleStore extends SavedData {
         if (feed.controller() == null) return feed;
         ModuleNode.Id diplexer = diplexerAt(wires, feed.controller());
         if (diplexer == null) return feed;
+        ModuleBehaviour behaviour = Diplexer.behaviour();
         java.util.TreeSet<Frequency> bands = new java.util.TreeSet<>();
         for (int branch : new int[]{Diplexer.BRANCH_A, Diplexer.BRANCH_B}) {
-            for (Wire wire : wires) {
-                if (!onJack(wire, diplexer, branch)) continue;
-                ModuleNode.Id other = otherModule(wire, diplexer);
-                ItemStack stack = other == null ? null : moduleAt(other);
-                if (stack == null) continue;
-                if (Receiver.isReceiver(stack)) bands.add(ModuleRadio.frequencyOf(stack));
-                if (Transmitter.isTransmitter(stack)) bands.add(ModuleRadio.frequencyOf(stack));
+            for (Port port : List.of(behaviour.input(branch), behaviour.output(branch))) {
+                for (Cables.Plug plug : across(wires, diplexer, port)) {
+                    ItemStack stack = moduleOf(plug);
+                    if (stack == null) continue;
+                    if (Receiver.isReceiver(stack)) bands.add(ModuleRadio.frequencyOf(stack));
+                    if (Transmitter.isTransmitter(stack)) bands.add(ModuleRadio.frequencyOf(stack));
+                }
             }
         }
         return feed.withDiplexer(true, List.copyOf(bands));
@@ -239,30 +250,31 @@ public final class RackModuleStore extends SavedData {
 
     @Nullable
     private ModuleNode.Id diplexerAt(List<Wire> wires, ModuleNode.Id controller) {
-        for (Wire wire : wires) {
-            ModuleNode.Id other = null;
-            if (wire.to().equals(Wire.End.of(controller, AntennaController.RF_IN)) && wire.from().module()
-                    && wire.from().port() == Diplexer.TO_CONTROLLER) {
-                other = wire.from().node();
-            } else if (wire.from().equals(Wire.End.of(controller, AntennaController.RF_OUT)) && wire.to().module()
-                    && wire.to().port() == Diplexer.FROM_CONTROLLER) {
-                other = wire.to().node();
+        ModuleBehaviour behaviour = AntennaController.behaviour(), diplexer = Diplexer.behaviour();
+        for (Cables.Plug plug : across(wires, controller, behaviour.input(AntennaController.RF_IN))) {
+            ItemStack stack = moduleOf(plug);
+            if (stack != null && Diplexer.isDiplexer(stack)
+                    && plug.is(plug.node(), diplexer.output(Diplexer.TO_CONTROLLER))) {
+                return plug.node();
             }
-            ItemStack stack = other == null ? null : moduleAt(other);
-            if (stack != null && Diplexer.isDiplexer(stack)) return other;
+        }
+        for (Cables.Plug plug : across(wires, controller, behaviour.output(AntennaController.RF_OUT))) {
+            ItemStack stack = moduleOf(plug);
+            if (stack != null && Diplexer.isDiplexer(stack)
+                    && plug.is(plug.node(), diplexer.input(Diplexer.FROM_CONTROLLER))) {
+                return plug.node();
+            }
         }
         return null;
     }
 
     @Nullable
     private ModuleNode.Id controllerBehind(List<Wire> wires, ModuleNode.Id tuner) {
-        for (Wire wire : wires) {
-            if (!onJack(wire, tuner, AntennaTunerModule.LINE)) continue;
-            ModuleNode.Id other = otherModule(wire, tuner);
-            ItemStack stack = other == null ? null : moduleAt(other);
-            if (stack != null && AntennaController.isController(stack)
-                    && onJack(wire, other, AntennaController.JACK_OUT)) {
-                return other;
+        Port line = AntennaTunerModule.behaviour().output(AntennaTunerModule.LINE);
+        for (Cables.Plug plug : across(wires, tuner, line)) {
+            ItemStack stack = moduleOf(plug);
+            if (stack != null && AntennaController.isController(stack) && plug.is(plug.node(), controllerJack())) {
+                return plug.node();
             }
         }
         return null;
@@ -271,19 +283,16 @@ public final class RackModuleStore extends SavedData {
     @Nullable
     public BlockPos baseFedBy(UUID site, ModuleNode.Id controller) {
         List<Wire> wires = wiresOf(site);
-        for (Wire wire : wires) {
-            if (!onJack(wire, controller, AntennaController.JACK_OUT)) continue;
-            if (wire.to().isAntenna()) return wire.to().antenna();
-            if (wire.from().isAntenna()) return wire.from().antenna();
-            ModuleNode.Id tuner = otherModule(wire, controller);
-            ItemStack stack = tuner == null ? null : moduleAt(tuner);
-            if (stack == null || !AntennaTunerModule.isTuner(stack) || !onJack(wire, tuner, AntennaTunerModule.LINE)) {
+        ModuleBehaviour tuner = AntennaTunerModule.behaviour();
+        for (Cables.Plug plug : across(wires, controller, controllerJack())) {
+            if (plug.end().isAntenna()) return plug.end().antenna();
+            ItemStack stack = moduleOf(plug);
+            if (stack == null || !AntennaTunerModule.isTuner(stack)
+                    || !plug.is(plug.node(), tuner.output(AntennaTunerModule.LINE))) {
                 continue;
             }
-            for (Wire out : wires) {
-                if (!onJack(out, tuner, AntennaTunerModule.ANTENNA)) continue;
-                if (out.to().isAntenna()) return out.to().antenna();
-                if (out.from().isAntenna()) return out.from().antenna();
+            for (Cables.Plug out : across(wires, plug.node(), tuner.output(AntennaTunerModule.ANTENNA))) {
+                if (out.end().isAntenna()) return out.end().antenna();
             }
         }
         return null;
@@ -291,21 +300,22 @@ public final class RackModuleStore extends SavedData {
 
     @Nullable
     public BlockPos listeningBase(UUID site, ModuleNode.Id receiver) {
-        for (Wire wire : wiresOf(site)) {
-            if (!wire.to().equals(Wire.End.of(receiver, Receiver.RF_IN)) || !wire.from().module()) continue;
-            ModuleNode.Id from = wire.from().node();
-            ItemStack stack = moduleAt(from);
-            if (stack != null && AntennaController.isController(stack)
-                    && wire.from().port() == AntennaController.RF_OUT) {
-                return baseFedBy(site, from);
+        List<Wire> wires = wiresOf(site);
+        ModuleBehaviour controller = AntennaController.behaviour(), diplexer = Diplexer.behaviour();
+        Port rfOut = controller.output(AntennaController.RF_OUT);
+        for (Cables.Plug plug : across(wires, receiver, Receiver.behaviour().input(Receiver.RF_IN))) {
+            ItemStack stack = moduleOf(plug);
+            if (stack == null) continue;
+            if (AntennaController.isController(stack) && plug.is(plug.node(), rfOut)) {
+                return baseFedBy(site, plug.node());
             }
-            if (stack != null && Diplexer.isDiplexer(stack) && Diplexer.isBranch(wire.from().port())) {
-                for (Wire in : wiresOf(site)) {
-                    if (!in.to().equals(Wire.End.of(from, Diplexer.FROM_CONTROLLER)) || !in.from().module()) continue;
-                    ItemStack controller = moduleAt(in.from().node());
-                    if (controller != null && AntennaController.isController(controller)
-                            && in.from().port() == AntennaController.RF_OUT) {
-                        return baseFedBy(site, in.from().node());
+            boolean branch = plug.is(plug.node(), diplexer.output(Diplexer.BRANCH_A))
+                    || plug.is(plug.node(), diplexer.output(Diplexer.BRANCH_B));
+            if (Diplexer.isDiplexer(stack) && branch) {
+                for (Cables.Plug in : across(wires, plug.node(), diplexer.input(Diplexer.FROM_CONTROLLER))) {
+                    ItemStack source = moduleOf(in);
+                    if (source != null && AntennaController.isController(source) && in.is(in.node(), rfOut)) {
+                        return baseFedBy(site, in.node());
                     }
                 }
             }
@@ -316,17 +326,17 @@ public final class RackModuleStore extends SavedData {
     private List<SiteCircuits.Translator> translatorsOn(UUID site, AntennaStore antennas) {
         List<SiteCircuits.Translator> out = new ArrayList<>();
         List<Wire> wires = wiresOf(site);
+        Port audioOut = Receiver.behaviour().output(Receiver.AUDIO_OUT);
         for (Found found : installedOn(site)) {
             if (!Receiver.isReceiver(found.stack()) || !ModuleRadio.isOn(found.stack())) continue;
             ModuleNode.Id receiver = new ModuleNode.Id(found.rackAt(), found.bay());
             BlockPos hearing = listeningBase(site, receiver);
             UUID listensOn = hearing == null ? null : antennas.idAt(hearing);
             if (listensOn == null) continue;
-            for (Wire wire : wires) {
-                if (!wire.from().equals(Wire.End.of(receiver, Receiver.AUDIO_OUT)) || !wire.to().module()) continue;
-                ModuleNode.Id transmitter = wire.to().node();
-                ItemStack stack = moduleAt(transmitter);
+            for (Cables.Plug plug : across(wires, receiver, audioOut)) {
+                ItemStack stack = moduleOf(plug);
                 if (stack == null || !Transmitter.isTransmitter(stack) || !ModuleRadio.isOn(stack)) continue;
+                ModuleNode.Id transmitter = plug.node();
                 Transmitter.Route route = routeOf(transmitter);
                 UUID sendsFrom = route.base() == null ? null : antennas.idAt(route.base());
                 if (route.status() != Transmitter.Status.ON_AIR || sendsFrom == null) continue;
@@ -380,9 +390,14 @@ public final class RackModuleStore extends SavedData {
                 return new StationPath(at, before);
             }
             if (AntennaController.isController(stack) || Receiver.isReceiver(stack)) continue;
-            for (Wire wire : wires) {
-                if (!wire.from().module() || !wire.from().node().equals(at) || !wire.to().module()) continue;
-                if (cameFrom.putIfAbsent(wire.to().node(), at) == null) queue.add(wire.to().node());
+            ModuleBehaviour behaviour = behaviourOf(at);
+            if (behaviour == null) continue;
+            for (Port port : behaviour.ports()) {
+                if (!port.sendsOut()) continue;
+                for (Cables.Plug plug : across(wires, at, port)) {
+                    if (!plug.module()) continue;
+                    if (cameFrom.putIfAbsent(plug.node(), at) == null) queue.add(plug.node());
+                }
             }
         }
         return null;

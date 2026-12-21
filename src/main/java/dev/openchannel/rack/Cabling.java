@@ -3,6 +3,7 @@ package dev.openchannel.rack;
 import dev.openchannel.block.AntennaBaseBlock;
 import dev.openchannel.block.RackBlock;
 import dev.openchannel.block.RackBlockEntity;
+import dev.openchannel.rack.circuit.Cables;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.circuit.Wire;
 import dev.openchannel.rack.modules.AntennaController;
@@ -122,8 +123,7 @@ public final class Cabling {
     }
 
     private static boolean onPort(Wire wire, ModuleNode.Id node, Port port) {
-        return (port.takesIn() && wire.to().equals(Wire.End.of(node, port.in())))
-                || (port.sendsOut() && wire.from().equals(Wire.End.of(node, port.out())));
+        return Cables.touches(wire, node, port);
     }
 
     private static boolean occupied(ServerLevel level, RackModuleStore store, UUID site, Resolved end) {

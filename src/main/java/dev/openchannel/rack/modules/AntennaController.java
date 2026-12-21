@@ -6,6 +6,7 @@ import dev.openchannel.rack.ModuleBehaviour;
 import dev.openchannel.rack.RackBays;
 import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.rack.circuit.ModuleNode;
+import dev.openchannel.rack.circuit.Cables;
 import dev.openchannel.rack.circuit.Wire;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.radio.Frequency;
@@ -76,7 +77,7 @@ public final class AntennaController {
     }
 
     public static boolean onJack(Wire wire, ModuleNode.Id controller) {
-        return wire.from().equals(Wire.End.of(controller, JACK_OUT)) || wire.to().equals(Wire.End.of(controller, JACK_IN));
+        return Cables.touches(wire, controller, behaviour().output(JACK_OUT));
     }
 
     public static boolean isController(ItemStack stack) {

@@ -3,6 +3,8 @@ package dev.openchannel.rack.modules;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.rack.*;
 import dev.openchannel.rack.circuit.AudioStep;
+import dev.openchannel.rack.Port;
+import dev.openchannel.rack.circuit.Cables;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.circuit.Wire;
 import dev.openchannel.radio.AntennaStore;
@@ -27,6 +29,8 @@ import java.util.UUID;
 
 public final class Transmitter {
     public static final int MOST_STEPS = 64;
+    public static final int AUDIO_IN = 0;
+    public static final int RF_OUT = 0;
 
     public enum Status { NO_TRANSMITTER, NOT_WIRED, NO_BASE, ON_AIR }
 
@@ -72,24 +76,25 @@ public final class Transmitter {
         UUID site = store.siteOf(id.rack());
         if (site == null) return Route.UNWIRED;
         List<Wire> wires = store.wiresOf(site);
-        Deque<Wire.End> queue = new ArrayDeque<>();
+        record Leaving(ModuleNode.Id node, Port port) {}
+        Deque<Leaving> queue = new ArrayDeque<>();
         Set<ModuleNode.Id> seen = new HashSet<>();
         List<ItemStack> between = new ArrayList<>();
         seen.add(id);
-        queue.add(Wire.End.of(id, 0));
+        queue.add(new Leaving(id, behaviour().output(RF_OUT)));
         Route best = Route.UNWIRED;
         int steps = 0;
         while (!queue.isEmpty() && steps++ < MOST_STEPS) {
-            Wire.End from = queue.poll();
-            for (Wire wire : wires) {
-                if (!wire.from().equals(from) || !wire.to().module()) continue;
-                ModuleNode.Id to = wire.to().node();
+            Leaving from = queue.poll();
+            for (Cables.Plug plug : Cables.across(wires, from.node(), from.port(), store::behaviourOf)) {
+                if (!plug.module()) continue;
+                ModuleNode.Id to = plug.node();
                 if (!seen.add(to)) continue;
                 ItemStack stack = store.moduleAt(to);
                 if (stack == null || !(stack.getItem() instanceof RackModuleItem module)) continue;
                 if (Receiver.isReceiver(stack)) continue;
                 if (Diplexer.isDiplexer(stack)) {
-                    queue.add(Wire.End.of(to, Diplexer.TO_CONTROLLER));
+                    queue.add(new Leaving(to, module.behaviour().output(Diplexer.TO_CONTROLLER)));
                     continue;
                 }
                 if (AntennaController.isController(stack)) {
@@ -100,7 +105,9 @@ public final class Transmitter {
                     continue;
                 }
                 between.add(stack);
-                for (int port = 0; port < module.behaviour().outputs(); port++) queue.add(Wire.End.of(to, port));
+                for (Port port : module.behaviour().ports()) {
+                    if (port.sendsOut()) queue.add(new Leaving(to, port));
+                }
             }
         }
         return best;
@@ -174,8 +181,10 @@ public final class Transmitter {
     public static ModuleNode.Id controllerOf(ServerLevel level, ModuleNode.Id transmitter) {
         UUID site = RackModuleStore.of(level).siteOf(transmitter.rack());
         if (site == null) return null;
-        for (Wire wire : RackModuleStore.of(level).wiresOf(site)) {
-            if (wire.from().equals(Wire.End.of(transmitter, 0)) && wire.to().module()) return wire.to().node();
+        RackModuleStore store = RackModuleStore.of(level);
+        for (Cables.Plug plug : Cables.across(store.wiresOf(site), transmitter, behaviour().output(RF_OUT),
+                store::behaviourOf)) {
+            if (plug.module()) return plug.node();
         }
         return null;
     }
@@ -189,9 +198,9 @@ public final class Transmitter {
         UUID site = siteOf(level, transmitter.rack());
         if (site == null) return Result.NO_SITE;
         if (!site.equals(siteOf(level, controller.rack()))) return Result.WRONG_SITE;
-        Wire.End out = Wire.End.of(transmitter, 0);
-        store.removeWires(site, wire -> wire.from().equals(out));
-        store.addWire(site, Wire.of(out, Wire.End.of(controller, 0)));
+        Port out = behaviour().output(RF_OUT);
+        store.removeWires(site, wire -> Cables.touches(wire, transmitter, out));
+        store.addWire(site, Wire.of(Wire.End.of(transmitter, out.out()), Wire.End.of(controller, AntennaController.RF_IN)));
         return Result.DONE;
     }
 
@@ -200,8 +209,8 @@ public final class Transmitter {
         if (!isTransmitter(store.moduleAt(transmitter))) return Result.NOT_TRANSMITTER;
         UUID site = store.siteOf(transmitter.rack());
         if (site == null) return Result.NOT_BOUND;
-        Wire.End out = Wire.End.of(transmitter, 0);
-        return store.removeWires(site, wire -> wire.from().equals(out)) ? Result.DONE : Result.NOT_BOUND;
+        Port out = behaviour().output(RF_OUT);
+        return store.removeWires(site, wire -> Cables.touches(wire, transmitter, out)) ? Result.DONE : Result.NOT_BOUND;
     }
 
     public static String label(ModuleNode.Id id) {

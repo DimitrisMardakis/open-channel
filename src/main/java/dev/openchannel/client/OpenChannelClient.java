@@ -33,6 +33,7 @@ public final class OpenChannelClient {
         modBus.addListener(OpenChannelClient::clientSetup);
         RadioControls.register(modBus);
         RadioHud.register(modBus);
+        CableHover.register();
         modBus.addListener(net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers.class,
                 event -> event.registerBlockEntityRenderer(dev.openchannel.registry.ModBlocks.RACK_BLOCK_ENTITY.get(),
                         RackRenderer::new));
@@ -42,6 +43,7 @@ public final class OpenChannelClient {
 
         HandheldRadioItem.frequencyScreenOpener = OpenChannelClient::openHandheldWindow;
         RadioBlock.windowOpener = (pos, player) -> openPlacedWindow(pos);
+        dev.openchannel.block.RackBlock.frequencyOpener = OpenChannelClient::openModuleWindow;
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             SignalStrength.clear();
             dev.openchannel.voice.ChannelAudio.clear();
@@ -76,6 +78,18 @@ public final class OpenChannelClient {
             if (minecraft.player == null) return null;
             ItemStack held = minecraft.player.getItemInHand(hand);
             return HandheldRadioItem.isRadio(held) && id.equals(HandheldRadioItem.id(held)) ? RadioState.of(held) : null;
+        }));
+    }
+
+    private static void openModuleWindow(BlockPos pos, int bay) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) return;
+        minecraft.setScreen(new FrequencyScreen(new RadioTarget.Module(pos, bay), () -> {
+            if (minecraft.level == null || minecraft.player == null) return null;
+            if (!(minecraft.level.getBlockEntity(pos) instanceof dev.openchannel.block.RackBlockEntity rack)) return null;
+            if (!dev.openchannel.rack.modules.ModuleRadio.tunable(rack.moduleAt(bay))) return null;
+            if (!minecraft.player.canInteractWithBlock(pos, RadioCommands.PLACED_REACH_ALLOWANCE)) return null;
+            return dev.openchannel.rack.modules.ModuleRadio.stateOf(rack.moduleAt(bay));
         }));
     }
 

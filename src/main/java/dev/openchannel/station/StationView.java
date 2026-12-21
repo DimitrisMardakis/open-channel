@@ -4,7 +4,7 @@ import dev.openchannel.OpenChannel;
 import dev.openchannel.block.MainframeBlock;
 import dev.openchannel.block.MainframeBlockEntity;
 import dev.openchannel.rack.RackModuleStore;
-import dev.openchannel.rack.Transmitter;
+import dev.openchannel.rack.modules.Transmitter;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.radio.Frequency;
@@ -22,7 +22,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-public record StationView(BlockPos at, String name, Frequency frequency, String source, boolean on,
+public record StationView(BlockPos at, String name, @Nullable Frequency frequency, String source, boolean on,
                           List<String> files, Status status, int listeners, int landline,
                           Transmitter.Status route, String via, boolean leftOff, boolean running, long positionMillis, long lengthMillis,
                           PlayMode mode, List<Links.Link> links, boolean mayAddLinks, String folder)
@@ -45,7 +45,7 @@ public record StationView(BlockPos at, String name, Frequency frequency, String 
         public StationView decode(ByteBuf buffer) {
             BlockPos at = BlockPos.STREAM_CODEC.decode(buffer);
             String name = ByteBufCodecs.stringUtf8(Station.NAME_LIMIT).decode(buffer);
-            Frequency frequency = Frequency.STREAM_CODEC.decode(buffer);
+            Frequency frequency = buffer.readBoolean() ? Frequency.STREAM_CODEC.decode(buffer) : null;
             String source = ByteBufCodecs.stringUtf8(Station.SOURCE_LIMIT).decode(buffer);
             boolean on = buffer.readBoolean();
             List<String> files = ByteBufCodecs.stringUtf8(Station.SOURCE_LIMIT)
@@ -74,7 +74,8 @@ public record StationView(BlockPos at, String name, Frequency frequency, String 
         public void encode(ByteBuf buffer, StationView view) {
             BlockPos.STREAM_CODEC.encode(buffer, view.at());
             ByteBufCodecs.stringUtf8(Station.NAME_LIMIT).encode(buffer, view.name());
-            Frequency.STREAM_CODEC.encode(buffer, view.frequency());
+            buffer.writeBoolean(view.frequency() != null);
+            if (view.frequency() != null) Frequency.STREAM_CODEC.encode(buffer, view.frequency());
             ByteBufCodecs.stringUtf8(Station.SOURCE_LIMIT).encode(buffer, view.source());
             buffer.writeBoolean(view.on());
             ByteBufCodecs.stringUtf8(Station.SOURCE_LIMIT).apply(ByteBufCodecs.list(StationClips.MOST_FILES))
@@ -115,6 +116,8 @@ public record StationView(BlockPos at, String name, Frequency frequency, String 
         boolean leftOff = false;
         Status siteProblem = null;
         ModuleNode.Id transmitter = station.transmitter();
+        Frequency sending = station.getLevel() instanceof net.minecraft.server.level.ServerLevel here
+                ? Transmitter.sendingOn(here, transmitter) : null;
         if (transmitter != null && station.getLevel() instanceof net.minecraft.server.level.ServerLevel level) {
             Transmitter.Route traced = RackModuleStore.of(level).routeOf(transmitter);
             route = traced.status();
@@ -144,7 +147,7 @@ public record StationView(BlockPos at, String name, Frequency frequency, String 
             listeners = station.stationId() == null ? 0 : StationBroadcaster.receiversOf(station.stationId());
             status = listeners > 0 ? Status.ON_AIR : Status.QUIET;
         }
-        return new StationView(station.getBlockPos(), station.stationName(), station.frequency(), station.source(),
+        return new StationView(station.getBlockPos(), station.stationName(), sending, station.source(),
                 station.isOn(), files, status, listeners,
                 station.site() == null ? NOT_CONNECTED : station.site().runBlocks(), route, via, leftOff,
                 station.playback().running(), position, length, station.mode(), stations.links(), operator, folder);

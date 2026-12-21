@@ -5,11 +5,14 @@ import dev.openchannel.block.LatticeCable;
 import dev.openchannel.item.HandheldRadioItem;
 import dev.openchannel.item.PatchCableItem;
 import dev.openchannel.item.TestCableItem;
-import dev.openchannel.rack.AntennaController;
+import dev.openchannel.rack.modules.AntennaController;
+import dev.openchannel.rack.modules.AntennaTunerModule;
+import dev.openchannel.rack.modules.Diplexer;
+import dev.openchannel.rack.modules.Receiver;
 import dev.openchannel.rack.ModuleBehaviour;
 import dev.openchannel.rack.ModuleSize;
 import dev.openchannel.rack.RackModuleItem;
-import dev.openchannel.rack.Transmitter;
+import dev.openchannel.rack.modules.Transmitter;
 import dev.openchannel.rack.modules.RobotVoice;
 import dev.openchannel.rack.modules.FullBlockRack;
 import net.minecraft.world.item.Item;
@@ -47,6 +50,16 @@ public final class ModItems {
             module("antenna_controller", ModuleSize.HALF, AntennaController.behaviour());
     public static final DeferredItem<RackModuleItem> TRANSMITTER =
             module("transmitter", ModuleSize.HALF, Transmitter.behaviour());
+    public static final DeferredItem<RackModuleItem> RECEIVER =
+            module("receiver", ModuleSize.HALF, Receiver.behaviour());
+    public static final DeferredItem<RackModuleItem> DIPLEXER =
+            module("diplexer", ModuleSize.FULL, Diplexer.behaviour());
+    public static final DeferredItem<RackModuleItem> WIDE_MATCH =
+            module("wide_match", ModuleSize.HALF, AntennaTunerModule.behaviour());
+    public static final DeferredItem<RackModuleItem> HIGH_Q_MATCH =
+            module("high_q_match", ModuleSize.HALF, AntennaTunerModule.behaviour());
+    public static final DeferredItem<RackModuleItem> AUTO_TUNE_MOTOR =
+            module("auto_tune_motor", ModuleSize.HALF, AntennaTunerModule.behaviour());
     public static final DeferredItem<RackModuleItem> FULL_BLOCK_RACK =
             module("full_block_rack", ModuleSize.FULL, FullBlockRack.behaviour());
 

@@ -63,6 +63,14 @@ public final class RackCircuitTests {
         return SiteCircuit.build(BayOrderWiring.INSTANCE, new SiteWiring.Layout(site, List.of(nodes), new CompoundTag()));
     }
 
+    private static ModuleBehaviour oneWayGain(double db) {
+        return ModuleBehaviour.builder()
+                .input("in", 3f, 1.5f)
+                .output("out", 13f, 1.5f)
+                .signal((in, config) -> in.plusDb(db))
+                .build();
+    }
+
     private static ModuleBehaviour gain(double db) {
         return ModuleBehaviour.builder().signal((in, config) -> in.plusDb(db)).build();
     }
@@ -351,6 +359,101 @@ public final class RackCircuitTests {
                 "a handheld hears the station through the robot voice: " + inEar);
         check(helper, plan.speakers().size() == 1 && plan.speakers().getFirst().audio().equals(inEar),
                 "and so does a placed radio's speaker");
+        helper.succeed();
+    }
+
+    private static ModuleBehaviour twoJacks(double db) {
+        return ModuleBehaviour.builder()
+                .jack("A", 3f, 1.5f)
+                .jack("B", 13f, 1.5f)
+                .routing((port, in, config, out) -> out.emit(port == 0 ? 1 : 0, in.plusDb(db)))
+                .build();
+    }
+
+    @GameTest(template = "empty")
+    public static void aCableBetweenTwoJacksOrAJackAndATowerCarriesSignalsBothWays(GameTestHelper helper) {
+        BlockPos x = new BlockPos(0, 64, 0), y = new BlockPos(50, 64, 0);
+        ModuleNode first = node(0, twoJacks(3)), second = node(1, twoJacks(3));
+        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(first, second), List.of(
+                Wire.of(Wire.End.antennaAt(x), Wire.End.of(first.id(), 0)),
+                Wire.of(Wire.End.of(first.id(), 1), Wire.End.of(second.id(), 0)),
+                Wire.of(Wire.End.of(second.id(), 1), Wire.End.antennaAt(y))));
+        SiteCircuit.Pass outward = circuit.run(SIGNAL, x, y), back = circuit.run(SIGNAL, y, x);
+        check(helper, outward != null && outward.signal().marginDb() == 12.0, "x to y through both: " + outward);
+        check(helper, back != null && back.signal().marginDb() == 12.0, "and y back to x the same way: " + back);
+        check(helper, back.path().equals(List.of(second, first)), "visiting them in reverse");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aJackCabledToAPlainPortOnlyCarriesTheWayThatPortGoes(GameTestHelper helper) {
+        BlockPos x = new BlockPos(0, 64, 0), y = new BlockPos(50, 64, 0);
+        ModuleNode jacks = node(0, twoJacks(3)), plain = node(1, oneWayGain(3));
+        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(jacks, plain), List.of(
+                Wire.of(Wire.End.antennaAt(x), Wire.End.of(jacks.id(), 0)),
+                Wire.of(Wire.End.of(jacks.id(), 1), Wire.End.of(plain.id(), 0)),
+                Wire.of(Wire.End.of(plain.id(), 0), Wire.End.antennaAt(y))));
+        SiteCircuit.Pass outward = circuit.run(SIGNAL, x, y);
+        check(helper, outward != null && outward.signal().marginDb() == 12.0, "x to y works: " + outward);
+        check(helper, circuit.run(SIGNAL, y, x) == null, "but a plain input and output can't carry it back");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aSignalNeverComesStraightBackOutOfTheJackItEntered(GameTestHelper helper) {
+        BlockPos x = new BlockPos(0, 64, 0);
+        ModuleBehaviour single = ModuleBehaviour.builder().jack("J", 8f, 1.5f)
+                .signal((in, config) -> in.plusDb(3)).build();
+        ModuleNode echo = node(0, single);
+        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(echo), List.of(
+                Wire.of(Wire.End.of(echo.id(), 0), Wire.End.antennaAt(x))));
+        check(helper, circuit.cabled(x), "the jack is cabled to the tower");
+        check(helper, circuit.run(SIGNAL, x, x) == null, "but what the tower hears isn't bounced back up it");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aTowerDoesNotHearItselfBackThroughItsOwnDiplexer(GameTestHelper helper) {
+        BlockPos tower = new BlockPos(0, 64, 0);
+        ModuleNode controller = node(0, dev.openchannel.rack.modules.AntennaController.behaviour());
+        ModuleNode diplexer = node(1, dev.openchannel.rack.modules.Diplexer.behaviour());
+        ModuleNode transmitter = node(2, dev.openchannel.rack.modules.Transmitter.behaviour());
+        ModuleNode receiver = node(3, dev.openchannel.rack.modules.Receiver.behaviour());
+        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(controller, diplexer, transmitter, receiver),
+                List.of(dev.openchannel.rack.modules.AntennaController.jackWire(controller.id(), tower),
+                        Wire.of(Wire.End.of(diplexer.id(), 2), Wire.End.of(controller.id(), 0)),
+                        Wire.of(Wire.End.of(transmitter.id(), 0), Wire.End.of(diplexer.id(), 0)),
+                        Wire.of(Wire.End.of(diplexer.id(), 1), Wire.End.of(receiver.id(), 0))));
+        check(helper, circuit.connects(tower, tower) == false,
+                "what the tower hears reaches the diplexer's branches but never comes back up it");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aPlainModulePassesSignalsBothWaysBetweenItsTwoJacks(GameTestHelper helper) {
+        BlockPos x = new BlockPos(0, 64, 0), y = new BlockPos(50, 64, 0);
+        ModuleNode amp = node(0, gain(3));
+        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(amp), List.of(
+                Wire.of(Wire.End.antennaAt(x), Wire.End.of(amp.id(), 0)),
+                Wire.of(Wire.End.of(amp.id(), 0), Wire.End.antennaAt(y))));
+        SiteCircuit.Pass outward = circuit.run(SIGNAL, x, y), back = circuit.run(SIGNAL, y, x);
+        check(helper, outward != null && outward.signal().marginDb() == 9.0, "A to B: " + outward);
+        check(helper, back != null && back.signal().marginDb() == 9.0, "and B back to A: " + back);
+        check(helper, circuit.run(SIGNAL, x, x) == null, "never straight back out the jack it came in");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void theSplitterFeedsAllFourOutputsAndAnyOutputFeedsItsInput(GameTestHelper helper) {
+        BlockPos in = new BlockPos(0, 64, 0), second = new BlockPos(50, 64, 0), fourth = new BlockPos(90, 64, 0);
+        ModuleNode splitter = node(0, dev.openchannel.rack.modules.FullBlockRack.behaviour());
+        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(splitter), List.of(
+                Wire.of(Wire.End.antennaAt(in), Wire.End.of(splitter.id(), 0)),
+                Wire.of(Wire.End.of(splitter.id(), 1), Wire.End.antennaAt(second)),
+                Wire.of(Wire.End.of(splitter.id(), 3), Wire.End.antennaAt(fourth))));
+        check(helper, circuit.connects(in, second) && circuit.connects(in, fourth), "the input reaches every output");
+        check(helper, circuit.connects(second, in) && circuit.connects(fourth, in), "and each output reaches the input");
+        check(helper, !circuit.connects(second, fourth), "but not each other");
         helper.succeed();
     }
 }

@@ -1,7 +1,7 @@
 package dev.openchannel.client;
 
 import dev.openchannel.network.ControllerPayloads;
-import dev.openchannel.rack.AntennaController;
+import dev.openchannel.rack.modules.AntennaController;
 import dev.openchannel.radio.ControllerView;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.signal.AntennaMode;

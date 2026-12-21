@@ -273,9 +273,17 @@ public final class Relay {
         return reachFrom(transmitters, frequency, entryLoss, (Paths) null);
     }
 
-    public record Reach(float[] quality, int[] cameFrom, int[] heardFrom) {
+    public record Reach(float[] quality, int[] cameFrom, int[] heardFrom, float[] heard) {
+        public Reach(float[] quality, int[] cameFrom, int[] heardFrom) {
+            this(quality, cameFrom, heardFrom, new float[quality.length]);
+        }
+
         public Reach(float[] quality, int[] cameFrom) {
             this(quality, cameFrom, filled(cameFrom.length));
+        }
+
+        public float at(int antenna) {
+            return antenna < 0 || antenna >= quality.length ? 0f : Math.max(quality[antenna], heard[antenna]);
         }
     }
 
@@ -285,15 +293,23 @@ public final class Relay {
         return out;
     }
 
-    private record Paths(int[] cameFrom, int[] heardFrom) {
+    private record Paths(int[] cameFrom, int[] heardFrom, float[] heard) {
         static Paths of(int n) {
-            return new Paths(filled(n), filled(n));
+            return new Paths(filled(n), filled(n), new float[n]);
         }
+    }
+
+    public int indexOf(UUID antenna) {
+        for (int i = 0; i < antennas.size(); i++) {
+            if (antennas.get(i).id().equals(antenna)) return i;
+        }
+        return -1;
     }
 
     public Reach reachWithPath(List<Vec3> transmitters, Frequency frequency, ToDoubleFunction<Antenna> entryLoss) {
         Paths paths = Paths.of(antennas.size());
-        return new Reach(reachFrom(transmitters, frequency, entryLoss, paths), paths.cameFrom(), paths.heardFrom());
+        return new Reach(reachFrom(transmitters, frequency, entryLoss, paths), paths.cameFrom(), paths.heardFrom(),
+                paths.heard());
     }
 
     public record Arrival(float quality, List<SiteCircuits.Hop> hops) {
@@ -369,7 +385,7 @@ public final class Relay {
                               @Nullable Paths paths) {
         int n = antennas.size();
         float[] reach = new float[n];
-        float[] heard = new float[n];
+        float[] heard = paths != null ? paths.heard() : new float[n];
         if (n == 0 || transmitters.isEmpty()) return reach;
 
         boolean[] carries = new boolean[n];
@@ -401,7 +417,8 @@ public final class Relay {
 
     public Reach reachFromSiteWithPath(UUID siteId, Frequency frequency, double feedLossDb) {
         Paths paths = Paths.of(antennas.size());
-        return new Reach(reachFromSite(siteId, frequency, feedLossDb, paths), paths.cameFrom(), paths.heardFrom());
+        return new Reach(reachFromSite(siteId, frequency, feedLossDb, paths), paths.cameFrom(), paths.heardFrom(),
+                paths.heard());
     }
 
     public Reach reachFromAntennasWithPath(java.util.Set<UUID> seeds, Frequency frequency, double feedLossDb) {
@@ -424,8 +441,8 @@ public final class Relay {
             reach[i] = enterSite(a, signal.quality(signal.transmitPowerDb() - feedLossDb - a.landlineDb()), frequency);
             byWire[i] = reach[i] > 0f;
         }
-        return new Reach(spread(reach, new float[n], byWire, carries, paths, frequency), paths.cameFrom(),
-                paths.heardFrom());
+        return new Reach(spread(reach, paths.heard(), byWire, carries, paths, frequency), paths.cameFrom(),
+                paths.heardFrom(), paths.heard());
     }
 
     private float[] reachFromSite(UUID siteId, Frequency frequency, double feedLossDb, @Nullable Paths paths) {
@@ -441,7 +458,7 @@ public final class Relay {
             reach[i] = enterSite(a, signal.quality(signal.transmitPowerDb() - feedLossDb - a.landlineDb()), frequency);
             byWire[i] = reach[i] > 0f;
         }
-        return spread(reach, new float[n], byWire, carries, paths, frequency);
+        return spread(reach, paths != null ? paths.heard() : new float[n], byWire, carries, paths, frequency);
     }
 
     private float[] spread(float[] reach, float[] heard, boolean[] byWire, boolean[] carries, @Nullable Paths paths,

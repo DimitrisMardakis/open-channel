@@ -3,8 +3,14 @@ package dev.openchannel.rack;
 import dev.openchannel.block.AntennaBaseBlock;
 import dev.openchannel.block.RackBlock;
 import dev.openchannel.block.RackBlockEntity;
+import dev.openchannel.rack.circuit.Cables;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.circuit.Wire;
+import dev.openchannel.rack.modules.AntennaController;
+import dev.openchannel.rack.modules.AntennaTunerModule;
+import dev.openchannel.rack.modules.Diplexer;
+import dev.openchannel.rack.modules.Receiver;
+import dev.openchannel.rack.modules.Transmitter;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.station.StationBlock;
 import dev.openchannel.station.StationBlockEntity;
@@ -47,7 +53,51 @@ public final class Cabling {
 
     public enum Result {
         DONE, SAME_PLUG, SAME_MODULE, NO_PORT, NO_SITE, WRONG_SITE, PORT_IN_USE, WRONG_WAY, TWO_BASES, BASE_GONE,
-        BASE_TAKEN, NOT_TRANSMITTER
+        BASE_TAKEN, NOT_TRANSMITTER, TUNER_SIDES, RECEIVER_SIDES, DIPLEXER_SIDES
+    }
+
+    private static boolean jack(Resolved end, int index) {
+        return end.port().type() == Port.Type.JACK && end.port().out() == index;
+    }
+
+    private static boolean controllerRf(Resolved end) {
+        return AntennaController.isController(end.stack()) && jack(end, AntennaController.RF_OUT);
+    }
+
+    private static boolean controllerAntenna(Resolved end) {
+        return AntennaController.isController(end.stack()) && jack(end, AntennaController.JACK_OUT);
+    }
+
+    private static boolean transmitterAudioIn(Resolved end) {
+        return Transmitter.isTransmitter(end.stack()) && end.port().takesIn() && end.port().in() == Transmitter.AUDIO_IN;
+    }
+
+    private static boolean transmitterRf(Resolved end) {
+        return Transmitter.isTransmitter(end.stack()) && end.port().sendsOut() && end.port().out() == Transmitter.RF_OUT;
+    }
+
+    private static boolean receiverRf(Resolved end) {
+        return Receiver.isReceiver(end.stack()) && end.port().takesIn() && end.port().in() == Receiver.RF_IN;
+    }
+
+    private static boolean diplexerBranch(Resolved end) {
+        return Diplexer.isDiplexer(end.stack()) && end.port().type() == Port.Type.JACK
+                && Diplexer.isBranch(end.port().out());
+    }
+
+    private static boolean receiverFits(Resolved receiver, Resolved other) {
+        if (receiverRf(receiver)) return controllerRf(other) || diplexerBranch(other);
+        return other.port().takesIn();
+    }
+
+    private static boolean diplexerFits(Resolved diplexer, Resolved other) {
+        if (diplexerBranch(diplexer)) return transmitterRf(other) || receiverRf(other);
+        return controllerRf(other);
+    }
+
+    private static boolean tunerSide(Resolved end, int jack) {
+        return AntennaTunerModule.isTuner(end.stack()) && end.port().type() == Port.Type.JACK
+                && end.port().out() == jack;
     }
 
     private record Resolved(ModulePort plug, Port port, ItemStack stack, @Nullable UUID site) {}
@@ -87,13 +137,11 @@ public final class Cabling {
     }
 
     private static boolean onPort(Wire wire, ModuleNode.Id node, Port port) {
-        return (port.takesIn() && wire.to().equals(Wire.End.of(node, port.in())))
-                || (port.sendsOut() && wire.from().equals(Wire.End.of(node, port.out())));
+        return Cables.touches(wire, node, port);
     }
 
     private static boolean occupied(ServerLevel level, RackModuleStore store, UUID site, Resolved end) {
-        if (end.port().takesIn() && Transmitter.isTransmitter(end.stack())
-                && Transmitter.feeding(level, end.plug().node()) != null) {
+        if (transmitterAudioIn(end) && Transmitter.feeding(level, end.plug().node()) != null) {
             return true;
         }
         for (Wire wire : store.wiresOf(site)) {
@@ -113,10 +161,22 @@ public final class Cabling {
         if (a.site() == null) return Result.NO_SITE;
         RackModuleStore store = RackModuleStore.of(level);
         if (occupied(level, store, a.site(), a)) return Result.PORT_IN_USE;
-        if (other instanceof Base base) return toBase(level, store, a, base.at());
+        if (other instanceof Base base) {
+            if (tunerSide(a, AntennaTunerModule.LINE)) return Result.TUNER_SIDES;
+            if (Receiver.isReceiver(a.stack())) return Result.RECEIVER_SIDES;
+            if (Diplexer.isDiplexer(a.stack())) return Result.DIPLEXER_SIDES;
+            return toBase(level, store, a, base.at());
+        }
         Resolved b = resolve(level, (ModulePort) other);
         if (b == null) return Result.NO_PORT;
+        if (tunerSide(a, AntennaTunerModule.ANTENNA) || tunerSide(b, AntennaTunerModule.ANTENNA)) {
+            return Result.TUNER_SIDES;
+        }
         if (a.plug().node().equals(b.plug().node())) return Result.SAME_MODULE;
+        if (Receiver.isReceiver(a.stack()) && !receiverFits(a, b)) return Result.RECEIVER_SIDES;
+        if (Receiver.isReceiver(b.stack()) && !receiverFits(b, a)) return Result.RECEIVER_SIDES;
+        if (Diplexer.isDiplexer(a.stack()) && !diplexerFits(a, b)) return Result.DIPLEXER_SIDES;
+        if (Diplexer.isDiplexer(b.stack()) && !diplexerFits(b, a)) return Result.DIPLEXER_SIDES;
         if (!a.site().equals(b.site())) return Result.WRONG_SITE;
         if (occupied(level, store, a.site(), b)) return Result.PORT_IN_USE;
         Wire wire = between(a, b);
@@ -146,16 +206,17 @@ public final class Cabling {
         if (!(level.getBlockEntity(station.at()) instanceof StationBlockEntity studio)) return Result.NO_PORT;
         Resolved end = resolve(level, port);
         if (end == null) return Result.NO_PORT;
-        if (!Transmitter.isTransmitter(end.stack())) return Result.NOT_TRANSMITTER;
         if (!end.port().takesIn()) return Result.WRONG_WAY;
+        if (studio.siteId() == null || end.site() == null) return Result.NO_SITE;
+        if (!studio.siteId().equals(end.site())) return Result.WRONG_SITE;
+        RackModuleStore store = RackModuleStore.of(level);
         if (studio.transmitter() != null) return Result.PORT_IN_USE;
-        return switch (Transmitter.bindSource(level, studio, port.node())) {
-            case DONE -> Result.DONE;
-            case NO_SITE -> Result.NO_SITE;
-            case WRONG_SITE -> Result.WRONG_SITE;
-            case TAKEN -> Result.PORT_IN_USE;
-            default -> Result.NOT_TRANSMITTER;
-        };
+        for (Wire wire : store.wiresOf(end.site())) {
+            if (wire.fromStation(station.at())) return Result.PORT_IN_USE;
+        }
+        if (occupied(level, store, end.site(), end)) return Result.PORT_IN_USE;
+        store.addWire(end.site(), Wire.of(Wire.End.stationAt(station.at()), Wire.End.of(port.node(), end.port().in())));
+        return Result.DONE;
     }
 
     private static void stopFeeding(ServerLevel level, ModuleNode.Id transmitter) {
@@ -169,10 +230,12 @@ public final class Cabling {
         AntennaStore.Snapshot antenna = AntennaStore.of(level).snapshotOf(base);
         if (antenna == null) return Result.BASE_GONE;
         ModuleNode.Id node = end.plug().node();
-        boolean controllerJack = AntennaController.isController(end.stack()) && end.port().type() == Port.Type.JACK;
-        if (antenna.cabled() == null ? !controllerJack : !antenna.cabled().siteId().equals(end.site())) {
+        boolean controllerJack = controllerAntenna(end);
+        boolean feeds = controllerJack || tunerSide(end, AntennaTunerModule.ANTENNA);
+        if (antenna.cabled() == null ? !feeds : !antenna.cabled().siteId().equals(end.site())) {
             return Result.WRONG_SITE;
         }
+        if (feeds && store.feedOf(base) != null) return Result.BASE_TAKEN;
         if (controllerJack) {
             return switch (AntennaController.bind(level, node.rack(), node.bay(), base)) {
                 case DONE -> Result.DONE;
@@ -195,18 +258,25 @@ public final class Cabling {
         RackModuleStore store = RackModuleStore.of(level);
         if (plug instanceof Station station) {
             if (!(level.getBlockEntity(station.at()) instanceof StationBlockEntity studio)) return 0;
-            return Transmitter.clearSource(studio) == Transmitter.Result.DONE ? 1 : 0;
+            int removed = studio.siteId() == null ? 0
+                    : remove(store, studio.siteId(), wire -> wire.fromStation(station.at()));
+            if (removed == 0 && Transmitter.clearSource(studio) == Transmitter.Result.DONE) removed = 1;
+            return removed;
         }
         if (plug instanceof ModulePort port) {
             Resolved end = resolve(level, port);
             if (end == null || end.site() == null) return 0;
             ModuleNode.Id node = port.node();
-            if (Transmitter.isTransmitter(end.stack()) && end.port().takesIn()
-                    && Transmitter.feeding(level, node) != null) {
-                stopFeeding(level, node);
-                return 1;
+            if (transmitterAudioIn(end)) {
+                int removed = remove(store, end.site(), wire -> onPort(wire, node, end.port()));
+                if (removed > 0) return removed;
+                if (Transmitter.feeding(level, node) != null) {
+                    stopFeeding(level, node);
+                    return 1;
+                }
+                return 0;
             }
-            if (AntennaController.isController(end.stack()) && end.port().type() == Port.Type.JACK) {
+            if (controllerAntenna(end)) {
                 return AntennaController.clear(level, node.rack(), node.bay()) == AntennaController.Result.DONE ? 1 : 0;
             }
             return remove(store, end.site(), wire -> onPort(wire, node, end.port()));

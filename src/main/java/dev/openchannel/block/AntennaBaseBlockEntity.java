@@ -2,6 +2,7 @@ package dev.openchannel.block;
 
 import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.radio.AntennaStore;
+import dev.openchannel.radio.Frequency;
 import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.AntennaMatch;
@@ -14,6 +15,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -28,6 +30,7 @@ public class AntennaBaseBlockEntity extends BlockEntity {
     private static final String TAG_FM_DIPOLE = "fm_dipole";
 
     private int height;
+    private List<Frequency> bands = List.of();
     private Feeder feeder = Feeder.NONE;
     private AntennaMatch match = AntennaMatch.NONE;
     private boolean diplexed;
@@ -77,8 +80,11 @@ public class AntennaBaseBlockEntity extends BlockEntity {
         LatticeTower.Measure now = LatticeTower.measure(level, worldPosition);
 
         Antenna.Cabled wired = siteNow();
-        AntennaMatch nowMatch = AntennaTunerBlock.beside(level, worldPosition);
-        boolean nowDiplexed = DiplexerBlock.beside(level, worldPosition);
+        RackModuleStore.Feed feed = level instanceof ServerLevel server
+                ? RackModuleStore.of(server).feedOf(worldPosition) : null;
+        AntennaMatch nowMatch = feed == null ? AntennaMatch.NONE : feed.match();
+        boolean nowDiplexed = feed != null && feed.diplexed();
+        bands = feed == null ? List.of() : feed.bands();
         boolean nowFmDipole = FmDipoleBlock.sitsOn(level, worldPosition, now.counted());
         if (now.counted() != height || now.feeder() != feeder || !Objects.equals(wired, cabled)
                 || nowMatch != match || nowDiplexed != diplexed || nowFmDipole != fmDipole) {
@@ -110,6 +116,7 @@ public class AntennaBaseBlockEntity extends BlockEntity {
             return;
         }
         store.measure(worldPosition, height, feeder, cabled, match, diplexed, fmDipole);
+        store.setBands(worldPosition, diplexed ? bands : List.of());
     }
 
     private void erase() {

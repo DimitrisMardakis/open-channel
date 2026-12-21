@@ -1,6 +1,8 @@
 package dev.openchannel.radio;
 
+import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.block.RadioBlockEntity;
+import dev.openchannel.rack.modules.ModuleRadio;
 import dev.openchannel.registry.ModDataComponents;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -47,6 +49,15 @@ public final class RadioCommands {
                 }
                 yield player.canInteractWithBlock(placed.pos(), PLACED_REACH_ALLOWANCE)
                         ? Lookup.found(radio) : Lookup.failed(Result.TOO_FAR);
+            }
+            case RadioTarget.Module module -> {
+                if (!(player.level().getBlockEntity(module.rack()) instanceof RackBlockEntity rack)
+                        || module.bay() < 0 || module.bay() >= dev.openchannel.rack.RackBays.COUNT
+                        || !ModuleRadio.tunable(rack.moduleAt(module.bay()))) {
+                    yield Lookup.failed(Result.RADIO_NOT_FOUND);
+                }
+                yield player.canInteractWithBlock(module.rack(), PLACED_REACH_ALLOWANCE)
+                        ? Lookup.found(ModuleRadio.stateOf(rack, module.bay())) : Lookup.failed(Result.TOO_FAR);
             }
         };
     }

@@ -1,7 +1,7 @@
 package dev.openchannel.radio;
 
 import dev.openchannel.block.RackBlockEntity;
-import dev.openchannel.rack.AntennaController;
+import dev.openchannel.rack.modules.AntennaController;
 import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.signal.AntennaMode;
 import dev.openchannel.signal.Feeder;
@@ -11,7 +11,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;

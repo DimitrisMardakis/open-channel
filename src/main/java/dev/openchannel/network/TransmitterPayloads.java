@@ -2,9 +2,9 @@ package dev.openchannel.network;
 
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.RackBlockEntity;
-import dev.openchannel.rack.AntennaController;
+import dev.openchannel.rack.modules.AntennaController;
 import dev.openchannel.rack.RackModuleStore;
-import dev.openchannel.rack.Transmitter;
+import dev.openchannel.rack.modules.Transmitter;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.radio.CommandRateLimiter;
 import dev.openchannel.station.StationBlockEntity;

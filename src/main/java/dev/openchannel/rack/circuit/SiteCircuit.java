@@ -60,22 +60,29 @@ public final class SiteCircuit {
     }
 
     @Nullable
+    private Port portAt(Wire.End end, boolean sending) {
+        ModuleNode node = end.module() ? nodes.get(end.node()) : null;
+        if (node == null) return null;
+        return sending ? node.behaviour().output(end.port()) : node.behaviour().input(end.port());
+    }
+
+    private boolean twoWay(Wire.End end, boolean sending) {
+        if (end.isAntenna()) return true;
+        Port port = portAt(end, sending);
+        return port != null && port.type() == Port.Type.JACK;
+    }
+
+    private Wire.End turned(Wire.End end, boolean sending) {
+        Port port = portAt(end, sending);
+        if (port == null) return end;
+        return Wire.End.of(end.node(), sending ? port.in() : port.out());
+    }
+
+    @Nullable
     private Wire jackReturn(Wire wire) {
-        if (wire.to().isAntenna() && wire.from().module()) {
-            ModuleNode node = nodes.get(wire.from().node());
-            Port port = node == null ? null : node.behaviour().output(wire.from().port());
-            if (port != null && port.type() == Port.Type.JACK) {
-                return Wire.of(wire.to(), Wire.End.of(node.id(), port.in()));
-            }
-        }
-        if (wire.from().isAntenna() && wire.to().module()) {
-            ModuleNode node = nodes.get(wire.to().node());
-            Port port = node == null ? null : node.behaviour().input(wire.to().port());
-            if (port != null && port.type() == Port.Type.JACK) {
-                return Wire.of(Wire.End.of(node.id(), port.out()), wire.from());
-            }
-        }
-        return null;
+        if (wire.from().isAntenna() && wire.to().isAntenna()) return null;
+        if (!twoWay(wire.from(), true) || !twoWay(wire.to(), false)) return null;
+        return Wire.of(turned(wire.to(), false), turned(wire.from(), true));
     }
 
     public static SiteCircuit build(SiteWiring wiring, SiteWiring.Layout layout) {
@@ -156,8 +163,11 @@ public final class SiteCircuit {
             path.add(node);
             List<ModuleNode> through = List.copyOf(path);
             try {
-                node.behaviour().process(flow.at().port(), flow.signal(), node.config(), (port, signal) -> {
+                int arrived = flow.at().port();
+                node.behaviour().process(arrived, flow.signal(), node.config(), (port, signal) -> {
                     if (signal == null || port < 0 || port >= node.behaviour().outputs()) return;
+                    Port leaving = node.behaviour().output(port);
+                    if (leaving != null && leaving.type() == Port.Type.JACK && leaving.in() == arrived) return;
                     for (Wire.End to : wires.getOrDefault(Wire.End.of(node.id(), port), List.of())) {
                         queue.add(new Flow(to, signal, through));
                     }

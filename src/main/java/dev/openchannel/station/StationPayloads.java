@@ -1,11 +1,7 @@
 package dev.openchannel.station;
 
 import dev.openchannel.OpenChannel;
-import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.radio.CommandRateLimiter;
-import dev.openchannel.radio.BandPlan;
-import dev.openchannel.radio.Frequency;
-import dev.openchannel.radio.FrequencyBand;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -22,13 +18,12 @@ public final class StationPayloads {
 
     private StationPayloads() {}
 
-    public record Apply(BlockPos at, String name, Frequency frequency, String source, boolean on)
+    public record Apply(BlockPos at, String name, String source, boolean on)
             implements CustomPacketPayload {
         public static final Type<Apply> TYPE = new Type<>(OpenChannel.id("station_apply"));
         public static final StreamCodec<ByteBuf, Apply> STREAM_CODEC = StreamCodec.composite(
                 BlockPos.STREAM_CODEC, Apply::at,
                 ByteBufCodecs.stringUtf8(Station.NAME_LIMIT), Apply::name,
-                Frequency.STREAM_CODEC, Apply::frequency,
                 ByteBufCodecs.stringUtf8(Station.SOURCE_LIMIT), Apply::source,
                 ByteBufCodecs.BOOL, Apply::on,
                 Apply::new);
@@ -43,18 +38,10 @@ public final class StationPayloads {
             if (!RATE_LIMITER.tryAcquire(player.getUUID(), player.level().getGameTime())) return;
             if (!dev.openchannel.world.BlockAnchors.within(player, payload.at(), REACH)) return;
             if (!(player.serverLevel().getBlockEntity(payload.at()) instanceof StationBlockEntity station)) return;
-            FrequencyBand band = OpenChannelConfig.band();
-            Frequency frequency = payload.frequency();
-            if (!band.contains(frequency)) {
-                player.displayClientMessage(Component.translatable("message.openchannel.out_of_band",
-                        BandPlan.DEFAULT.format(band.minimum()), BandPlan.DEFAULT.format(band.maximum()))
-                        .withStyle(ChatFormatting.RED), true);
-                frequency = station.frequency();
-            }
             String source = payload.source().isBlank()
                     || StationStore.of(player.getServer()).knows(payload.source())
                     ? payload.source() : station.source();
-            station.apply(payload.name(), frequency, source, payload.on());
+            station.apply(payload.name(), station.frequency(), source, payload.on());
             StationView.open(player, station);
         }
     }

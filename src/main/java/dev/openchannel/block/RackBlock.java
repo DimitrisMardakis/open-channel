@@ -3,9 +3,10 @@ package dev.openchannel.block;
 import com.mojang.serialization.MapCodec;
 import dev.openchannel.rack.BayState;
 import dev.openchannel.rack.RackBays;
-import dev.openchannel.rack.AntennaController;
+import dev.openchannel.rack.modules.AntennaController;
 import dev.openchannel.rack.RackModuleItem;
 import dev.openchannel.rack.RackModuleStore;
+import dev.openchannel.rack.modules.Transmitter;
 import dev.openchannel.radio.ControllerWindow;
 import dev.openchannel.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
@@ -42,6 +43,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public class RackBlock extends BaseEntityBlock {
+    public static java.util.function.BiConsumer<BlockPos, Integer> frequencyOpener = (pos, bay) -> {};
     public static final MapCodec<RackBlock> CODEC = simpleCodec(RackBlock::new);
     public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
     public static final EnumProperty<BayState> BAY_0 = EnumProperty.create("bay_0", BayState.class);
@@ -116,11 +118,8 @@ public class RackBlock extends BaseEntityBlock {
         if (!player.isShiftKeyDown()) {
             int start = rack.moduleCovering(bay);
             if (start < 0) return InteractionResult.PASS;
-            if (dev.openchannel.rack.Transmitter.isTransmitter(rack.moduleAt(start))) {
-                if (player instanceof ServerPlayer server) {
-                    dev.openchannel.network.TransmitterPayloads.send(server,
-                            dev.openchannel.network.TransmitterPayloads.Kind.TRANSMITTER, pos, start);
-                }
+            if (dev.openchannel.rack.modules.ModuleRadio.tunable(rack.moduleAt(start))) {
+                if (level.isClientSide) frequencyOpener.accept(pos, start);
                 return InteractionResult.sidedSuccess(level.isClientSide);
             }
             if (!AntennaController.isController(rack.moduleAt(start))) return InteractionResult.PASS;

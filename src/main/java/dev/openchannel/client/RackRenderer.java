@@ -113,6 +113,7 @@ public final class RackRenderer implements BlockEntityRenderer<RackBlockEntity> 
 
     private static CableRenderer.Endpoint endpoint(Level level, RackBlockEntity rack, Wire.End end, boolean leaving) {
         if (end.module()) return CableRenderer.portAnchor(level, end, leaving);
+        if (end.isStation()) return CableRenderer.baseAnchorFacing(level, end.station(), rack.getBlockPos());
         if (!end.isAntenna()) return null;
         BlockPos base = end.antenna();
         if (level.isLoaded(base) && !(level.getBlockState(base).getBlock() instanceof AntennaBaseBlock)) return null;
@@ -122,7 +123,8 @@ public final class RackRenderer implements BlockEntityRenderer<RackBlockEntity> 
     private static boolean drawnHere(RackBlockEntity rack, Wire wire) {
         BlockPos here = rack.getBlockPos();
         if (wire.from().module()) return wire.from().node().rack().equals(here) && !wire.to().site();
-        return wire.from().isAntenna() && wire.to().module() && wire.to().node().rack().equals(here);
+        return (wire.from().isAntenna() || wire.from().isStation()) && wire.to().module()
+                && wire.to().node().rack().equals(here);
     }
 
     private static boolean hasCable(RackBlockEntity rack) {

@@ -1,6 +1,5 @@
 package dev.openchannel.rack.circuit;
 
-import dev.openchannel.rack.Port;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -20,6 +19,7 @@ public final class ExplicitWiring implements SiteWiring {
     private static final String TAG_BAY = "bay";
     private static final String TAG_PORT = "port";
     private static final String TAG_ANTENNA = "antenna";
+    private static final String TAG_STATION = "station";
 
     private ExplicitWiring() {}
 
@@ -33,19 +33,12 @@ public final class ExplicitWiring implements SiteWiring {
         }
         List<ModuleNode> rest = new ArrayList<>();
         for (ModuleNode node : layout.nodes()) {
-            if (!patched.contains(node.id()) && !hasJack(node)) rest.add(node);
+            if (!patched.contains(node.id()) && node.behaviour().chained()) rest.add(node);
         }
         List<Wire> out = new ArrayList<>(BayOrderWiring.INSTANCE.wire(
                 new Layout(layout.site(), rest, new CompoundTag())));
         out.addAll(explicit);
         return out;
-    }
-
-    private static boolean hasJack(ModuleNode node) {
-        for (Port port : node.behaviour().ports()) {
-            if (port.type() == Port.Type.JACK) return true;
-        }
-        return false;
     }
 
     public static List<Wire> read(CompoundTag wiring) {
@@ -77,6 +70,7 @@ public final class ExplicitWiring implements SiteWiring {
 
     private static Wire.End readEnd(CompoundTag tag) {
         if (tag.contains(TAG_ANTENNA)) return Wire.End.antennaAt(BlockPos.of(tag.getLong(TAG_ANTENNA)));
+        if (tag.contains(TAG_STATION)) return Wire.End.stationAt(BlockPos.of(tag.getLong(TAG_STATION)));
         if (!tag.contains(TAG_RACK)) return Wire.End.SITE;
         return Wire.End.of(new ModuleNode.Id(BlockPos.of(tag.getLong(TAG_RACK)), tag.getInt(TAG_BAY)),
                 tag.getInt(TAG_PORT));
@@ -86,6 +80,10 @@ public final class ExplicitWiring implements SiteWiring {
         CompoundTag tag = new CompoundTag();
         if (end.isAntenna()) {
             tag.putLong(TAG_ANTENNA, end.antenna().asLong());
+            return tag;
+        }
+        if (end.isStation()) {
+            tag.putLong(TAG_STATION, end.station().asLong());
             return tag;
         }
         if (end.site()) return tag;

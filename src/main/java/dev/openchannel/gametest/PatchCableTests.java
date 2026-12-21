@@ -7,7 +7,9 @@ import dev.openchannel.block.RackBlock;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.block.TestLatticeBlock;
 import dev.openchannel.item.PatchCableItem;
-import dev.openchannel.rack.AntennaController;
+import dev.openchannel.rack.modules.AntennaController;
+import dev.openchannel.rack.modules.AntennaTunerModule;
+import dev.openchannel.signal.AntennaMatch;
 import dev.openchannel.rack.Cabling;
 import dev.openchannel.rack.ModuleBehaviour;
 import dev.openchannel.rack.ModuleConfig;
@@ -15,7 +17,7 @@ import dev.openchannel.rack.Port;
 import dev.openchannel.rack.RackFace;
 import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.rack.RackSignal;
-import dev.openchannel.rack.Transmitter;
+import dev.openchannel.rack.modules.Transmitter;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.circuit.SiteCircuit;
 import dev.openchannel.rack.circuit.SiteCircuits;
@@ -348,8 +350,8 @@ public final class PatchCableTests {
             ModuleBehaviour transmitter = Transmitter.behaviour(), controller = AntennaController.behaviour();
             Cabling.ModulePort audioIn = port(helper, 0, transmitter, "Audio in");
             ModuleNode.Id tx = new ModuleNode.Id(helper.absolutePos(RACK), 0);
-            check(helper, Cabling.connect(helper.getLevel(), output, port(helper, 2, controller, "RF in"))
-                    == Cabling.Result.NOT_TRANSMITTER, "a station only feeds a transmitter");
+            check(helper, Cabling.connect(helper.getLevel(), output, new Cabling.Base(helper.absolutePos(FOOT)))
+                    == Cabling.Result.NOT_TRANSMITTER, "a station feeds a module, not a tower");
             check(helper, Cabling.connect(helper.getLevel(), output, port(helper, 0, transmitter, "RF out"))
                     == Cabling.Result.WRONG_WAY, "and only into its input");
             check(helper, Cabling.connect(helper.getLevel(), audioIn, output) == Cabling.Result.DONE,
@@ -368,6 +370,146 @@ public final class PatchCableTests {
             check(helper, Cabling.connect(helper.getLevel(), output, audioIn) == Cabling.Result.DONE, "cabled again");
             check(helper, Cabling.unplug(helper.getLevel(), output) == 1 && studio.transmitter() == null,
                     "and unplugging at the station cuts it too");
+            helper.succeed();
+        });
+    }
+
+    private static Cabling.ModulePort portAt(GameTestHelper helper, BlockPos rack, int bay, ModuleBehaviour behaviour,
+                                             String name) {
+        return new Cabling.ModulePort(new ModuleNode.Id(helper.absolutePos(rack), bay), portIndex(behaviour, name));
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void aTunerModuleCabledBetweenControllerAndBaseTunesTheTower(GameTestHelper helper) {
+        site(helper);
+        RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
+        rack.insert(0, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
+        rack.insert(2, new ItemStack(ModItems.HIGH_Q_MATCH.get()));
+        helper.runAfterDelay(10, () -> {
+            ModuleBehaviour controller = AntennaController.behaviour(), tuner = AntennaTunerModule.behaviour();
+            Cabling.ModulePort jack = port(helper, 0, controller, "Antenna");
+            Cabling.ModulePort line = port(helper, 2, tuner, "Line");
+            Cabling.ModulePort aerial = port(helper, 2, tuner, "Antenna");
+            Cabling.Base atBase = new Cabling.Base(helper.absolutePos(FOOT));
+            var base = (dev.openchannel.block.AntennaBaseBlockEntity) helper.getBlockEntity(FOOT);
+            check(helper, Cabling.connect(helper.getLevel(), line, atBase) == Cabling.Result.TUNER_SIDES,
+                    "a tuner's Line doesn't go to the base");
+            check(helper, Cabling.connect(helper.getLevel(), jack, aerial) == Cabling.Result.TUNER_SIDES,
+                    "and its Antenna side doesn't go to the controller");
+            check(helper, Cabling.connect(helper.getLevel(), jack, line) == Cabling.Result.DONE,
+                    "the controller's jack cables to the tuner's Line");
+            check(helper, Cabling.connect(helper.getLevel(), aerial, atBase) == Cabling.Result.DONE,
+                    "and the tuner's Antenna to the base");
+            check(helper, base.match() == AntennaMatch.HIGH_Q, "which tunes the tower: " + base.match());
+            check(helper, helper.absolutePos(FOOT).equals(AntennaController.bound(rack.moduleAt(0))),
+                    "and binds the controller through the tuner");
+            check(helper, Cabling.connect(helper.getLevel(), jack, atBase) == Cabling.Result.PORT_IN_USE,
+                    "the controller's jack is already in use");
+            check(helper, Cabling.unplug(helper.getLevel(), jack) == 1, "unplugging the controller");
+            check(helper, AntennaController.bound(rack.moduleAt(0)) == null, "unbinds it");
+            check(helper, base.match() == AntennaMatch.HIGH_Q, "while the tuner still matches the tower");
+            check(helper, Cabling.connect(helper.getLevel(), jack, atBase) == Cabling.Result.BASE_TAKEN,
+                    "and still holds the base");
+            check(helper, Cabling.unplug(helper.getLevel(), aerial) == 1, "unplugging the tuner from the base");
+            check(helper, base.match() == AntennaMatch.NONE, "leaves the tower unmatched");
+            check(helper, Cabling.connect(helper.getLevel(), jack, atBase) == Cabling.Result.DONE,
+                    "and free for a direct cable again");
+            check(helper, base.match() == AntennaMatch.NONE, "which doesn't tune it");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void aLoneTowerJoinsTheSiteAndGoesOnAirThroughATuner(GameTestHelper helper) {
+        BlockPos lone = new BlockPos(4, 1, 3), upper = RACK.above();
+        Checks.mainframe(helper, CABINET);
+        helper.setBlock(RACK, ModBlocks.EQUIPMENT_RACK.get());
+        helper.setBlock(upper, ModBlocks.EQUIPMENT_RACK.get());
+        helper.setBlock(lone, ModBlocks.ANTENNA_BASE.get());
+        for (int i = 1; i <= 4; i++) helper.setBlock(lone.above(i), lattice());
+        RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
+        rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
+        rack.insert(2, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
+        ((RackBlockEntity) helper.getBlockEntity(upper)).insert(0, new ItemStack(ModItems.AUTO_TUNE_MOTOR.get()));
+        UUID site = MainframeBlock.siteIdAt(helper.getLevel().dimension(), helper.absolutePos(CABINET));
+        helper.runAfterDelay(10, () -> {
+            ModuleBehaviour transmitter = Transmitter.behaviour(), controller = AntennaController.behaviour();
+            ModuleBehaviour tuner = AntennaTunerModule.behaviour();
+            var base = (dev.openchannel.block.AntennaBaseBlockEntity) helper.getBlockEntity(lone);
+            check(helper, base.cabled() == null, "the lone tower starts off any site");
+            check(helper, Cabling.connect(helper.getLevel(), port(helper, 0, transmitter, "RF out"),
+                    port(helper, 2, controller, "RF in")) == Cabling.Result.DONE, "transmitter to controller");
+            check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "Antenna"),
+                    portAt(helper, upper, 0, tuner, "Line")) == Cabling.Result.DONE, "controller to tuner");
+            check(helper, Cabling.connect(helper.getLevel(), portAt(helper, upper, 0, tuner, "Antenna"),
+                    new Cabling.Base(helper.absolutePos(lone))) == Cabling.Result.DONE, "tuner to the lone tower");
+            check(helper, base.cabled() != null && site.equals(base.cabled().siteId()),
+                    "the tower joins the site through the tuner: " + base.cabled());
+            check(helper, base.match() == AntennaMatch.AUTO, "and is auto-tuned");
+            ModuleNode.Id tx = new ModuleNode.Id(helper.absolutePos(RACK), 0);
+            Transmitter.Route route = RackModuleStore.of(helper.getLevel()).routeOf(tx);
+            check(helper, route.status() == Transmitter.Status.ON_AIR
+                    && helper.absolutePos(lone).equals(route.base()), "the transmitter goes on air from that tower");
+            check(helper, Cabling.unplug(helper.getLevel(), portAt(helper, upper, 0, tuner, "Line")) == 1,
+                    "pulling the controller's cable out of the tuner");
+            check(helper, base.cabled() == null, "takes the tower back off the site");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty")
+    public static void signalsPassBothWaysThroughATunerSittingBetweenJacks(GameTestHelper helper) {
+        BlockPos a = new BlockPos(0, 64, 0), b = new BlockPos(100, 64, 0);
+        ModuleNode tuner = node(0, AntennaTunerModule.behaviour());
+        ModuleNode controller = node(2, AntennaController.behaviour());
+        ModuleNode amp = node(3, gain(3));
+        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(tuner, controller, amp), List.of(
+                Wire.of(Wire.End.of(tuner.id(), AntennaTunerModule.ANTENNA), Wire.End.antennaAt(a)),
+                Wire.of(Wire.End.of(controller.id(), AntennaController.JACK_OUT),
+                        Wire.End.of(tuner.id(), AntennaTunerModule.LINE)),
+                Wire.of(Wire.End.of(controller.id(), AntennaController.RF_OUT), Wire.End.of(amp.id(), 0)),
+                Wire.of(Wire.End.of(amp.id(), 0), Wire.End.antennaAt(b))));
+        SiteCircuit.Pass heard = circuit.run(SIGNAL, a, b);
+        check(helper, heard != null && heard.signal().marginDb() == 9.0,
+                "in at the tower, back through the tuner to the controller, amplified, out at B: " + heard);
+        check(helper, heard.path().equals(List.of(tuner, controller, amp)), "by way of all three modules");
+        helper.succeed();
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void aStationCanRunThroughOtherModulesBeforeItsTransmitter(GameTestHelper helper) {
+        BlockPos studioAt = new BlockPos(2, 1, 0), upper = RACK.above();
+        site(helper);
+        helper.setBlock(studioAt, ModBlocks.STATION.get());
+        helper.setBlock(upper, ModBlocks.EQUIPMENT_RACK.get());
+        RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
+        rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
+        rack.insert(2, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
+        ((RackBlockEntity) helper.getBlockEntity(upper)).insert(0, new ItemStack(ModItems.ROBOT_VOICE.get()));
+        helper.runAfterDelay(10, () -> {
+            var studio = (dev.openchannel.station.StationBlockEntity) helper.getBlockEntity(studioAt);
+            studio.apply("Jazz", F, "jazz.mp3", true);
+            ModuleBehaviour transmitter = Transmitter.behaviour(), controller = AntennaController.behaviour();
+            ModuleBehaviour robot = dev.openchannel.rack.modules.RobotVoice.behaviour();
+            Cabling.Station output = new Cabling.Station(helper.absolutePos(studioAt));
+            ModuleNode.Id tx = new ModuleNode.Id(helper.absolutePos(RACK), 0);
+            check(helper, Cabling.connect(helper.getLevel(), output, portAt(helper, upper, 0, robot, "in 1"))
+                    == Cabling.Result.DONE, "the station plugs into the robot voice's input");
+            check(helper, studio.transmitter() == null, "which isn't a transmitter yet");
+            check(helper, Cabling.connect(helper.getLevel(), portAt(helper, upper, 0, robot, "out 1"),
+                    port(helper, 0, transmitter, "Audio in")) == Cabling.Result.DONE, "robot voice into the transmitter");
+            check(helper, tx.equals(studio.transmitter()), "so the station now feeds that transmitter");
+            check(helper, Cabling.connect(helper.getLevel(), port(helper, 0, transmitter, "RF out"),
+                    port(helper, 2, controller, "RF in")) == Cabling.Result.DONE, "transmitter to controller");
+            check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "Antenna"),
+                    new Cabling.Base(helper.absolutePos(FOOT))) == Cabling.Result.DONE, "controller to the tower");
+            var feed = Transmitter.feedOf(helper.getLevel(), studio.station());
+            check(helper, !feed.antennas().isEmpty(), "the station goes on air");
+            check(helper, feed.audio().stream().anyMatch(step -> step.item().equals(OpenChannel.id("robot_voice"))),
+                    "through the robot voice: " + feed.audio());
+            check(helper, Cabling.unplug(helper.getLevel(), portAt(helper, upper, 0, robot, "out 1")) == 1,
+                    "unplugging the robot voice from the transmitter");
+            check(helper, studio.transmitter() == null, "takes the station back off it");
             helper.succeed();
         });
     }

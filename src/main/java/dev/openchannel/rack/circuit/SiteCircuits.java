@@ -11,12 +11,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-public record SiteCircuits(Map<UUID, SiteCircuit> bySite, Map<UUID, BlockPos> bases) {
+public record SiteCircuits(Map<UUID, SiteCircuit> bySite, Map<UUID, BlockPos> bases,
+                           List<Translator> translators) {
     public static final SiteCircuits NONE = new SiteCircuits(Map.of());
+
+    public record Translator(UUID site, ModuleNode.Id receiver, Frequency hears, UUID listensOn,
+                             ModuleNode.Id transmitter, Frequency sends, UUID sendsFrom) {}
 
     public SiteCircuits {
         bySite = Map.copyOf(bySite);
         bases = Map.copyOf(bases);
+        translators = List.copyOf(translators);
+    }
+
+    public SiteCircuits(Map<UUID, SiteCircuit> bySite, Map<UUID, BlockPos> bases) {
+        this(bySite, bases, List.of());
     }
 
     public SiteCircuits(Map<UUID, SiteCircuit> bySite) {
@@ -29,7 +38,7 @@ public record SiteCircuits(Map<UUID, SiteCircuit> bySite, Map<UUID, BlockPos> ba
     }
 
     public boolean isEmpty() {
-        return bySite.isEmpty();
+        return bySite.isEmpty() && translators.isEmpty();
     }
 
     @Nullable

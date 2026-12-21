@@ -1,7 +1,10 @@
-package dev.openchannel.rack;
+package dev.openchannel.rack.modules;
 
 import dev.openchannel.block.AntennaBaseBlockEntity;
 import dev.openchannel.block.RackBlockEntity;
+import dev.openchannel.rack.ModuleBehaviour;
+import dev.openchannel.rack.RackBays;
+import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.circuit.Wire;
 import dev.openchannel.radio.AntennaStore;
@@ -223,6 +226,16 @@ public final class AntennaController {
         modules.removeWires(site, wire -> onJack(wire, id));
         modules.addWire(site, jackWire(id, baseAt));
         return Result.DONE;
+    }
+
+    public static void setBound(ServerLevel level, BlockPos rackAt, int bay, @Nullable BlockPos base) {
+        Unit unit = unitAt(level, rackAt, bay);
+        if (unit == null) return;
+        CompoundTag tag = tagOf(unit.stack());
+        if (base == null) tag.remove(TAG_BOUND);
+        else tag.putLong(TAG_BOUND, base.asLong());
+        store(unit.stack(), tag);
+        unit.rack().moduleChanged();
     }
 
     public static Result clear(ServerLevel level, BlockPos rackAt, int bay) {

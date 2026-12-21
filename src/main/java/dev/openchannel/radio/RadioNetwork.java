@@ -189,6 +189,25 @@ public final class RadioNetwork {
                                     (a, b) -> a.quality() >= b.quality() ? a : b);
                         }
                     }
+                    for (SiteCircuits.Translator translator : relay.circuits().translators()) {
+                        if (!translator.hears().equals(from.frequency())) continue;
+                        float heard = reach.at(relay.indexOf(translator.listensOn()));
+                        if (heard <= 0f) continue;
+                        Relay.Reach onward = relay.reachFromAntennasWithPath(Set.of(translator.sendsFrom()),
+                                translator.sends(), 0.0);
+                        for (RadioDevice to : byFrequency.getOrDefault(translator.sends(), List.of())) {
+                            if (!to.receives() || speaker.equals(to.holder())) continue;
+                            if (!to.dimension().equals(from.dimension())) continue;
+                            Relay.Arrival arrival = relay.bestArrival(onward, to.position(),
+                                    mast -> losses.entryLossDb(to, mast) - to.gainDb(), translator.sends());
+                            float quality = heard * arrival.quality();
+                            if (quality <= 0f) continue;
+                            SiteCircuits.Effect sites = relay.circuits().across(arrival.hops(), translator.sends(),
+                                    signal);
+                            best.merge(to, new LinkQuality(quality, sites.pitch(), sites.audio()),
+                                    (a, b) -> a.quality() >= b.quality() ? a : b);
+                        }
+                    }
                 }
             }
             List<Link> links = new ArrayList<>(best.size());

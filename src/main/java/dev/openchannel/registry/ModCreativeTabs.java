@@ -25,12 +25,8 @@ public final class ModCreativeTabs {
                         output.accept(ModBlocks.MAINFRAME_ITEM.get());
                         output.accept(ModBlocks.EQUIPMENT_RACK_ITEM.get());
                         output.accept(ModBlocks.DUPLEXER_ITEM.get());
-                        output.accept(ModBlocks.DIPLEXER_ITEM.get());
                         output.accept(ModBlocks.SURGE_PROTECTOR_ITEM.get());
                         output.accept(ModBlocks.FM_DIPOLE_ITEM.get());
-                        output.accept(ModBlocks.WIDE_MATCH_ITEM.get());
-                        output.accept(ModBlocks.HIGH_Q_MATCH_ITEM.get());
-                        output.accept(ModBlocks.AUTO_TUNE_MOTOR_ITEM.get());
                         output.accept(ModBlocks.SECTOR_PANEL_ITEM.get());
                         output.accept(ModBlocks.STATION_ITEM.get());
                         output.accept(ModBlocks.LANDLINE_ITEM.get());

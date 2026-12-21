@@ -68,6 +68,14 @@ public final class SiteCircuit {
                 return Wire.of(wire.to(), Wire.End.of(node.id(), port.in()));
             }
         }
+        if (wire.from().module() && wire.to().module()) {
+            ModuleNode from = nodes.get(wire.from().node()), to = nodes.get(wire.to().node());
+            Port out = from == null ? null : from.behaviour().output(wire.from().port());
+            Port in = to == null ? null : to.behaviour().input(wire.to().port());
+            if (out != null && in != null && out.type() == Port.Type.JACK && in.type() == Port.Type.JACK) {
+                return Wire.of(Wire.End.of(to.id(), in.out()), Wire.End.of(from.id(), out.in()));
+            }
+        }
         if (wire.from().isAntenna() && wire.to().module()) {
             ModuleNode node = nodes.get(wire.to().node());
             Port port = node == null ? null : node.behaviour().input(wire.to().port());

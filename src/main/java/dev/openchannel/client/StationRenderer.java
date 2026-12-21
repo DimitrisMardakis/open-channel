@@ -19,6 +19,11 @@ public final class StationRenderer implements BlockEntityRenderer<StationBlockEn
         Level level = station.getLevel();
         ModuleNode.Id transmitter = station.transmitter();
         if (level == null || transmitter == null) return;
+        if (level.getBlockEntity(transmitter.rack()) instanceof dev.openchannel.block.RackBlockEntity rack) {
+            for (Wire wire : rack.clientWires()) {
+                if (wire.fromStation(station.getBlockPos())) return;
+            }
+        }
         CableRenderer.Endpoint to = CableRenderer.portAnchor(level, Wire.End.of(transmitter, 0), false);
         if (to == null) return;
         CableRenderer.Endpoint from = CableRenderer.baseAnchorFacing(level, station.getBlockPos(), transmitter.rack());

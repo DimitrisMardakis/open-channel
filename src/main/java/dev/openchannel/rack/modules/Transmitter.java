@@ -1,6 +1,7 @@
-package dev.openchannel.rack;
+package dev.openchannel.rack.modules;
 
 import dev.openchannel.block.RackBlockEntity;
+import dev.openchannel.rack.*;
 import dev.openchannel.rack.circuit.AudioStep;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.circuit.Wire;
@@ -50,6 +51,18 @@ public final class Transmitter {
                 .build();
     }
 
+    @Nullable
+    public static dev.openchannel.radio.Frequency sendingOn(ServerLevel level, @Nullable ModuleNode.Id transmitter) {
+        if (transmitter == null) return null;
+        ItemStack stack = RackModuleStore.of(level).moduleAt(transmitter);
+        return stack != null && isTransmitter(stack) ? ModuleRadio.frequencyOf(stack) : null;
+    }
+
+    public static dev.openchannel.station.Station onAir(ServerLevel level, dev.openchannel.station.Station station) {
+        dev.openchannel.radio.Frequency sending = sendingOn(level, station.transmitter());
+        return sending == null ? station : station.tunedTo(sending);
+    }
+
     public static boolean isTransmitter(@Nullable ItemStack stack) {
         return stack != null && stack.is(ModItems.TRANSMITTER.get());
     }
@@ -74,6 +87,11 @@ public final class Transmitter {
                 if (!seen.add(to)) continue;
                 ItemStack stack = store.moduleAt(to);
                 if (stack == null || !(stack.getItem() instanceof RackModuleItem module)) continue;
+                if (Receiver.isReceiver(stack)) continue;
+                if (Diplexer.isDiplexer(stack)) {
+                    queue.add(Wire.End.of(to, Diplexer.TO_CONTROLLER));
+                    continue;
+                }
                 if (AntennaController.isController(stack)) {
                     BlockPos base = AntennaController.bound(stack);
                     Route found = new Route(base == null ? Status.NO_BASE : Status.ON_AIR, to, base,
@@ -107,7 +125,15 @@ public final class Transmitter {
         if (route.status() != Status.ON_AIR || route.base() == null) return StationRouting.Feed.NONE;
         UUID antenna = AntennaStore.of(level).idAt(route.base());
         if (antenna == null) return StationRouting.Feed.NONE;
-        return new StationRouting.Feed(Set.of(antenna), route.chain(), route.audio());
+        RackModuleStore.StationPath path = store.stationPath(station.site().siteId(), station.at());
+        if (path == null || !id.equals(path.transmitter()) || path.before().isEmpty()) {
+            return new StationRouting.Feed(Set.of(antenna), route.chain(), route.audio());
+        }
+        List<ModuleChain.Step> steps = new ArrayList<>(ModuleChain.of(path.before()).steps());
+        steps.addAll(route.chain().steps());
+        List<AudioStep> audio = new ArrayList<>(audioOf(path.before()));
+        audio.addAll(route.audio());
+        return new StationRouting.Feed(Set.of(antenna), new ModuleChain(steps), audio);
     }
 
     @Nullable

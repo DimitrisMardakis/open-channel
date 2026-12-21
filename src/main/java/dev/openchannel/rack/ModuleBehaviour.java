@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, @Nullable PortFunction signal,
-                              @Nullable AudioFunction audio, CompoundTag defaults) {
+                              @Nullable AudioFunction audio, CompoundTag defaults, boolean chained) {
     public static final ModuleBehaviour NONE = builder().build();
 
     public ModuleBehaviour {
@@ -89,8 +89,14 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, @Nullab
         @Nullable
         private AudioFunction audio;
         private final CompoundTag defaults = new CompoundTag();
+        private boolean chained = true;
 
         private Builder() {}
+
+        public Builder unchained() {
+            this.chained = false;
+            return this;
+        }
 
         public Builder ports(int inputs, int outputs) {
             this.inputs = inputs;
@@ -146,7 +152,7 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, @Nullab
                     ports.add(new Port(Port.Type.OUT, -1, i, 13.5f - i * SPACING, DEFAULT_V, "out " + (i + 1)));
                 }
             }
-            return new ModuleBehaviour(inputs, outputs, ports, signal, audio, defaults);
+            return new ModuleBehaviour(inputs, outputs, ports, signal, audio, defaults, chained);
         }
     }
 }

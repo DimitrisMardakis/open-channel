@@ -45,6 +45,14 @@ public final class OpenChannelConfig {
     public static final ModConfigSpec.BooleanValue GROUND_REFLECTION;
     public static final ModConfigSpec.BooleanValue BUILDING_REFLECTION;
     public static final ModConfigSpec.DoubleValue AUDIO_PITCH_EXAGGERATION;
+    public static final ModConfigSpec.DoubleValue AM_HIGH_PASS_HZ;
+    public static final ModConfigSpec.DoubleValue AM_LOW_PASS_HZ;
+    public static final ModConfigSpec.DoubleValue FM_HIGH_PASS_HZ;
+    public static final ModConfigSpec.DoubleValue FM_LOW_PASS_HZ;
+    public static final ModConfigSpec.DoubleValue AM_NOISE_GAIN;
+    public static final ModConfigSpec.DoubleValue AM_CRACKLE_RATE;
+    public static final ModConfigSpec.DoubleValue FM_CUTOUT_FLOOR;
+    public static final ModConfigSpec.DoubleValue FM_CUTOUT_CEIL;
     public static final ModConfigSpec.DoubleValue MAINS_VOLTAGE;
     public static final ModConfigSpec.DoubleValue MAINS_FREQUENCY;
     public static final ModConfigSpec.DoubleValue JOULES_PER_FE;
@@ -61,6 +69,14 @@ public final class OpenChannelConfig {
     public static final double DEFAULT_MAINFRAME_WATTS = 200.0;
     public static final double DEFAULT_MAINFRAME_WATTS_PER_RACK = 100.0;
     public static final double DEFAULT_ANTENNA_WATTS = 50.0;
+    public static final double DEFAULT_AM_HIGH_PASS_HZ = 300.0;
+    public static final double DEFAULT_AM_LOW_PASS_HZ = 3_000.0;
+    public static final double DEFAULT_FM_HIGH_PASS_HZ = 80.0;
+    public static final double DEFAULT_FM_LOW_PASS_HZ = 12_000.0;
+    public static final double DEFAULT_AM_NOISE_GAIN = 0.30;
+    public static final double DEFAULT_AM_CRACKLE_RATE = 0.0012;
+    public static final double DEFAULT_FM_CUTOUT_FLOOR = 0.20;
+    public static final double DEFAULT_FM_CUTOUT_CEIL = 0.45;
   
     public static final ModConfigSpec.DoubleValue TRANSMIT_POWER_DBM;
     public static final ModConfigSpec.DoubleValue RECEIVER_NOISE_FIGURE_DB;
@@ -193,6 +209,36 @@ public final class OpenChannelConfig {
         AUDIO_PITCH_EXAGGERATION = builder
                 .comment("Pitch exaggeration")
                 .defineInRange("pitchExaggeration", 100_000.0, 0.0, 10_000_000.0);
+        AM_HIGH_PASS_HZ = builder
+                .comment("The lowest voice frequency AM passes, in hertz. Lower lets more bass through and makes",
+                        "AM fuller; higher makes the AM voice thinner and more tinny.")
+                .defineInRange("amHighPassHz", DEFAULT_AM_HIGH_PASS_HZ, 0.0, 24_000.0);
+        AM_LOW_PASS_HZ = builder
+                .comment("The highest voice frequency AM passes, in hertz. Lower cuts more treble, so AM sounds",
+                        "more muffled; higher makes it brighter.")
+                .defineInRange("amLowPassHz", DEFAULT_AM_LOW_PASS_HZ, 0.0, 24_000.0);
+        FM_HIGH_PASS_HZ = builder
+                .comment("The lowest voice frequency FM passes, in hertz. Lower lets more bass through.")
+                .defineInRange("fmHighPassHz", DEFAULT_FM_HIGH_PASS_HZ, 0.0, 24_000.0);
+        FM_LOW_PASS_HZ = builder
+                .comment("The highest voice frequency FM passes, in hertz. Lower cuts more treble.")
+                .defineInRange("fmLowPassHz", DEFAULT_FM_LOW_PASS_HZ, 0.0, 24_000.0);
+        AM_NOISE_GAIN = builder
+                .comment("How much static AM adds to a voice: 0 is quiet apart from crackle, and higher makes the",
+                        "hiss louder as the signal weakens.")
+                .defineInRange("amNoiseGain", DEFAULT_AM_NOISE_GAIN, 0.0, 1.0);
+        AM_CRACKLE_RATE = builder
+                .comment("How often AM crackles on a weak signal: the chance of a crackle per sample, growing with",
+                        "the weakness of the signal. 0 is a steady hiss with no crackle.")
+                .defineInRange("amCrackleRate", DEFAULT_AM_CRACKLE_RATE, 0.0, 0.05);
+        FM_CUTOUT_FLOOR = builder
+                .comment("The quality at or below which FM cuts out to silence. Higher values cut out at better",
+                        "signals, so the FM voice drops out sooner as it weakens.")
+                .defineInRange("fmCutoutFloor", DEFAULT_FM_CUTOUT_FLOOR, 0.0, 0.95);
+        FM_CUTOUT_CEIL = builder
+                .comment("The quality at or above which FM is fully clear again. Higher values make the stutter",
+                        "stretch over a longer part of the fade.")
+                .defineInRange("fmCutoutCeil", DEFAULT_FM_CUTOUT_CEIL, 0.0, 0.95);
         builder.pop();
 
         builder.comment("Limits that keep the simulation cheap on busy servers").push("performance");
@@ -329,6 +375,38 @@ public final class OpenChannelConfig {
 
     public static double audioPitchExaggeration() {
         return SPEC.isLoaded() ? AUDIO_PITCH_EXAGGERATION.get() : 100_000.0;
+    }
+
+    public static double amHighPassHz() {
+        return SPEC.isLoaded() ? AM_HIGH_PASS_HZ.get() : DEFAULT_AM_HIGH_PASS_HZ;
+    }
+
+    public static double amLowPassHz() {
+        return SPEC.isLoaded() ? AM_LOW_PASS_HZ.get() : DEFAULT_AM_LOW_PASS_HZ;
+    }
+
+    public static double fmHighPassHz() {
+        return SPEC.isLoaded() ? FM_HIGH_PASS_HZ.get() : DEFAULT_FM_HIGH_PASS_HZ;
+    }
+
+    public static double fmLowPassHz() {
+        return SPEC.isLoaded() ? FM_LOW_PASS_HZ.get() : DEFAULT_FM_LOW_PASS_HZ;
+    }
+
+    public static double amNoiseGain() {
+        return SPEC.isLoaded() ? AM_NOISE_GAIN.get() : DEFAULT_AM_NOISE_GAIN;
+    }
+
+    public static double amCrackleRate() {
+        return SPEC.isLoaded() ? AM_CRACKLE_RATE.get() : DEFAULT_AM_CRACKLE_RATE;
+    }
+
+    public static double fmCutoutFloor() {
+        return SPEC.isLoaded() ? FM_CUTOUT_FLOOR.get() : DEFAULT_FM_CUTOUT_FLOOR;
+    }
+
+    public static double fmCutoutCeil() {
+        return SPEC.isLoaded() ? FM_CUTOUT_CEIL.get() : DEFAULT_FM_CUTOUT_CEIL;
     }
 
     public static double mainsVoltage() {

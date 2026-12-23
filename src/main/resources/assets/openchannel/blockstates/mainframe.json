@@ -1,7 +1,8 @@
 {
   "variants": {
-    "": {
-      "model": "openchannel:block/mainframe"
-    }
+    "facing=north": {"model": "openchannel:block/mainframe"},
+    "facing=east":  {"model": "openchannel:block/mainframe", "y": 90},
+    "facing=south": {"model": "openchannel:block/mainframe", "y": 180},
+    "facing=west":  {"model": "openchannel:block/mainframe", "y": 270}
   }
 }

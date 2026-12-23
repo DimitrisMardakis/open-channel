@@ -1,8 +1,8 @@
 {
   "parent": "minecraft:block/block",
   "textures": {
-    "particle": "openchannel:block/test_lattice",
-    "metal": "openchannel:block/test_lattice"
+    "particle": "openchannel:block/tower_steel",
+    "metal": "openchannel:block/tower_steel"
   },
   "elements": [
     {

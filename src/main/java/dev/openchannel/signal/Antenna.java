@@ -15,7 +15,7 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
                       boolean passesEverything,
                       Feeder feeder, @Nullable Cabled cabled, boolean duplexed, List<Panel> panels,
                       AntennaMatch match, boolean diplexed, boolean fmDipole, List<Frequency> tuning,
-                      List<Branch> branches, int combined) {
+                      List<Branch> branches, int combined, @Nullable Collinear collinear) {
     private static final Vec3 UP = new Vec3(0, 1, 0);
 
     public record Panel(Vec3 boresight) {
@@ -90,13 +90,13 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
                    Feeder feeder, @Nullable Cabled cabled, boolean duplexed, List<Panel> panels, AntennaMatch match,
                    boolean diplexed, boolean fmDipole) {
         this(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked, passesEverything, feeder,
-                cabled, duplexed, panels, match, diplexed, fmDipole, List.of(), List.of(), 0);
+                cabled, duplexed, panels, match, diplexed, fmDipole, List.of(), List.of(), 0, null);
     }
 
     public Antenna withRole(AntennaRole role) {
         return role == this.role ? this : new Antenna(id, dimension, name, role, controller, tip, mastBlocks,
                 frequencies, blocked, passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole,
-                tuning, branches, combined);
+                tuning, branches, combined, collinear);
     }
 
     @Nullable
@@ -111,47 +111,47 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     public Antenna tunedTo(List<Frequency> tuning) {
         return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
                 passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches,
-                combined);
+                combined, collinear);
     }
 
     public Antenna cabledTo(UUID siteId, Feeder cable, int runBlocks) {
         return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked, passesEverything,
                 feeder, new Cabled(siteId, cable, runBlocks), duplexed, panels, match, diplexed, fmDipole, tuning, branches,
-                combined);
+                combined, collinear);
     }
 
     public Antenna withPanels(List<Panel> panels) {
         return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked, passesEverything,
-                feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches, combined);
+                feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches, combined, collinear);
     }
 
     public Antenna withDuplexer() {
         return duplexed ? this : new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
-                passesEverything, feeder, cabled, true, panels, match, diplexed, fmDipole, tuning, branches, combined);
+                passesEverything, feeder, cabled, true, panels, match, diplexed, fmDipole, tuning, branches, combined, collinear);
     }
 
     public Antenna withMatch(AntennaMatch match) {
         return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
                 passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches,
-                combined);
+                combined, collinear);
     }
 
     public Antenna withDiplexer() {
         return diplexed ? this : new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies,
                 blocked, passesEverything, feeder, cabled, duplexed, panels, match, true, fmDipole, tuning, branches,
-                combined);
+                combined, collinear);
     }
 
     public Antenna withDiplexer(Branch a, Branch b) {
         return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
                 passesEverything, feeder, cabled, duplexed, panels, match, true, fmDipole, tuning, List.of(a, b),
-                combined);
+                combined, collinear);
     }
 
     public Antenna withCombiner(int inputs) {
         return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
                 passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches,
-                inputs);
+                inputs, collinear);
     }
 
     public boolean autoTuned() {
@@ -161,7 +161,13 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     public Antenna withFmDipole() {
         return fmDipole ? this : new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies,
                 blocked, passesEverything, feeder, cabled, duplexed, panels, match, diplexed, true, tuning, branches,
-                combined);
+                combined, collinear);
+    }
+
+    public Antenna withCollinear(@Nullable Collinear collinear) {
+        return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
+                passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches,
+                combined, collinear);
     }
 
     public boolean sharesSiteWith(Antenna other) {
@@ -171,7 +177,7 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     public Antenna standingAlone() {
         return cabled == null ? this : new Antenna(id, dimension, name, role, controller, tip, mastBlocks,
                 frequencies, blocked, passesEverything, feeder, null, duplexed, panels, match, diplexed, fmDipole, tuning, branches,
-                combined);
+                combined, collinear);
     }
 
     public double landlineDb() {
@@ -214,12 +220,19 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     }
 
     public double topElementDb(Vec3 toward, @Nullable Frequency frequency) {
-        if (!AntennaMatching.fmBroadcast(frequency) || !hasTopElement()) return 0.0;
+        if (!AntennaMatching.fmBroadcast(frequency) || !carriesFm(frequency)) return 0.0;
+        if (panels.isEmpty() && !fmDipole) return FM_DIPOLE_GAIN_DB + collinear.overDipoleDb(elevationOf(toward));
         return FM_DIPOLE_GAIN_DB + directivityDb(toward);
     }
 
-    public boolean hasTopElement() {
-        return fmDipole || !panels.isEmpty();
+    private boolean carriesFm(Frequency frequency) {
+        return fmDipole || !panels.isEmpty() || collinear != null && collinear.carries(frequency);
+    }
+
+    private double elevationOf(Vec3 toward) {
+        Vec3 way = toward.subtract(tip);
+        double length = way.length();
+        return length < 1e-6 ? 0.0 : Math.toDegrees(Math.asin(Math.clamp(way.dot(up()) / length, -1.0, 1.0)));
     }
 
     public double directivityDb(Vec3 toward) {
@@ -279,7 +292,7 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
 
     public boolean passes(Frequency frequency) {
         if (blocked.contains(frequency)) return false;
-        if (!hasTopElement() && AntennaMatching.fmBroadcast(frequency)) return false;
+        if (AntennaMatching.fmBroadcast(frequency) && !carriesFm(frequency)) return false;
         int on = branchFor(frequency);
         AntennaMatch own = on < 0 ? AntennaMatch.NONE : branches.get(on).match();
         if (own != AntennaMatch.NONE) {

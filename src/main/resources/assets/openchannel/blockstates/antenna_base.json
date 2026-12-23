@@ -1,7 +1,22 @@
 {
   "variants": {
-    "": {
-      "model": "openchannel:block/antenna_base"
+    "style=concrete,legs=angle": {
+      "model": "openchannel:block/antenna_base_concrete_angle"
+    },
+    "style=concrete,legs=tube": {
+      "model": "openchannel:block/antenna_base_concrete_tube"
+    },
+    "style=round,legs=angle": {
+      "model": "openchannel:block/antenna_base_round_angle"
+    },
+    "style=round,legs=tube": {
+      "model": "openchannel:block/antenna_base_round_tube"
+    },
+    "style=cabinet,legs=angle": {
+      "model": "openchannel:block/antenna_base_cabinet_angle"
+    },
+    "style=cabinet,legs=tube": {
+      "model": "openchannel:block/antenna_base_cabinet_tube"
     }
   }
 }

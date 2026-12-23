@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
 public final class LatticeTower {
@@ -38,6 +39,17 @@ public final class LatticeTower {
         if (height <= counted) {
             return height > counted - AntennaMast.PANEL_HEAD_BLOCKS ? PanelPlace.COUNTS : PanelPlace.TOO_LOW;
         }
+        return whyNot(level, base, height);
+    }
+
+    public static PanelPlace topPlace(LevelReader level, BlockPos lattice) {
+        BlockPos base = baseBelow(level, lattice);
+        if (base == null) return PanelPlace.NO_BASE;
+        int height = lattice.getY() - base.getY();
+        return height == measure(level, base).counted() ? PanelPlace.COUNTS : whyNot(level, base, height);
+    }
+
+    private static PanelPlace whyNot(LevelReader level, BlockPos base, int height) {
         for (int i = 1; i <= height; i++) {
             BlockState state = level.getBlockState(base.above(i));
             if (!(state.getBlock() instanceof TestLatticeBlock)
@@ -73,7 +85,9 @@ public final class LatticeTower {
     }
 
     public static FmDipole dipoleOn(LevelReader level, BlockPos base, int counted) {
-        if (FmDipoleBlock.sitsOn(level, base, counted)) return FmDipole.WORKS;
+        if (FmDipoleBlock.sitsOn(level, base, counted) || CollinearBlock.onTower(level, base, counted) != null) {
+            return FmDipole.WORKS;
+        }
         BlockPos.MutableBlockPos at = base.mutable().move(0, 1, 0);
         boolean cabled = true;
         for (int i = 0; i < AntennaMast.MOST_BLOCKS; i++) {
@@ -82,7 +96,8 @@ public final class LatticeTower {
             if (state.getValue(TestLatticeBlock.CABLE) == LatticeCable.NONE) cabled = false;
             at.move(0, 1, 0);
         }
-        if (!(level.getBlockState(at).getBlock() instanceof FmDipoleBlock)) return FmDipole.MISSING;
+        Block top = level.getBlockState(at).getBlock();
+        if (!(top instanceof FmDipoleBlock) && !(top instanceof CollinearBlock)) return FmDipole.MISSING;
         return cabled ? FmDipole.NOT_BRACED : FmDipole.NOT_CABLED;
     }
 

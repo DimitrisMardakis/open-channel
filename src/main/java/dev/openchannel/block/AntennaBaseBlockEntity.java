@@ -130,7 +130,7 @@ public class AntennaBaseBlockEntity extends BlockEntity {
         tuning = feed == null ? List.of() : feed.tuning();
         combined = feed == null ? 0 : feed.combined();
         dipole = LatticeTower.dipoleOn(level, worldPosition, now.counted());
-        boolean nowFmDipole = dipole == FmDipole.WORKS;
+        boolean nowFmDipole = FmDipoleBlock.sitsOn(level, worldPosition, now.counted());
         if (now.counted() != height || now.feeder() != feeder || !Objects.equals(wired, cabled)
                 || nowMatch != match || nowDiplexed != diplexed || nowDuplexed != duplexed
                 || nowFmDipole != fmDipole) {
@@ -164,6 +164,7 @@ public class AntennaBaseBlockEntity extends BlockEntity {
         store.setBands(worldPosition, bands, branches);
         store.setTuning(worldPosition, tuning);
         store.setCombined(worldPosition, combined);
+        store.setCollinear(worldPosition, CollinearBlock.onTower(level, worldPosition, height));
         if (sidesLoaded()) store.setPanels(worldPosition, AntennaMast.panelsOn(level, worldPosition, height));
     }
 

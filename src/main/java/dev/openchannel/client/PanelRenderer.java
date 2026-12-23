@@ -1,7 +1,9 @@
 package dev.openchannel.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import dev.openchannel.OpenChannel;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.rack.Control;
 import dev.openchannel.rack.Display;
@@ -10,16 +12,21 @@ import dev.openchannel.rack.Lamp;
 import dev.openchannel.rack.ModuleBehaviour;
 import dev.openchannel.rack.RackBays;
 import dev.openchannel.rack.RackFace;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.TextColor;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.renderer.GeoObjectRenderer;
 
 import java.util.EnumMap;
@@ -33,21 +40,36 @@ import java.util.stream.Stream;
 final class PanelRenderer {
     private static final double TEXT_DISTANCE = 24;
     private static final int TEXT_COLOR = 0xFF8CF08C;
-    private static final int DIM_COLOR = 0xFF4E7A4E;
+    private static final int FAINT_INK = 0xFF85837B;
+    private static final int RED_INK = 0x8F2A20;
     private static final double TEXT_OUT = 0.2 * RackFace.PIXEL;
     private static final double MARGIN = 0.35;
     private static final int LETTER_HEIGHT = 7;
     private static final int LINE_HEIGHT = 10;
     private static final int ROWS = 4;
-    private static final int MOST_ROWS = 9;
+    private static final int PAPER_ROWS = 5;
+    private static final int MOST_ROWS = 12;
     private static final String OFF = "off";
+    private static final String RIM = "rim";
+    private static int around;
 
     private static final Map<String, PanelPart> LAMPS = Stream.of(OFF, "green", "red", "amber")
             .collect(Collectors.toMap(Function.identity(), PanelPart::new));
     private static final PanelPart SCREEN = new PanelPart("screen");
+    private static final PanelPart PAPER_OFF = new PanelPart("off");
+    private static final PanelPart PAPER_ON = new PanelPart("on");
     private static final GeoObjectRenderer<PanelPart> LAMP =
-            new GeoObjectRenderer<>(new PanelPartModel("lamp", List.copyOf(LAMPS.keySet())));
+            new GeoObjectRenderer<>(new PanelPartModel("lamp", List.copyOf(LAMPS.keySet()),
+                    OpenChannel.id("textures/control/lamp.png"))) {
+                @Override
+                public void renderRecursively(PoseStack pose, PanelPart part, GeoBone bone, RenderType type, MultiBufferSource buffers,
+                                              VertexConsumer buffer, boolean again, float partialTick, int light, int overlay, int color) {
+                    super.renderRecursively(pose, part, bone, type, buffers, buffer, again, partialTick,
+                            bone.getName().equals(RIM) ? around : light, overlay, color);
+                }
+            };
     private static final Map<Display.Size, GeoObjectRenderer<PanelPart>> DISPLAYS = new EnumMap<>(Display.Size.class);
+    private static final Map<Display.Size, GeoObjectRenderer<PanelPart>> PAPERS = new EnumMap<>(Display.Size.class);
 
     private PanelRenderer() {}
 
@@ -57,28 +79,44 @@ final class PanelRenderer {
         for (Lamp lamp : behaviour.lamps()) {
             Lamp.Color color = lamp.glow().of(stack, status);
             pose.pushPose();
-            ControlRenderer.moveTo(pose, rack.getBlockPos(), facing, start, lamp.u(), lamp.v());
-            LAMP.render(pose, LAMPS.get(color == null ? OFF : color.name().toLowerCase(Locale.ROOT)), buffers, null, null,
-                    color == null ? light : LightTexture.FULL_BRIGHT, partialTick);
+            ControlRenderer.moveTo(pose, rack.getBlockPos(), facing, start, lamp.u(), lamp.v(), lamp.size());
+            lamp(color, pose, buffers, light, partialTick);
             pose.popPose();
         }
         for (Display display : behaviour.displays()) {
+            if (display.needle() != null) {
+                String text = display.text().lines(stack, rack.readoutOf(start)).getFirst().getString();
+                DialRenderer.render(rack, start, rack.getBlockPos(), facing, display.u(), RackBays.PIXELS * start + display.v(), 0,
+                        Lamp.working(status), display.needle().applyAsDouble(stack), text, pose, buffers, light, partialTick);
+                continue;
+            }
             pose.pushPose();
             ControlRenderer.moveTo(pose, rack.getBlockPos(), facing, start, display.u(), display.v());
-            DISPLAYS.computeIfAbsent(display.size(), size -> new GeoObjectRenderer<>(new PanelPartModel(size.model(), List.of())))
+            boolean paper = display.size().isPaper(), working = Lamp.working(status);
+            if (paper) PAPERS.computeIfAbsent(display.size(), size -> new GeoObjectRenderer<>(
+                            new PanelPartModel(size.model(), List.of("off", "on"), ControlModel.PAPER)))
+                    .render(pose, working ? PAPER_ON : PAPER_OFF, buffers, null, null, working ? LightTexture.FULL_BRIGHT : light, partialTick);
+            else DISPLAYS.computeIfAbsent(display.size(), size -> new GeoObjectRenderer<>(new PanelPartModel(size.model(), List.of())))
                     .render(pose, SCREEN, buffers, null, null, light, partialTick);
             pose.popPose();
-            if (Lamp.working(status) && near(rack.getBlockPos())) {
+            if (working && near(rack.getBlockPos())) {
                 List<Component> lines = display.text().lines(stack, rack.readoutOf(start));
                 pose.pushPose();
                 toFace(pose, rack.getBlockPos(), facing, start, display.u(), display.v());
-                if (display.size() == Display.Size.LARGE) writeRows(lines, display.size(), pose, buffers);
+                if (paper) writeRows(inked(lines), display.size(), PAPER_ROWS, DialRenderer.INK, pose, buffers);
+                else if (display.size() == Display.Size.LARGE) writeRows(lines, display.size(), ROWS, TEXT_COLOR, pose, buffers);
                 else if (!lines.isEmpty()) writeOne(lines.getFirst(), lines.getFirst(), display.size().width(),
                         display.size().height(), TEXT_COLOR, pose, buffers);
                 pose.popPose();
             }
         }
         writeLabels(rack, facing, start, behaviour, status, pose, buffers);
+    }
+
+    static void lamp(@Nullable Lamp.Color color, PoseStack pose, MultiBufferSource buffers, int light, float partialTick) {
+        around = light;
+        LAMP.render(pose, LAMPS.get(color == null ? OFF : color.name().toLowerCase(Locale.ROOT)), buffers, null, null,
+                color == null ? light : LightTexture.FULL_BRIGHT, partialTick);
     }
 
     private static void writeLabels(RackBlockEntity rack, Direction facing, int start, ModuleBehaviour behaviour,
@@ -98,7 +136,7 @@ final class PanelRenderer {
             float half = control.kind().half();
             pose.pushPose();
             toFace(pose, rack.getBlockPos(), facing, start, control.u(), control.v());
-            writeOne(drawn, whole, 2 * (half + control.kind().stretch()), 2 * half, unnamed ? DIM_COLOR : TEXT_COLOR,
+            writeOne(drawn, whole, 2 * (half + control.kind().stretch()), 2 * half, unnamed ? FAINT_INK : DialRenderer.INK,
                     pose, buffers);
             pose.popPose();
         }
@@ -110,12 +148,12 @@ final class PanelRenderer {
         pose.mulPose(Axis.YP.rotationDegrees(-facing.toYRot()));
     }
 
-    private static boolean near(BlockPos at) {
+    static boolean near(BlockPos at) {
         return Minecraft.getInstance().gameRenderer.getMainCamera().getPosition()
                 .closerThan(Vec3.atCenterOf(at), TEXT_DISTANCE);
     }
 
-    private static void writeOne(Component text, Component widest, float width, float height, int color, PoseStack pose,
+    static void writeOne(Component text, Component widest, float width, float height, int color, PoseStack pose,
                                  MultiBufferSource buffers) {
         Font font = Minecraft.getInstance().font;
         int wide = Math.max(1, font.width(widest) - 1);
@@ -125,12 +163,19 @@ final class PanelRenderer {
         draw(font, text.getVisualOrderText(), -wide / 2f, -LETTER_HEIGHT / 2f, color, pose, buffers);
     }
 
-    private static void writeRows(List<Component> lines, Display.Size size, PoseStack pose, MultiBufferSource buffers) {
+    private static List<Component> inked(List<Component> lines) {
+        TextColor red = TextColor.fromLegacyFormat(ChatFormatting.RED);
+        return lines.stream().<Component>map(line -> red != null && red.equals(line.getStyle().getColor())
+                ? line.copy().withColor(RED_INK) : line).toList();
+    }
+
+    private static void writeRows(List<Component> lines, Display.Size size, int fewest, int color, PoseStack pose,
+                                  MultiBufferSource buffers) {
         Font font = Minecraft.getInstance().font;
         double wide = size.width() - 2 * MARGIN, tall = size.height() - 2 * MARGIN;
         double scale = 0;
         List<FormattedCharSequence> rows = List.of();
-        for (int fit = ROWS; fit <= MOST_ROWS; fit++) {
+        for (int fit = fewest; fit <= MOST_ROWS; fit++) {
             scale = tall / (fit * LINE_HEIGHT);
             int room = (int) (wide / scale);
             rows = lines.stream().flatMap(line -> font.split(line, room).stream()).toList();
@@ -140,7 +185,7 @@ final class PanelRenderer {
         float out = (float) (scale * RackFace.PIXEL);
         pose.scale(out, -out, out);
         for (int i = 0; i < Math.min(rows.size(), MOST_ROWS); i++) {
-            draw(font, rows.get(i), 0, i * LINE_HEIGHT, TEXT_COLOR, pose, buffers);
+            draw(font, rows.get(i), 0, i * LINE_HEIGHT, color, pose, buffers);
         }
     }
 

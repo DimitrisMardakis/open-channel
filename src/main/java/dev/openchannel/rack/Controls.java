@@ -2,6 +2,10 @@ package dev.openchannel.rack;
 
 import dev.openchannel.block.RackBlock;
 import dev.openchannel.block.RackBlockEntity;
+import dev.openchannel.block.RadioBlockEntity;
+import dev.openchannel.radio.RadioFront;
+import dev.openchannel.station.StationBlockEntity;
+import dev.openchannel.station.StationFront;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -31,10 +35,58 @@ public final class Controls {
         }
     }
 
-    public record Found(RackBlockEntity rack, ItemStack stack, Control control) {}
+    public record Found(@Nullable RackBlockEntity rack, @Nullable RadioBlockEntity radio,
+                        @Nullable StationBlockEntity station, ItemStack stack, Control control) {
+        public Found(RackBlockEntity rack, ItemStack stack, Control control) {
+            this(rack, null, null, stack, control);
+        }
+
+        public net.minecraft.world.level.block.entity.BlockEntity owner() {
+            return station != null ? station : radio != null ? radio : rack;
+        }
+
+        public double value() {
+            if (station != null) return StationFront.linkOf(control).read(station);
+            return radio == null ? valueOf(stack, control) : RadioFront.linkOf(control).read(radio);
+        }
+    }
+
+    @Nullable
+    public static Place at(Level level, BlockPos pos, Direction face, Vec3 hit, Vec3 eye) {
+        if (!(level.getBlockEntity(pos) instanceof StationBlockEntity station)) return at(level, pos, face, hit);
+        int control = StationFront.at(station, eye, hit);
+        return control < 0 ? null : new Place(pos, 0, control);
+    }
 
     @Nullable
     public static Place at(Level level, BlockPos pos, Direction face, Vec3 hit) {
+        if (level.getBlockEntity(pos) instanceof RadioBlockEntity radio) {
+            int control = RadioFront.at(radio, pos, face, hit);
+            return control < 0 ? null : new Place(pos, 0, control);
+        }
+        Spot spot = spotAt(level, pos, face, hit);
+        if (spot == null) return null;
+        ModuleBehaviour behaviour = spot.module().behaviour();
+        Control control = behaviour.controlAt(spot.u(), spot.v());
+        return control == null ? null : new Place(pos, spot.bay(), behaviour.controls().indexOf(control));
+    }
+
+    @Nullable
+    public static Component gaugeAt(Level level, BlockPos pos, Direction face, Vec3 hit) {
+        Spot spot = spotAt(level, pos, face, hit);
+        if (spot == null) return null;
+        for (Gauge gauge : spot.module().behaviour().gauges()) {
+            if (gauge.covers(spot.u(), spot.v())) {
+                return gauge.describe(spot.rack().moduleAt(spot.bay()), spot.rack().statusOf(spot.bay()));
+            }
+        }
+        return null;
+    }
+
+    private record Spot(RackBlockEntity rack, int bay, RackModuleItem module, float u, float v) {}
+
+    @Nullable
+    private static Spot spotAt(Level level, BlockPos pos, Direction face, Vec3 hit) {
         if (!(level.getBlockEntity(pos) instanceof RackBlockEntity rack)) return null;
         Direction facing = rack.getBlockState().getValue(RackBlock.FACING);
         if (face != facing) return null;
@@ -42,14 +94,21 @@ public final class Controls {
         int bay = Math.clamp((int) Math.floor(fromTop / RackBays.PIXELS), 0, RackBays.COUNT - 1);
         int start = rack.moduleCovering(bay);
         if (start < 0 || !(rack.moduleAt(start).getItem() instanceof RackModuleItem module)) return null;
-        Control control = module.behaviour().controlAt((float) RackFace.u(pos, facing, hit),
+        return new Spot(rack, start, module, (float) RackFace.u(pos, facing, hit),
                 (float) (fromTop - RackBays.PIXELS * start));
-        return control == null ? null : new Place(pos, start, module.behaviour().controls().indexOf(control));
     }
 
     @Nullable
     public static Found find(Level level, Place place) {
         if (place.bay() < 0 || place.bay() >= RackBays.COUNT) return null;
+        if (level.getBlockEntity(place.rack()) instanceof RadioBlockEntity radio) {
+            return place.bay() != 0 || place.control() < 0 || place.control() >= RadioFront.CONTROLS.size() ? null
+                    : new Found(null, radio, null, ItemStack.EMPTY, RadioFront.CONTROLS.get(place.control()));
+        }
+        if (level.getBlockEntity(place.rack()) instanceof StationBlockEntity station) {
+            return place.bay() != 0 || place.control() < 0 || place.control() >= StationFront.CONTROLS.size() ? null
+                    : new Found(null, null, station, ItemStack.EMPTY, StationFront.CONTROLS.get(place.control()));
+        }
         if (!(level.getBlockEntity(place.rack()) instanceof RackBlockEntity rack)) return null;
         ItemStack stack = rack.moduleAt(place.bay());
         if (!(stack.getItem() instanceof RackModuleItem module)) return null;
@@ -88,7 +147,13 @@ public final class Controls {
         Found found = find(level, place);
         if (found == null || steps == 0) return false;
         Control control = found.control();
-        if (control.link() != null) {
+        if (found.station() != null) {
+            if (!StationFront.linkOf(control).turn(found.station(), steps, player)) return false;
+            if (control.pushes()) found.station().controlPressed(place.control());
+        } else if (found.radio() != null) {
+            if (!RadioFront.linkOf(control).turn(found.radio(), steps)) return false;
+            if (control.kind() == Control.Kind.BUTTON) found.radio().controlPressed(place.control());
+        } else if (control.link() != null) {
             if (!control.link().turn(found.rack(), place.bay(), steps, player)) return false;
             if (control.kind() == Control.Kind.BUTTON) found.rack().controlPressed(place.bay(), place.control());
         } else if (control.action() != null) {
@@ -98,20 +163,26 @@ public final class Controls {
             if (!change(found.stack(), control, steps)) return false;
             found.rack().moduleChanged();
         }
-        click(level, place.rack(), found.stack(), control);
+        click(level, place.rack(), found);
         return true;
     }
 
     public static boolean write(Level level, Place place, String text, Player player) {
         Found found = find(level, place);
-        if (found == null || !(found.control().link() instanceof LabelLink label)) return false;
+        if (found != null && found.station() != null) {
+            if (found.control() != StationFront.NAME) return false;
+            found.station().rename(clean(text, dev.openchannel.station.Station.NAME_LIMIT));
+            click(level, place.rack(), found);
+            return true;
+        }
+        if (found == null || found.rack() == null || !(found.control().link() instanceof LabelLink label)) return false;
         Component refusal = label.refusal(found.stack(), player.getUUID());
         if (refusal == null) refusal = label.write(found.rack(), place.bay(), clean(text, label.limit()));
         if (refusal != null) {
             refuse(player, refusal);
             return false;
         }
-        click(level, place.rack(), found.stack(), found.control());
+        click(level, place.rack(), found);
         return true;
     }
 
@@ -124,22 +195,40 @@ public final class Controls {
         if (player != null) player.displayClientMessage(why.copy().withStyle(ChatFormatting.RED), true);
     }
 
-    private static void click(Level level, BlockPos at, ItemStack stack, Control control) {
+    private static void click(Level level, BlockPos at, Found found) {
+        Control control = found.control();
         SoundEvent sound = switch (control.kind()) {
-            case BUTTON, LABEL -> SoundEvents.STONE_BUTTON_CLICK_ON;
-            case SWITCH -> SoundEvents.LEVER_CLICK;
-            case KNOB, WHEEL -> SoundEvents.COMPARATOR_CLICK;
+            case BUTTON, LABEL, SCREEN, SLOT -> SoundEvents.STONE_BUTTON_CLICK_ON;
+            case SWITCH, POWER -> SoundEvents.LEVER_CLICK;
+            case KNOB, WHEEL, SLIDER -> SoundEvents.COMPARATOR_CLICK;
         };
         float pitch = switch (control.kind()) {
-            case BUTTON, LABEL -> 1f;
-            case SWITCH -> isOn(stack, control) ? 0.6f : 0.5f;
+            case BUTTON, LABEL, SCREEN, SLOT -> 1f;
+            case SWITCH, POWER -> found.value() != 0 ? 0.6f : 0.5f;
             case WHEEL -> 1.5f;
-            case KNOB -> 1.2f + 0.6f * (float) control.fraction(valueOf(stack, control));
+            case KNOB, SLIDER -> 1.2f + 0.6f * (float) control.fraction(found.value());
         };
         level.playSound(null, at, sound, SoundSource.BLOCKS, control.turns() ? 0.15f : 0.3f, pitch);
     }
 
+    private static Component describe(StationBlockEntity station, Control control) {
+        if (control.typed()) return Component.translatable("message.openchannel.control_write", control.name());
+        if (control.kind() == Control.Kind.POWER) {
+            return Component.translatable("message.openchannel.control_value", control.name(), switched(station.isOn()));
+        }
+        String shown = StationFront.linkOf(control).show(station);
+        return shown.isEmpty() ? Component.literal(control.name())
+                : Component.translatable("message.openchannel.control_value", control.name(), shown);
+    }
+
     public static Component describe(Found found, int bay) {
+        if (found.station() != null) return describe(found.station(), found.control());
+        if (found.radio() != null) {
+            Control control = found.control();
+            return Component.translatable("message.openchannel.control_value", control.name(),
+                    control.kind() == Control.Kind.SWITCH ? switched(found.value() != 0)
+                            : RadioFront.linkOf(control).show(found.radio()));
+        }
         if (found.control().link() instanceof WheelLink link) {
             return Component.translatable("message.openchannel.control_value", found.control().name(),
                     Integer.toString(found.rack().wheelsOf(bay).digit(link.wheel())));
@@ -147,15 +236,19 @@ public final class Controls {
         return describe(found.stack(), found.control());
     }
 
+    private static Component switched(boolean on) {
+        return Component.translatable(on ? "message.openchannel.control_on" : "message.openchannel.control_off");
+    }
+
     public static Component describe(ItemStack stack, Control control) {
         return switch (control.kind()) {
+            case SLOT -> Component.literal(control.name());
             case BUTTON -> control.link() == null ? Component.literal(control.name())
                     : Component.translatable("message.openchannel.control_value", control.name(), control.link().show(stack));
-            case LABEL -> Component.translatable("message.openchannel.control_write", control.name());
-            case SWITCH -> Component.translatable("message.openchannel.control_value", control.name(),
-                    Component.translatable(isOn(stack, control) ? "message.openchannel.control_on"
-                            : "message.openchannel.control_off"));
-            case KNOB, WHEEL -> Component.translatable("message.openchannel.control_value", control.name(),
+            case LABEL, SCREEN -> Component.translatable("message.openchannel.control_write", control.name());
+            case SWITCH, POWER -> Component.translatable("message.openchannel.control_value", control.name(),
+                    switched(isOn(stack, control)));
+            case KNOB, WHEEL, SLIDER -> Component.translatable("message.openchannel.control_value", control.name(),
                     control.link() == null ? control.label().apply(valueOf(stack, control)) : control.link().show(stack));
         };
     }

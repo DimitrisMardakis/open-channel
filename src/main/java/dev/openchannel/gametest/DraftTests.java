@@ -50,6 +50,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -385,6 +386,47 @@ public final class DraftTests {
         return TerrainMemory.groundOf(level.getChunk(at), at.getX(), at.getZ());
     }
 
+    private static int topAt(ServerLevel level, BlockPos at) {
+        return level.getHeight(Heightmap.Types.MOTION_BLOCKING, at.getX(), at.getZ());
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100_000)
+    public static void aTowerHalfwayIsNoHillInLoadedLand(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos first = new ChunkPos(20_600, 20_000);
+        int chunks = 7;
+        for (int i = 0; i < chunks; i++) {
+            level.setChunkForced(first.x + i, first.z, true);
+            level.getChunk(first.x + i, first.z);
+        }
+        helper.startSequence()
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    BlockSource live = BlockSource.of(level);
+                    int fromX = first.getMinBlockX() + 5, z = first.getMinBlockZ() + 8, toX = fromX + 100, middle = fromX + 52;
+                    int land = Integer.MIN_VALUE;
+                    for (int x = fromX; x <= toX; x++) land = Math.max(land, live.surface(x, z));
+                    Vec3 a = new Vec3(fromX + 0.5, land + 10.5, z + 0.5), b = new Vec3(toX + 0.5, land + 10.5, z + 0.5);
+                    float open = lossDb(live, a, b);
+                    BlockPos foot = new BlockPos(middle, live.surface(middle, z), z);
+                    standing(level, foot, 40);
+                    check(helper, topAt(level, foot) == foot.getY() + 41, "a tower stands halfway");
+                    float behindTower = lossDb(BlockSource.of(level), a, b);
+                    for (int i = 0; i <= 40; i++) level.setBlockAndUpdate(foot.above(i), STONE);
+                    float behindStone = lossDb(BlockSource.of(level), a, b);
+                    for (int i = 40; i >= 0; i--) level.setBlockAndUpdate(foot.above(i), Blocks.AIR.defaultBlockState());
+                    for (int i = 0; i < chunks; i++) level.setChunkForced(first.x + i, first.z, false);
+                    check(helper, Math.abs(behindTower - open) < 0.01, "it costs nothing: " + behindTower + " dB, without it " + open);
+                    check(helper, behindStone > open + 3, "stone just as high does: " + behindStone);
+                })
+                .thenSucceed();
+    }
+
+    private static float lossDb(BlockSource blocks, Vec3 a, Vec3 b) {
+        return PathTrace.lossDb(blocks, new BlockLoss(BlockLoss.Materials.DEFAULTS), a, b, SETTINGS, Float.POSITIVE_INFINITY,
+                new BuildingTrace.Budget(Integer.MAX_VALUE));
+    }
+
     @GameTest(template = "tall", skyAccess = true)
     public static void aTowerIsNotGround(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -393,9 +435,10 @@ public final class DraftTests {
         int ground = groundAt(level, foot), groundBeside = groundAt(level, beside);
         RebroadcastTests.tower(helper, RebroadcastTests.NEAR_FOOT);
         helper.setBlock(RebroadcastTests.NEAR_FOOT.above(4).east(), ModBlocks.TEST_LATTICE.get().defaultBlockState());
-        check(helper, live.surface(foot.getX(), foot.getZ()) == foot.getY() + 6
-                && live.surface(beside.getX(), beside.getZ()) == foot.getY() + 5, "a tower with an arm stands there: " + live.surface(foot.getX(), foot.getZ()) + ", "
-                + live.surface(beside.getX(), beside.getZ()) + " on " + foot.getY());
+        check(helper, topAt(level, foot) == foot.getY() + 6 && topAt(level, beside) == foot.getY() + 5,
+                "a tower with an arm stands there: " + topAt(level, foot) + ", " + topAt(level, beside) + " on " + foot.getY());
+        check(helper, live.surface(foot.getX(), foot.getZ()) == ground
+                && live.surface(beside.getX(), beside.getZ()) == groundBeside, "loaded land says the same as the map");
         check(helper, groundAt(level, foot) == ground, "the ground under it stays: " + groundAt(level, foot) + ", " + ground);
         check(helper, groundAt(level, beside) == groundBeside, "also under an arm with air below it: "
                 + groundAt(level, beside) + ", " + groundBeside);
@@ -427,7 +470,7 @@ public final class DraftTests {
                     land[0] = BlockSource.of(level).surface(x, z);
                     standing(level, new BlockPos(x, land[0], z), 6);
                     standing(level, new BlockPos(nextX, land[0], nextZ), 49);
-                    check(helper, BlockSource.of(level).surface(nextX, nextZ) == land[0] + 50, "two real towers stand there");
+                    check(helper, topAt(level, new BlockPos(nextX, 0, nextZ)) == land[0] + 50, "two real towers stand there");
                     DraftPayloads.survey(level, memory, GroundSheet.Key.at(0, x, z), seen::set);
                 })
                 .thenWaitUntil(() -> check(helper, seen.get() != null, "the ground is read"))

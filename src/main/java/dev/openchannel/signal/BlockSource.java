@@ -6,7 +6,6 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.levelgen.Heightmap;
 import org.jetbrains.annotations.Nullable;
 
 @FunctionalInterface
@@ -50,7 +49,7 @@ public interface BlockSource {
             public int surface(int x, int z) {
                 if (!sky) return NO_SURFACE;
                 LevelChunk column = chunk(x, z);
-                if (column != null) return column.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) + 1;
+                if (column != null) return TerrainMemory.groundOf(column, x, z);
                 return memory == null ? UNKNOWN : memory.height(x, z);
             }
 

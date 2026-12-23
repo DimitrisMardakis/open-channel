@@ -16,6 +16,7 @@ import dev.openchannel.rack.RackFace;
 import dev.openchannel.rack.RackModuleItem;
 import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.rack.modules.ModuleRadio;
+import dev.openchannel.rack.modules.RadioPanel;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
@@ -238,6 +239,16 @@ public final class RadioPanelTests {
             Hearing talking = new Hearing(snapshot, dimension, List.of(), talker::equals);
             check(helper, talking.at(tower, FM), "somebody talking near the tower is heard");
             check(helper, !talking.at(tower, OTHER_FM), "but not on another frequency");
+            float close = talking.heardAt(tower, FM).quality();
+            Hearing farther = null;
+            for (int away = 100; away <= 100_000 && (farther == null || farther.at(tower, FM)
+                    && farther.heardAt(tower, FM).quality() >= close); away += 100) {
+                farther = new Hearing(RadioNetwork.Snapshot.of(List.of(new RadioNetwork.RadioDevice(UUID.randomUUID(), talker,
+                        dimension, near.add(away, 0, 0), FM, true, true)), List.of(), model)
+                        .withRelays(Map.of(dimension, relay)), dimension, List.of(), talker::equals);
+            }
+            check(helper, farther.at(tower, FM) && farther.heardAt(tower, FM).quality() < close,
+                    "and weaker from farther away");
             check(helper, !talking.at(UUID.randomUUID(), FM), "and not by a tower that isn't there");
             check(helper, !new Hearing(snapshot, dimension, List.of(), id -> false).at(tower, FM),
                     "a radio nobody talks into is not heard");
@@ -270,6 +281,26 @@ public final class RadioPanelTests {
             check(helper, !playing.at(tower, OTHER_FM), "and on no other");
             helper.succeed();
         });
+    }
+
+    @GameTest(template = "empty")
+    public static void theSignalMeterShowsHowStrongItIs(GameTestHelper helper) {
+        RackBlockEntity rack = rackWith(helper, ModItems.RECEIVER.get());
+        ItemStack stack = rack.moduleAt(BAY);
+        var meter = panelOf(rack).gauges().getFirst();
+        check(helper, meter.fraction(stack, 0) == 0 && meter.fraction(stack, Lamp.WORKING) == 0, "at rest with no signal");
+        check(helper, !meter.describe(stack, 0).equals(meter.describe(stack, Lamp.WORKING)), "off is not the same as silence");
+        double before = 0;
+        for (float quality : new float[] {0.001f, 0.25f, 0.5f, 1f}) {
+            int status = Lamp.WORKING | RadioPanel.GOOD | RadioPanel.signalBits(quality);
+            double needle = meter.fraction(stack, status);
+            check(helper, needle > before && Math.abs(needle - quality) <= 0.05, quality + " puts the needle at " + needle);
+            check(helper, status <= 0xFF && Lamp.working(status) && (status & RadioPanel.GOOD) != 0 && (status & RadioPanel.FAULT) == 0,
+                    "it fits next to the lamps: " + status);
+            before = needle;
+        }
+        check(helper, before == 1, "a clear signal fills the meter");
+        helper.succeed();
     }
 
     @GameTest(template = "empty")

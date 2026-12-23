@@ -69,6 +69,7 @@ public final class BuildingTests {
         check(helper, LOSS.lossPerBlock(ModBlocks.SECTOR_PANEL.get().defaultBlockState()) == 0f,
                 "a sector panel does not block the tower it hangs on");
         check(helper, LOSS.lossPerBlock(ModBlocks.FM_DIPOLE.get().defaultBlockState()) == 0f, "and neither does a dipole");
+        check(helper, LOSS.lossPerBlock(ModBlocks.COLLINEAR.get().defaultBlockState()) == 0f, "or a collinear");
 
         BlockState slab = Blocks.STONE_SLAB.defaultBlockState();
         check(helper, LOSS.lossPerBlock(slab) == 8f, "a slab is stone where the line passes through it");
@@ -572,5 +573,45 @@ public final class BuildingTests {
         check(helper, averageMs < load.allowance(2.0),
                 "building loss for a crowd costs under 2 ms per tick: " + averageMs + ", machine " + load);
         helper.succeed();
+    }
+
+    @net.minecraft.gametest.framework.GameTest(template = "tall")
+    public static void aTowerKeepsOneStyle(net.minecraft.gametest.framework.GameTestHelper helper) {
+        var foot = new net.minecraft.core.BlockPos(1, 1, 1);
+        var bases = dev.openchannel.registry.ModBlocks.ANTENNA_BASE.get();
+        var lattices = dev.openchannel.registry.ModBlocks.TEST_LATTICE.get();
+        var tube = dev.openchannel.block.LatticeStyle.TUBE;
+        var style = dev.openchannel.block.TestLatticeBlock.STYLE;
+        var legs = dev.openchannel.block.AntennaBaseBlock.LEGS;
+        helper.setBlock(foot, bases);
+        helper.setBlock(foot.above(), lattices.defaultBlockState().setValue(style, tube));
+        Checks.check(helper, helper.getBlockState(foot).getValue(legs) == tube, "the legs of the base follow the lattice");
+        Checks.check(helper, placed(helper, lattices, foot.above(2)).getValue(style) == tube, "a new lattice copies the one below");
+        helper.setBlock(foot.above(), net.minecraft.world.level.block.Blocks.AIR);
+        Checks.check(helper, placed(helper, lattices, foot.above()).getValue(style) == tube, "or the legs of the base");
+        helper.setBlock(foot.above(2), lattices.defaultBlockState().setValue(style, tube));
+        helper.setBlock(foot, net.minecraft.world.level.block.Blocks.AIR);
+        Checks.check(helper, placed(helper, lattices, foot.above()).getValue(style) == tube, "or the one above");
+        helper.setBlock(foot.above(), lattices.defaultBlockState().setValue(style, tube));
+        Checks.check(helper, placed(helper, bases, foot).getValue(legs) == tube, "and a base put under a tower fits it");
+        for (var one : dev.openchannel.block.BaseStyle.values()) {
+            helper.setBlock(foot, net.minecraft.world.level.block.Block.updateFromNeighbourShapes(bases.defaultBlockState()
+                    .setValue(dev.openchannel.block.AntennaBaseBlock.STYLE, one), helper.getLevel(), helper.absolutePos(foot)));
+            var state = helper.getBlockState(foot);
+            Checks.check(helper, state.getValue(legs) == tube && !state.isSolidRender(helper.getLevel(), helper.absolutePos(foot))
+                    && state.getShape(helper.getLevel(), helper.absolutePos(foot)).max(net.minecraft.core.Direction.Axis.Y) == 1,
+                    one + " stands under the tower");
+        }
+        helper.succeed();
+    }
+
+    private static net.minecraft.world.level.block.state.BlockState placed(net.minecraft.gametest.framework.GameTestHelper helper,
+                                                                        net.minecraft.world.level.block.Block block,
+                                                                        net.minecraft.core.BlockPos at) {
+        var spot = helper.absolutePos(at);
+        return block.getStateForPlacement(new net.minecraft.world.item.context.BlockPlaceContext(
+                helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL), net.minecraft.world.InteractionHand.MAIN_HAND,
+                net.minecraft.world.item.ItemStack.EMPTY, new net.minecraft.world.phys.BlockHitResult(spot.getCenter(),
+                net.minecraft.core.Direction.UP, spot, false)));
     }
 }

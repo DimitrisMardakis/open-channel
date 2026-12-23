@@ -11,8 +11,10 @@ import dev.openchannel.network.ReadoutPayload;
 import dev.openchannel.rack.Cabling;
 import dev.openchannel.rack.Control;
 import dev.openchannel.rack.Controls;
+import dev.openchannel.rack.Display;
 import dev.openchannel.rack.Lamp;
 import dev.openchannel.rack.RackFace;
+import dev.openchannel.rack.Surplus;
 import dev.openchannel.rack.modules.LandlineRack;
 import dev.openchannel.rack.modules.ModuleRadio;
 import dev.openchannel.radio.AntennaStore;
@@ -169,8 +171,21 @@ public final class LandlinePanelTests {
         check(helper, !write(helper, "Hilltop", player(helper)), "so there is nothing to name");
         Control label = LandlineRack.behaviour().controls().getFirst();
         check(helper, label.kind() == Control.Kind.LABEL, "the label comes first");
-        for (float u : new float[]{label.u() - 5.4f, label.u(), label.u() + 5.4f}) {
+        for (float u : new float[]{label.u() - 5.9f, label.u(), label.u() + 5.9f}) {
             check(helper, LandlineRack.behaviour().controlAt(u, label.v()) == label, "it can be clicked from end to end: " + u);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void thePanelHasPaperAndTheSurplusSizes(GameTestHelper helper) {
+        var panel = LandlineRack.behaviour();
+        check(helper, panel.displays().size() == 1 && panel.displays().getFirst().size() == Display.Size.PAPER,
+                "the tower is on paper, not on a screen");
+        check(helper, panel.lamps().stream().allMatch(lamp -> lamp.size() == Surplus.SIZE), "small lamps");
+        for (Control control : panel.controls()) {
+            boolean label = control.kind() == Control.Kind.LABEL;
+            check(helper, control.size() == (label ? 1f : Surplus.SIZE), control.name() + " has the right size: " + control.size());
         }
         helper.succeed();
     }

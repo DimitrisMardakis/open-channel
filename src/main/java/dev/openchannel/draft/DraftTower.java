@@ -8,9 +8,11 @@ import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.AntennaMatch;
 import dev.openchannel.signal.AntennaRole;
 import dev.openchannel.signal.BlockSource;
+import dev.openchannel.signal.Collinear;
 import dev.openchannel.signal.Feeder;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.UUIDUtil;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceKey;
@@ -91,8 +93,21 @@ public record DraftTower(Antenna antenna, List<Frequency> sends, List<Frequency>
     }
 
     public DraftAntenna kind() {
-        return !antenna.panels().isEmpty() ? DraftAntenna.PANEL : antenna.fmDipole() ? DraftAntenna.DIPOLE
-                : DraftAntenna.TOWER;
+        if (!antenna.panels().isEmpty()) return DraftAntenna.PANEL;
+        if (antenna.fmDipole()) return DraftAntenna.DIPOLE;
+        if (antenna.collinear() == null) return DraftAntenna.TOWER;
+        return switch (antenna.collinear().sections()) {
+            case 1 -> DraftAntenna.DIPOLE;
+            case 2 -> DraftAntenna.COLLINEAR_2;
+            default -> DraftAntenna.COLLINEAR_3;
+        };
+    }
+
+    public Component antennaName() {
+        Collinear collinear = antenna.panels().isEmpty() && !antenna.fmDipole() ? antenna.collinear() : null;
+        return collinear == null ? Component.translatable(kind().translationKey())
+                : Component.translatable("screen.openchannel.draft_tower_collinear", collinear.sections(),
+                collinear.lowest(), collinear.highest());
     }
 
     public DraftPin copiedTo(DraftPin pin) {
@@ -117,6 +132,8 @@ public record DraftTower(Antenna antenna, List<Frequency> sends, List<Frequency>
         buffer.writeBoolean(antenna.duplexed());
         buffer.writeBoolean(antenna.diplexed());
         buffer.writeBoolean(antenna.fmDipole());
+        buffer.writeByte(antenna.collinear() == null ? 0 : antenna.collinear().sections());
+        buffer.writeByte(antenna.collinear() == null ? 0 : antenna.collinear().cut());
         ByteBufCodecs.VAR_INT.encode(buffer, antenna.panels().size());
         for (Antenna.Panel panel : antenna.panels()) write(buffer, panel.boresight());
         write(buffer, antenna.match());
@@ -146,6 +163,7 @@ public record DraftTower(Antenna antenna, List<Frequency> sends, List<Frequency>
             cabled = new Antenna.Cabled(id, coax, ByteBufCodecs.VAR_INT.decode(buffer));
         }
         boolean duplexed = buffer.readBoolean(), diplexed = buffer.readBoolean(), fmDipole = buffer.readBoolean();
+        int sections = buffer.readByte(), cut = buffer.readByte();
         List<Antenna.Panel> panels = new ArrayList<>();
         for (int left = ByteBufCodecs.VAR_INT.decode(buffer); left > 0; left--) panels.add(new Antenna.Panel(readPoint(buffer)));
         AntennaMatch match = readOne(buffer, AntennaMatch.values());
@@ -160,7 +178,8 @@ public record DraftTower(Antenna antenna, List<Frequency> sends, List<Frequency>
         }
         int combined = ByteBufCodecs.VAR_INT.decode(buffer);
         Antenna antenna = new Antenna(id, dimension, name, AntennaRole.NOTHING, foot, tip, mastBlocks, Set.of(), Set.of(),
-                true, feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches, combined);
+                true, feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches, combined,
+                sections > 0 ? new Collinear(sections, cut) : null);
         return new DraftTower(antenna, FREQUENCIES.decode(buffer), FREQUENCIES.decode(buffer));
     }
 

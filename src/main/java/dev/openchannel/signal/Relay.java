@@ -228,7 +228,7 @@ public final class Relay {
 
     private static boolean sameStanding(Antenna then, Antenna is) {
         return then.id().equals(is.id()) && then.role() == is.role() && then.duplexed() == is.duplexed()
-                && then.combined() == is.combined()
+                && then.combined() == is.combined() && java.util.Objects.equals(then.collinear(), is.collinear())
                 && java.util.Objects.equals(then.cabled(), is.cabled()) && then.match() == is.match()
                 && then.tuning().equals(is.tuning()) && then.branches().equals(is.branches());
     }

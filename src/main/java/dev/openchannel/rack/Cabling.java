@@ -187,7 +187,9 @@ public final class Cabling {
     @Nullable
     public static Plug plugAt(Level level, BlockPos pos, Direction face, Vec3 hit) {
         if (level.getBlockState(pos).getBlock() instanceof AntennaBaseBlock) return new Base(pos);
-        if (level.getBlockState(pos).getBlock() instanceof StationBlock) return new Station(pos);
+        if (level.getBlockState(pos).getBlock() instanceof StationBlock) {
+            return face == RackFace.socketSide(level.getBlockState(pos).getValue(StationBlock.FACING)) ? new Station(pos) : null;
+        }
         if (!(level.getBlockEntity(pos) instanceof RackBlockEntity rack)) return null;
         if (face != RackFace.socketSide(rack.getBlockState().getValue(RackBlock.FACING))) return null;
         double fromTop = RackFace.fromTop(pos, hit);

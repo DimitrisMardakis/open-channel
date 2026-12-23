@@ -67,7 +67,7 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, List<Co
         float nearest = Float.MAX_VALUE;
         for (Control control : controls) {
             float distance = control.distanceTo(u, v);
-            if (distance <= control.kind().reach() && distance < nearest) {
+            if (distance <= control.reach() && distance < nearest) {
                 nearest = distance;
                 best = control;
             }
@@ -197,8 +197,9 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, List<Co
             return this;
         }
 
-        public Builder gauge(String name, float u, float v, Gauge.Reading reading) {
-            gauges.add(new Gauge(name, u, v, reading));
+        public Builder gauge(String name, float u, float v, float size, Gauge.Scale scale, Gauge.Reading reading,
+                             Gauge.Words words) {
+            gauges.add(new Gauge(name, u, v, size, scale, reading, words));
             return this;
         }
 
@@ -208,8 +209,31 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, List<Co
             return this;
         }
 
+        public Builder dial(float u, float v, java.util.function.Function<net.minecraft.world.item.ItemStack, String> text,
+                            java.util.function.ToDoubleFunction<net.minecraft.world.item.ItemStack> needle) {
+            displays.add(new Display(Display.Size.DIAL, u, v,
+                    (stack, readout) -> List.of(Component.literal(text.apply(stack))), needle));
+            return this;
+        }
+
+        public Builder surplus() {
+            controls.replaceAll(Surplus::fitted);
+            lamps.replaceAll(lamp -> lamp.sized(Surplus.SIZE));
+            return this;
+        }
+
         public Builder monitor(float u, float v, UnaryOperator<List<Component>> lines) {
             displays.add(new Display(Display.Size.LARGE, u, v, (stack, readout) -> lines.apply(readout)));
+            return this;
+        }
+
+        public Builder paper(float u, float v, UnaryOperator<List<Component>> lines) {
+            displays.add(new Display(Display.Size.PAPER, u, v, (stack, readout) -> lines.apply(readout)));
+            return this;
+        }
+
+        public Builder note(float u, float v, UnaryOperator<List<Component>> lines) {
+            displays.add(new Display(Display.Size.NOTE, u, v, (stack, readout) -> lines.apply(readout)));
             return this;
         }
 

@@ -2,6 +2,11 @@ package dev.openchannel.block;
 
 import com.mojang.serialization.MapCodec;
 import dev.openchannel.signal.AntennaMatch;
+import net.minecraft.core.Direction;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionResult;
@@ -21,16 +26,51 @@ import org.jetbrains.annotations.Nullable;
 
 public class AntennaBaseBlock extends BaseEntityBlock {
     public static final MapCodec<AntennaBaseBlock> CODEC = simpleCodec(AntennaBaseBlock::new);
-    private static final VoxelShape SHAPE = Shapes.or(
-            Block.box(0, 0, 0, 16, 4, 16),
-            Block.box(2, 6, 2, 4, 16, 4),
-            Block.box(12, 6, 2, 14, 16, 4),
-            Block.box(2, 6, 12, 4, 16, 14),
-            Block.box(12, 6, 12, 14, 16, 14)
+    public static final EnumProperty<BaseStyle> STYLE = EnumProperty.create("style", BaseStyle.class);
+    public static final EnumProperty<LatticeStyle> LEGS = EnumProperty.create("legs", LatticeStyle.class);
+    private static final VoxelShape LEG_SHAPES = Shapes.or(
+            Block.box(2, 4, 2, 4, 16, 4),
+            Block.box(12, 4, 2, 14, 16, 4),
+            Block.box(2, 4, 12, 4, 16, 14),
+            Block.box(12, 4, 12, 14, 16, 14)
     );
+    private static final VoxelShape JUNCTION = Block.box(6, 4, 2, 10, 8, 14);
+    private static final VoxelShape CONCRETE = Shapes.or(Block.box(0, 0, 0, 16, 3.4, 16), Block.box(1, 3.4, 1, 15, 4, 15),
+            JUNCTION, LEG_SHAPES);
+    private static final VoxelShape ROUND = Shapes.or(Block.box(1, 0, 1, 15, 4, 15), JUNCTION, LEG_SHAPES);
+    private static final VoxelShape CABINET = Shapes.or(Block.box(0, 0, 0, 16, 1.4, 16), Block.box(1, 1.4, 1, 15, 12, 15), LEG_SHAPES);
 
     public AntennaBaseBlock(Properties properties) {
         super(properties);
+        registerDefaultState(stateDefinition.any().setValue(STYLE, BaseStyle.CONCRETE).setValue(LEGS, LatticeStyle.ANGLE));
+    }
+
+    @Override
+    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+        builder.add(STYLE, LEGS);
+    }
+
+    @Override
+    public BlockState getStateForPlacement(BlockPlaceContext context) {
+        return under(defaultBlockState(), context.getLevel().getBlockState(context.getClickedPos().above()));
+    }
+
+    @Override
+    protected BlockState updateShape(BlockState state, Direction side, BlockState beside, LevelAccessor level, BlockPos pos,
+                                     BlockPos besideAt) {
+        return side == Direction.UP ? under(state, beside) : state;
+    }
+
+    private static BlockState under(BlockState base, BlockState above) {
+        return above.getBlock() instanceof TestLatticeBlock ? base.setValue(LEGS, above.getValue(TestLatticeBlock.STYLE)) : base;
+    }
+
+    private static VoxelShape shapeOf(BlockState state) {
+        return switch (state.getValue(STYLE)) {
+            case CONCRETE -> CONCRETE;
+            case ROUND -> ROUND;
+            case CABINET -> CABINET;
+        };
     }
 
     @Override
@@ -45,12 +85,12 @@ public class AntennaBaseBlock extends BaseEntityBlock {
 
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return SHAPE;
+        return shapeOf(state);
     }
 
     @Override
     protected VoxelShape getOcclusionShape(BlockState state, BlockGetter level, BlockPos pos) {
-        return SHAPE;
+        return shapeOf(state);
     }
 
     @Nullable

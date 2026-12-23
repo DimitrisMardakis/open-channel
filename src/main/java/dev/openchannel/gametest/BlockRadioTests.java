@@ -6,13 +6,10 @@ import dev.openchannel.block.RadioBlockEntity;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.FrequencyBand;
-import dev.openchannel.radio.RadioCommands;
-import dev.openchannel.radio.RadioCommands.Result;
 import dev.openchannel.radio.RadioNetwork;
 import dev.openchannel.radio.RadioNetwork.Listener;
 import dev.openchannel.radio.RadioNetwork.RadioDevice;
 import dev.openchannel.radio.RadioPresets;
-import dev.openchannel.radio.RadioTarget;
 import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.registry.ModDataComponents;
 import dev.openchannel.voice.AudioRouting;
@@ -20,9 +17,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -32,7 +27,6 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -100,6 +94,9 @@ public final class BlockRadioTests {
             radio.setFrequency(F);
             radio.setPresets(RadioPresets.EMPTY.with(2, Frequency.ofHundredths(4200)));
             radio.setOn(true);
+            radio.choosePreset(2);
+            radio.setFrequency(F);
+            radio.setVolumeSteps(7);
             BlockPos pos = helper.absolutePos(RELATIVE);
             BlockState state = helper.getLevel().getBlockState(pos);
 
@@ -114,7 +111,8 @@ public final class BlockRadioTests {
             RadioBlockEntity placedAgain = new RadioBlockEntity(pos, state);
             placedAgain.applyComponentsFromItemStack(drop);
             check(helper, placedAgain.storedFrequency().equals(F) && placedAgain.presets().equals(radio.presets())
-                    && placedAgain.isOn(), "placing the item restores everything");
+                    && placedAgain.isOn() && placedAgain.activePreset() == 2 && placedAgain.volumeSteps() == 7,
+                    "placing the item restores everything");
             helper.succeed();
         });
     }
@@ -141,33 +139,5 @@ public final class BlockRadioTests {
                 "only players within hearing distance hear it, never the speaker: " + plan.speakers().get(0).listeners());
         check(helper, AudioRouting.plan(snapshot, near, 48).isEmpty(), "a player near a placed radio does not transmit through it");
         helper.succeed();
-    }
-
-    @GameTest(template = "empty")
-    public static void placedRadioCommandsNeedReachAndTheRightRadio(GameTestHelper helper) {
-        RadioBlockEntity radio = place(helper, RELATIVE);
-        helper.runAfterDelay(1, () -> {
-            BlockPos pos = helper.absolutePos(RELATIVE);
-            RadioTarget target = new RadioTarget.Placed(pos, radio.radioId());
-
-            Player close = helper.makeMockPlayer(GameType.SURVIVAL);
-            close.setPos(Vec3.atCenterOf(pos).add(1.5, 0, 0));
-            check(helper, RadioCommands.setFrequency(close, target, F, BAND) == Result.OK, "a player next to it can tune it");
-            check(helper, radio.storedFrequency().equals(F), "the placed radio is now on 98.35");
-            check(helper, RadioCommands.setPower(close, target, true) == Result.OK && radio.isOn(), "and switch it on");
-            check(helper, RadioCommands.setPreset(close, target, 0, Optional.of(F), BAND) == Result.OK
-                    && radio.presets().get(0).equals(Optional.of(F)), "and save presets on it");
-
-            Player away = helper.makeMockPlayer(GameType.SURVIVAL);
-            away.setPos(Vec3.atCenterOf(pos).add(40, 0, 0));
-            check(helper, RadioCommands.setPower(away, target, false) == Result.TOO_FAR && radio.isOn(), "a player far away cannot");
-
-            RadioTarget wrongId = new RadioTarget.Placed(pos, UUID.randomUUID());
-            check(helper, RadioCommands.setPower(close, wrongId, false) == Result.RADIO_NOT_FOUND,
-                    "a command meant for a radio that was replaced does nothing");
-            RadioTarget empty = new RadioTarget.Placed(pos.above(), radio.radioId());
-            check(helper, RadioCommands.setPower(close, empty, false) == Result.RADIO_NOT_FOUND, "nothing there: nothing happens");
-            helper.succeed();
-        });
     }
 }

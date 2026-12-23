@@ -351,7 +351,8 @@ public final class CableRenderer {
     private static CableSocket socket(Level level, Wire wire, boolean leaving) {
         Wire.End end = leaving ? wire.from() : wire.to(), other = leaving ? wire.to() : wire.from();
         if (end.module()) return portAnchor(level, end, leaving);
-        BlockPos at = end.isStation() ? end.station() : end.antenna();
+        BlockPos at = end.antenna();
+        if (end.isStation()) return stationPort(level, end.station());
         BlockPos toward = other.module() ? other.node().rack() : null;
         if (toward != null && !wire.over().isEmpty()) toward = leaving ? wire.over().getFirst() : wire.over().getLast();
         return at == null || toward == null ? null : socketAnchor(at, socketSide(level, at, toward));
@@ -365,6 +366,14 @@ public final class CableRenderer {
         if (port == null) return null;
         Direction side = RackFace.socketSide(rack.getBlockState().getValue(RackBlock.FACING));
         return new CableSocket(RackFace.portPoint(rack.getBlockPos(), side, end.node().bay(), port, 0), side);
+    }
+
+    @Nullable
+    private static CableSocket stationPort(Level level, BlockPos at) {
+        if (!(level.getBlockEntity(at) instanceof StationBlockEntity station)) return null;
+        Direction side = RackFace.socketSide(station.facing());
+        return new CableSocket(RackFace.point(at, side, dev.openchannel.station.StationFront.PORT_U,
+                dev.openchannel.station.StationFront.PORT_V, 0), side);
     }
 
     private static CableSocket socketAnchor(BlockPos at, Direction side) {

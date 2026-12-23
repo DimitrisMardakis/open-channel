@@ -1,9 +1,11 @@
 package dev.openchannel.radio;
 
 import dev.openchannel.block.AntennaBaseBlockEntity;
+import dev.openchannel.block.CollinearBlock;
 import dev.openchannel.block.FmDipoleBlock;
 import dev.openchannel.block.SurgeProtectionBlock;
 import dev.openchannel.block.TestLatticeBlock;
+import dev.openchannel.signal.Collinear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -48,6 +50,12 @@ public final class AntennaLightning {
 
     public static void destroy(ServerLevel level, BlockPos base) {
         BlockPos.MutableBlockPos at = base.above().mutable();
+        while (level.getBlockState(at).getBlock() instanceof TestLatticeBlock) at.move(0, 1, 0);
+        Collinear collinear = CollinearBlock.standingOn(level, at);
+        for (int i = collinear == null ? -1 : collinear.sections() - 1; i >= 0; i--) {
+            level.setBlock(at.above(i), Blocks.AIR.defaultBlockState(), 3);
+        }
+        at.set(base.above());
         while (level.getBlockState(at).getBlock() instanceof TestLatticeBlock) {
             level.setBlock(at.immutable(), Blocks.AIR.defaultBlockState(), 3);
             at.move(0, 1, 0);

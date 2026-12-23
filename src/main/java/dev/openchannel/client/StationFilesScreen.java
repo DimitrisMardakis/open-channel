@@ -125,7 +125,7 @@ public class StationFilesScreen extends Screen {
         if (linkBox == null) return;
         String url = linkBox.getValue().strip();
         if (url.isEmpty() || !view.mayAddLinks()) return;
-        PacketDistributor.sendToServer(new StationPayloads.AddLink(view.at(), url));
+        PacketDistributor.sendToServer(new StationPayloads.AddLink(view.at(), url, true));
         linkBox.setValue("");
         linkBox.setFocused(false);
     }

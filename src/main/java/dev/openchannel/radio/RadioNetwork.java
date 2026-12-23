@@ -403,6 +403,7 @@ public final class RadioNetwork {
         MAST_LOSSES.clear();
         MotionTracker.clear();
         Hearing.clear();
+        PlacedHearing.clear();
     }
 
     public static Snapshot build(Collection<? extends Player> players, FrequencyBand band, int rangeBlocks) {

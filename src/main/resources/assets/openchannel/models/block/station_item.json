@@ -1,0 +1,11 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "openchannel:models/block/station_item.obj",
+  "automatic_culling": false,
+  "emissive_ambient": false,
+  "textures": {
+    "0": "openchannel:block/station",
+    "particle": "openchannel:block/station_particle"
+  }
+}

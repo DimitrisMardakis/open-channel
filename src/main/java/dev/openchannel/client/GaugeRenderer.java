@@ -8,6 +8,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import software.bernie.geckolib.animatable.GeoAnimatable;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.animation.AnimatableManager;
@@ -19,6 +20,7 @@ import software.bernie.geckolib.util.RenderUtil;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -28,7 +30,7 @@ final class GaugeRenderer {
 
     private record Slot(int bay, int gauge) {}
 
-    private static final Map<RackBlockEntity, Map<Slot, Needle>> SHOWN = new WeakHashMap<>();
+    private static final Map<BlockEntity, Map<Slot, Needle>> SHOWN = new WeakHashMap<>();
     private static final GeoObjectRenderer<Needle> RENDERER = new GeoObjectRenderer<>(new Model());
 
     private GaugeRenderer() {}
@@ -37,18 +39,25 @@ final class GaugeRenderer {
                        PoseStack pose, MultiBufferSource buffers, int light, float partialTick) {
         for (int i = 0; i < gauges.size(); i++) {
             Gauge gauge = gauges.get(i);
-            Needle needle = SHOWN.computeIfAbsent(rack, key -> new HashMap<>())
-                    .computeIfAbsent(new Slot(start, i), key -> new Needle());
-            needle.target = (gauge.fraction(stack, rack.statusOf(start)) - 0.5) * SWEEP;
             pose.pushPose();
-            ControlRenderer.moveTo(pose, rack.getBlockPos(), facing, start, gauge.u(), gauge.v());
-            RENDERER.render(pose, needle, buffers, null, null, light, partialTick);
+            ControlRenderer.moveTo(pose, rack.getBlockPos(), facing, start, gauge.u(), gauge.v(), gauge.size());
+            draw(rack, start, i, gauge.scale(), gauge.fraction(stack, rack.statusOf(start)), pose, buffers, light, partialTick);
             pose.popPose();
         }
     }
 
+    static void draw(BlockEntity owner, int bay, int index, Gauge.Scale scale, double fraction, PoseStack pose,
+                     MultiBufferSource buffers, int light, float partialTick) {
+        Needle needle = SHOWN.computeIfAbsent(owner, key -> new HashMap<>())
+                .computeIfAbsent(new Slot(bay, index), key -> new Needle());
+        needle.target = (fraction - 0.5) * SWEEP;
+        needle.scale = scale;
+        RENDERER.render(pose, needle, buffers, null, null, light, partialTick);
+    }
+
     private static final class Needle implements GeoAnimatable {
         private final AnimatableInstanceCache cache = GeckoLibUtil.createInstanceCache(this);
+        private Gauge.Scale scale;
         private double target;
         private double angle = Double.NaN;
         private double angleAt;
@@ -77,6 +86,7 @@ final class GaugeRenderer {
 
     private static final class Model extends GeoModel<Needle> {
         private static final ResourceLocation MODEL = OpenChannel.id("geo/control/gauge.geo.json");
+        private static final ResourceLocation TEXTURE = OpenChannel.id("textures/control/gauge.png");
         private static final ResourceLocation ANIMATION = OpenChannel.id("animations/control/gauge.animation.json");
 
         @Override
@@ -86,7 +96,7 @@ final class GaugeRenderer {
 
         @Override
         public ResourceLocation getTextureResource(Needle needle) {
-            return ControlModel.TEXTURE;
+            return TEXTURE;
         }
 
         @Override
@@ -96,7 +106,14 @@ final class GaugeRenderer {
 
         @Override
         public void setCustomAnimations(Needle needle, long instanceId, AnimationState<Needle> state) {
-            getBone("needle").ifPresent(bone -> bone.setRotZ((float) needle.angle()));
+            for (Gauge.Scale scale : Gauge.Scale.values()) {
+                getBone(scale.name().toLowerCase(Locale.ROOT)).ifPresent(bone -> bone.setHidden(scale != needle.scale));
+            }
+            getBone("needle").ifPresent(bone -> {
+                bone.setHidden(needle.scale == Gauge.Scale.SIGNAL);
+                bone.setRotZ((float) needle.angle());
+            });
+            getBone("red_needle").ifPresent(bone -> bone.setRotZ((float) needle.angle()));
         }
     }
 }

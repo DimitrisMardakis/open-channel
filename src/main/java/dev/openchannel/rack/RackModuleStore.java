@@ -683,11 +683,12 @@ public final class RackModuleStore extends SavedData {
         return out;
     }
 
-    public boolean usesFm(ModuleNode.Id landlineRack) {
+    public List<Frequency> fmOn(ModuleNode.Id landlineRack) {
         UUID site = siteOf(landlineRack.rack());
-        if (site == null) return false;
+        if (site == null) return List.of();
         return radiosBehind(wiresOf(site), landlineRack, LandlineRack.behaviour().output(LandlineRack.RF_OUT)).stream()
-                .anyMatch(radio -> ModuleRadio.isOn(radio.stack()) && AntennaMatching.fmBroadcast(radio.frequency()));
+                .filter(radio -> ModuleRadio.isOn(radio.stack()) && AntennaMatching.fmBroadcast(radio.frequency()))
+                .map(RadioBehind::frequency).toList();
     }
 
     private record Silenced(ModuleNode.Id radio, TowerClash why) {}

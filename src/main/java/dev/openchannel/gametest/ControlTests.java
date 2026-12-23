@@ -49,7 +49,7 @@ import static dev.openchannel.gametest.Checks.check;
 public final class ControlTests {
     private static final BlockPos RACK = new BlockPos(1, 2, 1);
     private static final int BAY = 2;
-    private static final double SOCKET_HALF = 0.9;
+    private static final double SOCKET_HALF = 1.15;
     private static final int PITCH = 0;
     private static final int MIX = 1;
 
@@ -86,7 +86,7 @@ public final class ControlTests {
                 Control knob = control(index);
                 Controls.Place found = placeAt(helper, hit(helper, facing, knob.u(), knob.v()));
                 check(helper, place(helper, index).equals(found), knob.name() + " facing " + facing + ": " + found);
-                double past = knob.u() + (index == PITCH ? -1 : 1) * (knob.kind().reach() + 0.1);
+                double past = knob.u() + (index == PITCH ? -1 : 1) * (knob.reach() + 0.1);
                 check(helper, placeAt(helper, hit(helper, facing, past, knob.v())) == null, "nothing beside " + knob.name());
             }
             BlockHitResult onKnob = hit(helper, facing, control(PITCH).u(), control(PITCH).v());
@@ -121,19 +121,19 @@ public final class ControlTests {
             List<Control> controls = behaviour.controls();
             for (int i = 0; i < controls.size(); i++) {
                 Control one = controls.get(i);
-                float half = one.kind().half(), wide = half + one.kind().stretch();
+                float half = one.half(), wide = half + one.kind().stretch();
                 String name = item.getId() + " " + one.name();
                 check(helper, one.u() - wide >= Port.FACE_LEFT && one.u() + wide <= Port.FACE_RIGHT
                         && one.v() - half >= 0 && one.v() + half <= tall, name + " fits on the panel");
                 for (int j = i + 1; j < controls.size(); j++) {
                     Control other = controls.get(j);
                     check(helper, Math.max(one.distanceTo(other.u(), other.v()), other.distanceTo(one.u(), one.v()))
-                                    >= half + other.kind().half(),
+                                    >= half + other.half(),
                             name + " is clear of " + other.name());
                 }
             }
             for (Lamp lamp : behaviour.lamps()) {
-                clear(helper, item.getId() + " lamp " + lamp.name(), behaviour, tall, lamp.u(), lamp.v(), Lamp.HALF, Lamp.HALF);
+                clear(helper, item.getId() + " lamp " + lamp.name(), behaviour, tall, lamp.u(), lamp.v(), lamp.half(), lamp.half());
             }
             for (Display display : behaviour.displays()) {
                 clear(helper, item.getId() + " display", behaviour, tall, display.u(), display.v(),
@@ -141,7 +141,7 @@ public final class ControlTests {
             }
             for (Gauge gauge : behaviour.gauges()) {
                 clear(helper, item.getId() + " gauge " + gauge.name(), behaviour, tall, gauge.u(), gauge.v(),
-                        Gauge.WIDTH / 2, Gauge.HEIGHT / 2);
+                        gauge.halfWidth(), gauge.halfHeight());
             }
             shownApart(helper, item.getId().toString(), behaviour);
         }
@@ -152,9 +152,9 @@ public final class ControlTests {
 
     private static void shownApart(GameTestHelper helper, String module, ModuleBehaviour behaviour) {
         List<Shown> all = new ArrayList<>();
-        for (Lamp lamp : behaviour.lamps()) all.add(new Shown("lamp " + lamp.name(), lamp.u(), lamp.v(), Lamp.HALF, Lamp.HALF));
+        for (Lamp lamp : behaviour.lamps()) all.add(new Shown("lamp " + lamp.name(), lamp.u(), lamp.v(), lamp.half(), lamp.half()));
         for (Gauge gauge : behaviour.gauges()) {
-            all.add(new Shown("gauge " + gauge.name(), gauge.u(), gauge.v(), Gauge.WIDTH / 2, Gauge.HEIGHT / 2));
+            all.add(new Shown("gauge " + gauge.name(), gauge.u(), gauge.v(), gauge.halfWidth(), gauge.halfHeight()));
         }
         for (Display display : behaviour.displays()) {
             all.add(new Shown("display", display.u(), display.v(), display.size().width() / 2, display.size().height() / 2));
@@ -212,7 +212,7 @@ public final class ControlTests {
         for (Control control : behaviour.controls()) {
             double away = Math.hypot(Math.max(0, Math.abs(control.u() - u) - halfWidth - control.kind().stretch()),
                     Math.max(0, Math.abs(control.v() - v) - halfHeight));
-            check(helper, away >= control.kind().half(), name + " is clear of " + control.name() + ": " + away);
+            check(helper, away >= control.half(), name + " is clear of " + control.name() + ": " + away);
         }
     }
 

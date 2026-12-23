@@ -55,8 +55,8 @@ public final class LandlineRack {
     public static final int FAULT = 8;
     public static final int PINGED = 16;
     private static final float SOCKETS_V = 8f;
-    private static final float LAMPS_V = 9.5f;
-    private static final float CONTROLS_V = 12.5f;
+    private static final float LAMPS_V = 10.6f;
+    private static final float CONTROLS_V = 12.7f;
     private static final float[] COLUMNS = {3f, 6.3f, 9.7f, 13f};
     private static final ModuleBehaviour BEHAVIOUR = panel();
 
@@ -87,8 +87,8 @@ public final class LandlineRack {
                 .jack("RF", COLUMNS[0], SOCKETS_V)
                 .jack("Coax", COLUMNS[3], SOCKETS_V)
                 .jack("Test", 8f, SOCKETS_V)
-                .label("Name", 8f, 1.7f, new NameLabel())
-                .monitor(8f, 5.4f, readout -> readout.isEmpty() ? readout : readout.subList(1, readout.size()))
+                .label("Name", 8f, 1.9f, new NameLabel())
+                .paper(8f, 6.15f, readout -> readout.isEmpty() ? readout : readout.subList(1, readout.size()))
                 .lamp("Send", Lamp.Color.GREEN, COLUMNS[0], LAMPS_V, (stack, status) -> (status & SENDS) != 0)
                 .lamp("Receive", Lamp.Color.GREEN, COLUMNS[1], LAMPS_V, (stack, status) -> (status & RECEIVES) != 0)
                 .lamp("Fault", Lamp.Color.RED, COLUMNS[2], LAMPS_V, (stack, status) -> (status & FAULT) != 0)
@@ -100,6 +100,7 @@ public final class LandlineRack {
                 .button("Check", COLUMNS[1], CONTROLS_V, LandlineRack::check)
                 .toggle("Lock", COLUMNS[2], CONTROLS_V, new OwnersSwitch(LandlineRack::locked, LandlineRack::setLocked))
                 .toggle("Answer", COLUMNS[3], CONTROLS_V, new OwnersSwitch(LandlineRack::answers, LandlineRack::setAnswers))
+                .surplus()
                 .panel(LandlineRack::shown)
                 .routing((port, in, config, out) -> {
                     if (port != TEST) out.emit(port == COAX_IN ? RF_OUT : COAX_OUT, in);

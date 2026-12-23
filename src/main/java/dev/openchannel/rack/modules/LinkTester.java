@@ -5,6 +5,7 @@ import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.rack.ControlAction;
 import dev.openchannel.rack.ControlLink;
 import dev.openchannel.rack.Controls;
+import dev.openchannel.rack.Gauge;
 import dev.openchannel.rack.Lamp;
 import dev.openchannel.rack.ModuleBehaviour;
 import dev.openchannel.rack.ModulePanel;
@@ -49,16 +50,14 @@ import java.util.UUID;
 
 public final class LinkTester {
     public static final int TEST = 0;
-    private static final int FIRST_CULPRIT = 2;
     private static final int TEST_TICKS = 20;
     private static final int GIVE_UP_TICKS = 600;
     private static final int LISTED = 4;
     private static final int HOPS_SHOWN = 6;
     private static final double AIM_DISTANCE = 8.0;
-    private static final double BEST_BEEP_DB = 24.0;
-    private static final float SCREEN_V = 2.7f;
-    private static final float KNOBS_V = 6.45f;
-    private static final float LAMPS_U = 14.2f;
+    public static final int MOST_DB = 24;
+    private static final int CULPRITS = Culprit.values().length + 1;
+    private static final float KNOBS_V = 5.65f;
     private static final String MODE = "mode";
     private static final String TURNED = "select";
     private static final String KEY = "screen.openchannel.tester_";
@@ -83,25 +82,47 @@ public final class LinkTester {
     private static ModuleBehaviour panel() {
         ModuleBehaviour.Builder panel = ModuleBehaviour.builder()
                 .jack("Test", 8f, 4f)
-                .monitor(7.4f, SCREEN_V, readout -> readout)
-                .button("Band", 1.9f, KNOBS_V, RadioPanel.bandButton())
-                .knob("Tune", 4.04f, KNOBS_V, RadioPanel.tuneKnob())
-                .knob("Fine", 6.68f, KNOBS_V, RadioPanel.fineKnob())
-                .knob(MODE, "Mode", 9.32f, KNOBS_V, 0, Mode.values().length - 1, 1, 0, value -> Mode.at(value).name())
-                .knob("Select", 11.96f, KNOBS_V, new Select())
-                .button("Go", 14.1f, KNOBS_V, LinkTester::go);
+                .note(5.6f, 2.55f, readout -> readout)
+                .button("Band", 2.35f, KNOBS_V, RadioPanel.bandButton())
+                .knob("Tune", 4.5f, KNOBS_V, RadioPanel.tuneKnob())
+                .knob("Fine", 6.6f, KNOBS_V, RadioPanel.fineKnob())
+                .knob(MODE, "Mode", 8.9f, KNOBS_V, 0, Mode.values().length - 1, 1, 0, value -> Mode.at(value).name())
+                .knob("Select", 11f, KNOBS_V, new Select())
+                .button("Go", 13.4f, KNOBS_V, LinkTester::go)
+                .gauge("Signal", 12.12f, 1.95f, 0.8f, Gauge.Scale.SIGNAL, (stack, status) -> (double) dbOf(status) / MOST_DB,
+                        (stack, status) -> signal(status));
         for (Culprit culprit : Culprit.values()) {
             String name = culprit.name().charAt(0) + culprit.name().substring(1).toLowerCase(Locale.ROOT);
-            panel.lamp(name, Lamp.Color.RED, LAMPS_U, 1f + 1.1f * culprit.ordinal(), (stack, status) -> (status & bit(culprit)) != 0);
+            panel.lamp(name, Lamp.Color.RED, 10.55f + 1.05f * culprit.ordinal(), 3.95f,
+                    (stack, status) -> culpritOf(status) == culprit);
         }
-        return panel.panel(LinkTester::shown)
+        return panel.surplus()
+                .panel(LinkTester::shown)
                 .routing((port, in, config, out) -> {})
                 .unchained()
                 .build();
     }
 
-    public static int bit(Culprit culprit) {
-        return FIRST_CULPRIT << culprit.ordinal();
+    public static int status(@Nullable Culprit culprit, double db) {
+        int shown = db > 0 ? Math.clamp(Math.round(db), 1, MOST_DB) : 0;
+        return Lamp.WORKING | (shown * CULPRITS + (culprit == null ? 0 : culprit.ordinal() + 1)) << 1;
+    }
+
+    @Nullable
+    public static Culprit culpritOf(int status) {
+        int culprit = (status >> 1) % CULPRITS;
+        return culprit == 0 ? null : Culprit.values()[culprit - 1];
+    }
+
+    public static int dbOf(int status) {
+        return (status >> 1) / CULPRITS;
+    }
+
+    private static Component signal(int status) {
+        int db = dbOf(status);
+        return !Lamp.working(status) ? Component.translatable("message.openchannel.signal_off")
+                : db == 0 ? Component.translatable("message.openchannel.link_none")
+                : Component.translatable("message.openchannel.link_" + (db == MOST_DB ? "most" : "db"), db);
     }
 
     public static boolean isTester(@Nullable ItemStack stack) {
@@ -137,6 +158,7 @@ public final class LinkTester {
                 int from = test.selected < 0 && steps > 0 ? -1 : Math.max(0, test.selected);
                 test.selected = Math.floorMod(from + steps, test.found.size());
                 test.best = LinkCheck.LOST;
+                test.problem = null;
                 stack.set(ModDataComponents.FREQUENCY.get(), test.found.get(test.selected).frequency());
             }
             CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.putInt(TURNED, tag.getInt(TURNED) + steps));
@@ -210,6 +232,8 @@ public final class LinkTester {
         test.waitingFor = null;
         test.problem = null;
         Frequency tuned = ModuleRadio.frequencyOf(rack.moduleAt(bay));
+        test.problemIn = mode;
+        test.problemOn = tuned;
         Own own = ownTower(level, new ModuleNode.Id(rack.getBlockPos(), bay), test);
         if (own == null) {
             test.aiming = false;
@@ -238,6 +262,7 @@ public final class LinkTester {
         Antenna mine = towerOf(own.relay(), own.tower());
         if (test.found.isEmpty() && mine != null && !LinkCheck.usable(mine, own.ends().get(own.tower()), tuned)) {
             test.problem = Component.translatable(KEY + "not_from_here");
+            test.scanned = null;
         }
     }
 
@@ -296,7 +321,7 @@ public final class LinkTester {
     }
 
     public static float beep(double db) {
-        return 0.5f + 1.5f * (float) Math.clamp(db / BEST_BEEP_DB, 0.0, 1.0);
+        return 0.5f + 1.5f * (float) Math.clamp(db / MOST_DB, 0.0, 1.0);
     }
 
     @Nullable
@@ -332,15 +357,18 @@ public final class LinkTester {
         List<Component> lines = new ArrayList<>();
         lines.add(Component.translatable(KEY + "head", mode.name(), BandPlan.DEFAULT.display(tuned)));
         int lamps = Lamp.WORKING;
-        if (test.problem != null) {
-            lines.add(red(test.problem.copy()));
+        Component problem = test.problemAt(mode, tuned);
+        if (problem != null) {
+            lines.add(red(problem.copy()));
         } else {
             switch (mode) {
                 case SCAN -> scanLines(test, tuned, lines);
                 case TRACE -> traceLines(test, tuned, lines);
                 case PING, AIM -> {
                     pingLines(test, tuned, mode, lines);
-                    if (current(test, tuned) && test.ping.culprit() != null) lamps |= bit(test.ping.culprit());
+                    if (current(test, tuned)) {
+                        lamps = status(test.ping.culprit(), test.ping.answer() == LinkCheck.Answer.ANSWERED ? test.ping.worst() : 0);
+                    }
                 }
             }
         }

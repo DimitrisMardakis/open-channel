@@ -65,6 +65,7 @@ public final class StationBroadcaster {
     private static volatile List<OnAir> onAir = List.of();
     private static volatile Map<UUID, Integer> receiving = Map.of();
     private static volatile List<StationRouting.Airing> sending = List.of();
+    private static volatile Map<UUID, Integer> placedHeard = Map.of();
     private static final Map<Key, Held> CHANNELS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final long EPOCH = System.currentTimeMillis();
     @Nullable private static ScheduledExecutorService clock;
@@ -85,6 +86,10 @@ public final class StationBroadcaster {
         return receiving.getOrDefault(station, 0);
     }
 
+    public static Map<UUID, Integer> placedHeard() {
+        return placedHeard;
+    }
+
     public static List<StationRouting.Airing> airings() {
         return sending;
     }
@@ -98,6 +103,7 @@ public final class StationBroadcaster {
         if (api == null) {
             onAir = List.of();
             sending = List.of();
+            placedHeard = Map.of();
             return;
         }
         if (++ticks % TICKS_BETWEEN_CLEANUPS == 0) {
@@ -110,6 +116,7 @@ public final class StationBroadcaster {
         long now = System.currentTimeMillis();
         List<OnAir> next = new ArrayList<>();
         Map<UUID, Integer> counted = new HashMap<>();
+        Map<UUID, Integer> placed = new HashMap<>();
         List<Station> playing = new ArrayList<>();
         List<StationRouting.Airing> airings = new ArrayList<>();
         for (Station station : stations.all()) {
@@ -124,11 +131,13 @@ public final class StationBroadcaster {
         }
         for (StationRouting.Programme one : StationRouting.programmes(snapshot, playing, airings)) {
             counted.put(one.station().id(), one.links().size());
+            if (one.station().sounding()) dev.openchannel.radio.PlacedHearing.add(placed, one.links());
             air(server, api, stations, snapshot, hearing, now, one.station(), one.links(), next);
         }
         onAir = List.copyOf(next);
         sending = List.copyOf(airings);
         receiving = Map.copyOf(counted);
+        placedHeard = Map.copyOf(placed);
         if (!next.isEmpty()) start();
     }
 
@@ -163,13 +172,14 @@ public final class StationBroadcaster {
         List<Speaker> speakers = new ArrayList<>();
         for (AudioRouting.SpeakerOutput speaker : plan.speakers()) {
             ServerLevel level = server.getLevel(speaker.dimension());
-            if (level == null) continue;
+            float volume = dev.openchannel.block.BlockRadioRegistry.volumeOf(speaker.radioId());
+            if (level == null || volume <= 0f) continue;
             Vec3 at = speaker.position();
             UUID channel = OpenChannelVoicePlugin.speakerChannelOf(station.id(), speaker.radioId());
             speakers.add(new Speaker(channel, api.fromServerLevel(level), api.createPosition(at.x, at.y, at.z),
                     speaker.garbled()));
             for (UUID listener : speaker.listeners()) {
-                SignalSync.REPORTS.report(listener, channel, speaker.quality(), now);
+                SignalSync.REPORTS.reportSpeaker(listener, channel, speaker.quality(), volume, now);
                 SignalSync.REPORTS.reportPitch(listener, channel, speaker.pitch(), now);
                 SignalSync.REPORTS.reportAudio(listener, channel, speaker.audio(), now);
                 SignalSync.REPORTS.reportFilter(listener, channel, speaker.modulation(), now);
@@ -263,6 +273,7 @@ public final class StationBroadcaster {
         clock = null;
         onAir = List.of();
         receiving = Map.of();
+        placedHeard = Map.of();
         sending = List.of();
         CHANNELS.clear();
         StationClips.clear();

@@ -52,6 +52,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -86,7 +87,7 @@ public final class LinkTesterTests {
     private static Antenna named(Antenna a, String name) {
         return new Antenna(a.id(), a.dimension(), name, a.role(), a.controller(), a.tip(), a.mastBlocks(), a.frequencies(),
                 a.blocked(), a.passesEverything(), a.feeder(), a.cabled(), a.duplexed(), a.panels(), a.match(), a.diplexed(),
-                a.fmDipole(), a.tuning(), a.branches(), a.combined());
+                a.fmDipole(), a.tuning(), a.branches(), a.combined(), a.collinear());
     }
 
     private static Relay relay(PathLosses losses, List<SiteCircuits.Translator> repeaters, Antenna... towers) {
@@ -425,6 +426,12 @@ public final class LinkTesterTests {
                     test[0] = mine.linkTest(0);
                     check(helper, use(helper, RACK, "Band", 1) && use(helper, RACK, "Go", 1), "GO works with no cable");
                     check(helper, screen(helper).contains("tester_no_cable"), "but asks for one: " + screen(helper));
+                    for (String knob : List.of("Mode", "Tune")) {
+                        check(helper, use(helper, RACK, knob, 1) && !screen(helper).contains("tester_no_cable"),
+                                knob + " leaves the error behind: " + screen(helper));
+                        check(helper, use(helper, RACK, knob, -1) && screen(helper).contains("tester_no_cable"),
+                                "and it is still there where it happened: " + screen(helper));
+                    }
                     Cabling.ModulePort plug = Checks.port(helper, RACK, 0, "Test");
                     check(helper, Cabling.connect(helper.getLevel(), plug, Checks.port(helper, LINE, 0, "RF"))
                             == Cabling.Result.TEST_SOCKET, "it doesn't go into RF");
@@ -436,6 +443,21 @@ public final class LinkTesterTests {
                 .thenWaitUntil(() -> check(helper, ours(test[0]) != null, "the other tower is heard: " + screen(helper) + test[0].found()))
                 .thenExecute(() -> {
                     check(helper, RebroadcastTests.roleOf(helper, FOOT) == AntennaRole.NOTHING, "a tester gives no role");
+                    use(helper, RACK, "Mode", 1);
+                })
+                .thenExecuteAfter(25, () -> {
+                    check(helper, use(helper, RACK, "Go", 1) && screen(helper).contains("tester_no_target"),
+                            "PING needs a tower: " + screen(helper));
+                    for (int mode = 2; mode <= 4; mode++) {
+                        use(helper, RACK, "Mode", mode == 4 ? -3 : 1);
+                        check(helper, mode == 3 || !screen(helper).contains("tester_no_target"),
+                                "the error stays on PING: " + screen(helper));
+                    }
+                    check(helper, screen(helper).contains("tester_found"), "SCAN still shows its list: " + screen(helper));
+                    use(helper, RACK, "Mode", 1);
+                    check(helper, use(helper, RACK, "Select", 1) && !screen(helper).contains("tester_no_target"),
+                            "choosing a tower clears it: " + screen(helper));
+                    use(helper, RACK, "Mode", -1);
                     choose(helper, test[0]);
                     String sent = screen(helper) + mine.getUpdateTag(helper.getLevel().registryAccess());
                     check(helper, sent.contains("tester_unknown") && !sent.contains("Secret Hill") && !sent.contains("tester_place_far"),
@@ -459,9 +481,13 @@ public final class LinkTesterTests {
                     check(helper, use(helper, RACK, "Go", 1) && test[0].ping().answer() == Answer.ANSWERED,
                             "it answers: " + screen(helper));
                     check(helper, pingLit(helper) && mine.statusOf(0) != Lamp.WORKING, "its lamp is lit, and one of mine");
+                    int shown = LinkTester.dbOf(mine.statusOf(0));
+                    check(helper, shown > 0 && shown == Math.clamp(Math.round(test[0].ping().worst()), 1, LinkTester.MOST_DB),
+                            "the meter shows the weaker way: " + shown + " of " + test[0].ping().worst());
                     use(helper, RACK, "Tune", 1);
                     check(helper, test[0].target() != null && screen(helper).contains("tester_press_go"),
                             "a new frequency keeps the tower but not the old answer: " + screen(helper));
+                    check(helper, LinkTester.dbOf(mine.statusOf(0)) == 0, "and the needle goes back");
                     use(helper, RACK, "Mode", 2);
                 })
                 .thenExecuteAfter(25, () -> {
@@ -505,6 +531,27 @@ public final class LinkTesterTests {
                 .thenWaitUntil(() -> check(helper, mine.linkTest(0).found().stream()
                         .anyMatch(one -> one.frequency().equals(OTHER) && one.named()), "now it is: " + screen(helper) + mine.linkTest(0).found()))
                 .thenSucceed();
+    }
+
+    @GameTest(template = "empty")
+    public static void theLampsAndTheMeterShareTheirBits(GameTestHelper helper) {
+        var panel = LinkTester.behaviour();
+        ItemStack stack = new ItemStack(ModItems.LINK_TESTER.get());
+        List<Culprit> all = new ArrayList<>(List.of(Culprit.values()));
+        all.add(null);
+        for (Culprit culprit : all) {
+            for (int db = -5; db <= 60; db++) {
+                int status = LinkTester.status(culprit, db);
+                check(helper, status <= 0xFF && Lamp.working(status), culprit + " at " + db + " dB fits: " + status);
+                check(helper, LinkTester.dbOf(status) == Math.clamp(db, 0, LinkTester.MOST_DB), db + " dB comes back");
+                long lit = panel.lamps().stream().filter(lamp -> lamp.lit(stack, status)).count();
+                check(helper, LinkTester.culpritOf(status) == culprit && lit == (culprit == null ? 0 : 1), "one lamp for " + culprit);
+            }
+        }
+        var meter = panel.gauges().getFirst();
+        check(helper, meter.fraction(stack, LinkTester.status(null, 0.2)) > 0, "a weak answer still moves the needle");
+        check(helper, meter.fraction(stack, LinkTester.status(null, 60)) == 1 && meter.fraction(stack, 0) == 0, "from end to end");
+        helper.succeed();
     }
 
     @GameTest(template = "empty")

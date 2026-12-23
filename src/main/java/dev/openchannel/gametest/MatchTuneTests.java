@@ -1,9 +1,13 @@
 package dev.openchannel.gametest;
 
 import dev.openchannel.OpenChannel;
+import dev.openchannel.block.RackBlock;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.rack.Cabling;
 import dev.openchannel.rack.Controls;
+import dev.openchannel.rack.Gauge;
+import dev.openchannel.rack.RackBays;
+import dev.openchannel.rack.RackFace;
 import dev.openchannel.rack.RackModuleItem;
 import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.rack.circuit.ModuleNode;
@@ -14,9 +18,11 @@ import dev.openchannel.radio.Frequency;
 import dev.openchannel.registry.ModItems;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.AntennaMatch;
+import dev.openchannel.signal.AntennaMatching;
 import dev.openchannel.signal.Feeder;
 import dev.openchannel.station.StationView;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -86,6 +92,22 @@ public final class MatchTuneTests {
         return gauge.fraction(rack.moduleAt(bay), rack.statusOf(bay));
     }
 
+    private static void says(GameTestHelper helper, int bay, String text) {
+        RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(TOP);
+        rack.refreshPanels();
+        var gauge = ((RackModuleItem) rack.moduleAt(bay).getItem()).behaviour().gauges().getFirst();
+        BlockPos at = helper.absolutePos(TOP);
+        Direction facing = rack.getBlockState().getValue(RackBlock.FACING);
+        for (double side : new double[]{-2.4, 0, 2.4}) {
+            var shown = Controls.gaugeAt(helper.getLevel(), at, facing,
+                    RackFace.point(at, facing, gauge.u() + side, RackBays.PIXELS * bay + gauge.v(), 0));
+            check(helper, shown != null && shown.getString().equals("Mismatch: " + text),
+                    "the meter says '" + text + "': " + (shown == null ? "nothing" : shown.getString()));
+        }
+        check(helper, Controls.gaugeAt(helper.getLevel(), at, facing, RackFace.point(at, facing, gauge.u(),
+                RackBays.PIXELS * bay + 5.2, 0)) == null, "the button is not the meter");
+    }
+
     private static Antenna antenna(GameTestHelper helper, AntennaStore store) {
         UUID id = store.idAt(helper.absolutePos(NEAR_FOOT));
         return store.antennas(helper.getLevel()).stream().filter(one -> one.id().equals(id)).findFirst().orElseThrow();
@@ -104,24 +126,29 @@ public final class MatchTuneTests {
                 boolean wide = bay == WIDE;
                 String kind = wide ? "Wide" : "High-Q";
                 send(helper, AM);
+                says(helper, bay, "no AM radio on Line");
                 join(helper, bay);
                 check(helper, antenna(helper).match() == (wide ? AntennaMatch.WIDE : AntennaMatch.HIGH_Q)
                         && antenna(helper).tuned() == null && !antenna(helper).passes(AM), kind + " starts untuned");
                 check(helper, StationView.offTune(helper.getLevel(), foot, AM), "and the station says so");
                 check(helper, needle(helper, bay) == 1.0, "the needle is at the end: " + needle(helper, bay));
+                says(helper, bay, "not tuned yet. Press Tune");
                 Checks.tune(helper, TOP, bay);
                 check(helper, AM.equals(antenna(helper).tuned()) && antenna(helper).passes(AM)
                         && !StationView.offTune(helper.getLevel(), foot, AM), kind + " is on the radio now");
                 check(helper, needle(helper, bay) == 0.0, "and the needle at rest: " + needle(helper, bay));
+                says(helper, bay, wide ? "0.0%, fine up to 10%" : "0.0%, fine up to 2%");
                 send(helper, NEAR);
                 check(helper, AM.equals(antenna(helper).tuned()) && antenna(helper).passes(NEAR) == wide,
                         kind + " doesn't follow a retuned radio");
                 check(helper, StationView.offTune(helper.getLevel(), foot, NEAR) != wide, "off air only on High-Q");
                 check(helper, needle(helper, bay) == 0.5, "the needle shows 5% of 10: " + needle(helper, bay));
+                says(helper, bay, wide ? "5.0%, fine up to 10%" : "5.0%, only works up to 2%. Press Tune");
                 ModuleRadio.choosePreset((RackBlockEntity) helper.getBlockEntity(LOWER), 0, wide ? 1 : 2);
                 send(helper, Frequency.ofHundredths(150));
                 check(helper, AM.equals(antenna(helper).tuned()) && !antenna(helper).passes(Frequency.ofHundredths(150))
                         && needle(helper, bay) == 1.0, "a preset doesn't press TUNE");
+                says(helper, bay, "10% or more, only works up to " + (wide ? "10%" : "2%") + ". Press Tune");
                 Checks.tune(helper, TOP, bay);
                 check(helper, antenna(helper).passes(Frequency.ofHundredths(150)) && !antenna(helper).passes(AM)
                         && needle(helper, bay) == 0.0, "TUNE does");
@@ -183,6 +210,10 @@ public final class MatchTuneTests {
             check(helper, AntennaTunerModule.tuningOf(match(helper, WIDE)).equals(List.of(NEAR)), "it tunes to a receiver too");
             check(helper, Controls.describe(match(helper, WIDE), tune).getString().contains("1050"),
                     "and the button says where: " + Controls.describe(match(helper, WIDE), tune).getString());
+            check(helper, ModItems.WIDE_MATCH.get().behaviour().gauges().getFirst().scale() == Gauge.Scale.WIDE
+                    && ModItems.HIGH_Q_MATCH.get().behaviour().gauges().getFirst().scale() == Gauge.Scale.NARROW
+                    && Math.abs(AntennaMatching.HIGH_Q_BANDWIDTH / AntennaTunerModule.NEEDLE_END - 0.2) < 1.0e-9,
+                    "the red part on the High-Q meter starts where the match gives up");
             check(helper, ModItems.AUTO_TUNE_MOTOR.get().behaviour().controls().isEmpty()
                     && ModItems.AUTO_TUNE_MOTOR.get().behaviour().gauges().isEmpty(), "the motor has no panel");
             helper.succeed();

@@ -1,18 +1,14 @@
 package dev.openchannel.client;
 
 import dev.openchannel.OpenChannel;
-import dev.openchannel.block.RadioBlock;
-import dev.openchannel.block.RadioBlockEntity;
 import dev.openchannel.config.OpenChannelClientConfig;
 import dev.openchannel.item.HandheldRadioItem;
-import dev.openchannel.radio.RadioCommands;
 import dev.openchannel.radio.RadioState;
 import dev.openchannel.radio.RadioTarget;
 import dev.openchannel.registry.ModItems;
 import dev.openchannel.signal.SignalStrength;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.item.ItemProperties;
-import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
@@ -37,15 +33,24 @@ public final class OpenChannelClient {
         ControlInput.register();
         CableRenderer.register();
         DraftScreen.register();
+        NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.client.event.RenderHighlightEvent.Block.class,
+                StationRenderer::outline);
         modBus.addListener(net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers.class,
-                event -> event.registerBlockEntityRenderer(dev.openchannel.registry.ModBlocks.RACK_BLOCK_ENTITY.get(),
-                        RackRenderer::new));
+                event -> {
+                    event.registerBlockEntityRenderer(dev.openchannel.registry.ModBlocks.RACK_BLOCK_ENTITY.get(),
+                            RackRenderer::new);
+                    event.registerBlockEntityRenderer(dev.openchannel.registry.ModBlocks.RADIO_BLOCK_ENTITY.get(),
+                            RadioRenderer::new);
+                    event.registerBlockEntityRenderer(dev.openchannel.registry.ModBlocks.MAINFRAME_BLOCK_ENTITY.get(),
+                            MainframeRenderer::new);
+                    event.registerBlockEntityRenderer(dev.openchannel.registry.ModBlocks.STATION_BLOCK_ENTITY.get(),
+                            StationRenderer::new);
+                });
 
         dev.openchannel.network.RadioPayloads.ShowCode.shown = (id, code) -> {
             if (Minecraft.getInstance().screen instanceof FrequencyScreen window) window.showCode(id, code);
         };
         HandheldRadioItem.frequencyScreenOpener = OpenChannelClient::openHandheldWindow;
-        RadioBlock.windowOpener = (pos, player) -> openPlacedWindow(pos);
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             SignalStrength.clear();
             dev.openchannel.voice.ChannelAudio.clear();
@@ -65,20 +70,6 @@ public final class OpenChannelClient {
             if (minecraft.player == null) return null;
             ItemStack held = minecraft.player.getItemInHand(hand);
             return HandheldRadioItem.isRadio(held) && id.equals(HandheldRadioItem.id(held)) ? RadioState.of(held) : null;
-        }));
-    }
-
-    private static void openPlacedWindow(BlockPos pos) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null || !(minecraft.level.getBlockEntity(pos) instanceof RadioBlockEntity radio)) return;
-        UUID id = radio.radioId();
-        if (id == null) return;
-
-        minecraft.setScreen(new FrequencyScreen(new RadioTarget.Placed(pos, id), () -> {
-            if (minecraft.level == null || minecraft.player == null) return null;
-            if (!(minecraft.level.getBlockEntity(pos) instanceof RadioBlockEntity current)) return null;
-            if (!id.equals(current.radioId())) return null;
-            return minecraft.player.canInteractWithBlock(pos, RadioCommands.PLACED_REACH_ALLOWANCE) ? current : null;
         }));
     }
 

@@ -1,6 +1,7 @@
 package dev.openchannel.block;
 
 import dev.openchannel.radio.FrequencyBand;
+import dev.openchannel.radio.RadioFront;
 import dev.openchannel.radio.ScrambleSeal;
 import dev.openchannel.world.BlockAnchor;
 import dev.openchannel.world.BlockAnchors;
@@ -17,9 +18,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class BlockRadioRegistry {
     private static final Map<UUID, RadioBlockEntity> BY_ID = new HashMap<>();
+    private static final Map<UUID, Float> VOLUMES = new ConcurrentHashMap<>();
     private static final List<RadioBlockEntity> PENDING_CHANGES = new ArrayList<>();
 
     private BlockRadioRegistry() {}
@@ -27,6 +30,7 @@ public final class BlockRadioRegistry {
     public static void init() {
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             BY_ID.clear();
+            VOLUMES.clear();
             PENDING_CHANGES.clear();
         });
     }
@@ -39,11 +43,21 @@ public final class BlockRadioRegistry {
             PENDING_CHANGES.add(radio);
         }
         BY_ID.put(radio.radioId(), radio);
+        volumeChanged(radio);
+    }
+
+    static void volumeChanged(RadioBlockEntity radio) {
+        UUID id = radio.radioId();
+        if (id != null && BY_ID.get(id) == radio) VOLUMES.put(id, (float) radio.volumeSteps() / RadioFront.VOLUME_STEPS);
+    }
+
+    public static float volumeOf(UUID id) {
+        return VOLUMES.getOrDefault(id, 1f);
     }
 
     static void unregister(RadioBlockEntity radio) {
         UUID id = radio.radioId();
-        if (id != null) BY_ID.remove(id, radio);
+        if (id != null && BY_ID.remove(id, radio)) VOLUMES.remove(id);
     }
 
     public static void tick() {

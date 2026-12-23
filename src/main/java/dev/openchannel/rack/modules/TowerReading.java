@@ -6,9 +6,11 @@ import dev.openchannel.block.PanelBlock;
 import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.radio.AntennaStore;
+import dev.openchannel.radio.Frequency;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.AntennaRole;
 import dev.openchannel.signal.AntennaSize;
+import dev.openchannel.signal.Collinear;
 import dev.openchannel.signal.CombinerLoss;
 import dev.openchannel.signal.FmDipole;
 import dev.openchannel.signal.TowerClash;
@@ -49,7 +51,9 @@ public record TowerReading(@Nullable BlockPos bound, @Nullable AntennaStore.Snap
     }
 
     private static FmDipole dipoleOf(ServerLevel level, ModuleNode.Id landlineRack, AntennaStore.Snapshot tower) {
-        if (tower.hasTopElement() || !RackModuleStore.of(level).usesFm(landlineRack)) return FmDipole.WORKS;
+        List<Frequency> used = RackModuleStore.of(level).fmOn(landlineRack);
+        if (used.stream().anyMatch(tower::outsideCollinear)) return FmDipole.OUTSIDE;
+        if (tower.hasTopElement() || used.isEmpty()) return FmDipole.WORKS;
         return level.isLoaded(tower.at()) && level.getBlockEntity(tower.at()) instanceof AntennaBaseBlockEntity antenna
                 ? antenna.dipole() : FmDipole.MISSING;
     }
@@ -65,6 +69,9 @@ public record TowerReading(@Nullable BlockPos bound, @Nullable AntennaStore.Snap
         if (!onSite) return Component.translatable(KEY + "bound_offsite");
         if (!powered) return Component.translatable(KEY + "no_power");
         if (leftOff) return Component.translatable(KEY + "left_off");
+        if (dipole == FmDipole.OUTSIDE && tower.collinear() != null) {
+            return Component.translatable(dipole.translationKey(), tower.collinear().lowest(), tower.collinear().highest());
+        }
         if (dipole != FmDipole.WORKS) return Component.translatable(dipole.translationKey());
         return clash != TowerClash.NONE ? Component.translatable(clash.translationKey()) : null;
     }
@@ -91,6 +98,11 @@ public record TowerReading(@Nullable BlockPos bound, @Nullable AntennaStore.Snap
     }
 
     private static Component topElement(AntennaStore.Snapshot tower) {
+        Collinear collinear = tower.collinear();
+        if (tower.panels().isEmpty() && !tower.fmDipole() && collinear != null) {
+            return Component.translatable(KEY + "fm_collinear", Integer.toString(collinear.sections()), collinear.lowest(),
+                    collinear.highest());
+        }
         if (tower.panels().isEmpty()) return Component.translatable(KEY + (tower.fmDipole() ? "fm_dipole" : "fm_none"));
         int many = tower.panels().size();
         List<String> aims = tower.panels().stream().map(PanelAim::bearingOf).sorted().map(PanelBlock::degrees)

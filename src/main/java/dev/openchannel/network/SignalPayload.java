@@ -20,6 +20,7 @@ public record SignalPayload(List<Update> updates) implements CustomPacketPayload
             UUIDUtil.STREAM_CODEC, Update::channel,
             ByteBufCodecs.VAR_INT, Update::percent,
             ByteBufCodecs.VAR_INT, Update::spareTenths,
+            ByteBufCodecs.VAR_INT, Update::volume,
             Update::new);
     public static final StreamCodec<ByteBuf, SignalPayload> STREAM_CODEC =
             UPDATE_CODEC.apply(ByteBufCodecs.list(MAX_UPDATES)).map(SignalPayload::new, SignalPayload::updates);
@@ -33,6 +34,7 @@ public record SignalPayload(List<Update> updates) implements CustomPacketPayload
         for (Update update : payload.updates()) {
             SignalStrength.set(update.channel(), Math.clamp(update.percent(), 1, 100) / 100f,
                     update.spareDb());
+            SignalStrength.setVolume(update.channel(), Math.clamp(update.volume(), 0, 100) / 100f);
         }
     }
 }

@@ -1,5 +1,6 @@
 package dev.openchannel.gametest;
 
+import dev.openchannel.block.MainframeFront;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.AntennaBaseBlockEntity;
 import dev.openchannel.block.LatticeCable;
@@ -62,6 +63,81 @@ public final class PowerTests {
                 "a quarter cycle in, the voltage is at its peak");
         check(helper, !ACPower.NONE.live() && mains.live(), "no supply is not live, mains is");
         check(helper, ACPowerInput.feOf(200) == 10, "200 W is 10 FE a tick at 1 J per FE");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void theRackLampsScaleWithTheLimit(GameTestHelper helper) {
+        for (int[] one : new int[][]{{0, 16, 0}, {1, 16, 1}, {5, 16, 5}, {16, 16, 16}, {3, 8, 3}, {1, 32, 1}, {20, 32, 10},
+                {31, 32, 15}, {32, 32, 16}, {1, 256, 1}, {255, 256, 15}, {256, 256, 16}}) {
+            int lit = new MainframeFront.Panel(true, one[0], one[1], 0, 0, false).lit();
+            check(helper, lit == one[2], one[0] + " of " + one[1] + " racks lights " + lit);
+        }
+        check(helper, new MainframeFront.Panel(false, 5, 16, 900, 0, false).lit() == 0, "no power, no lamps");
+        check(helper, new MainframeFront.Panel(false, 5, 16, 900, 0, false).needle() == 0, "and the needle rests");
+        check(helper, near(new MainframeFront.Panel(true, 5, 16, 100_000, 0, false).needle(), 1)
+                && near(new MainframeFront.Panel(true, 5, 16, 1_000, 0, false).needle(), 1 / 3.0), "ten times the watts is a third of the scale");
+        helper.succeed();
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 200)
+    public static void theMainframeShowsItsRacksAndAnAntennaLeftOut(GameTestHelper helper) {
+        BlockPos cabinet = new BlockPos(2, 1, 0), foot = helper.absolutePos(new BlockPos(0, 1, 0));
+        AntennaStore store = AntennaStore.of(helper.getLevel());
+        Checks.mainframe(helper, cabinet);
+        MainframeBlockEntity mainframe = (MainframeBlockEntity) helper.getBlockEntity(cabinet);
+        int limit = dev.openchannel.config.OpenChannelConfig.rackCapacity();
+        store.measure(foot, 4, dev.openchannel.signal.Feeder.HARDLINE, new Antenna.Cabled(
+                MainframeBlock.siteIdAt(helper.getLevel().dimension(), helper.absolutePos(cabinet)), dev.openchannel.signal.Feeder.HARDLINE, 1));
+        helper.startSequence()
+                .thenWaitUntil(() -> check(helper, mainframe.panel().powered() && mainframe.panel().leftOut() == 1
+                        && mainframe.panel().racks() == 0, "more antennas than racks: " + mainframe.panel()))
+                .thenExecute(() -> helper.setBlock(cabinet.above(), ModBlocks.EQUIPMENT_RACK.get()))
+                .thenWaitUntil(() -> check(helper, mainframe.panel().leftOut() == 0 && mainframe.panel().racks() == 1
+                        && mainframe.panel().limit() == limit, "a rack clears the fault: " + mainframe.panel()))
+                .thenExecute(() -> {
+                    store.forget(foot);
+                    check(helper, PowerGridSupport.isEnabled() == mainframe.panel().watts() > 0, "watts only with Power Grid");
+                    var registries = helper.getLevel().registryAccess();
+                    MainframeBlockEntity client = new MainframeBlockEntity(BlockPos.ZERO, mainframe.getBlockState());
+                    client.loadWithComponents(mainframe.getUpdateTag(registries), registries);
+                    check(helper, client.panel().equals(mainframe.panel()), "players get the same panel");
+                    check(helper, says(mainframe, 8, 3).equals("racks") && says(mainframe, 5, 9.7).startsWith("uses")
+                            && says(mainframe, 3.2, 13.6).equals("power_on") && says(mainframe, 5.4, 13.6).equals("fault_none")
+                            && MainframeFront.describe(mainframe.panel(), 12, 13.6) == null, "each part says what it is");
+                })
+                .thenExecute(() -> {
+                    for (int i = 2; i <= limit; i++) helper.setBlock(cabinet.above(i), ModBlocks.EQUIPMENT_RACK.get());
+                })
+                .thenWaitUntil(() -> check(helper, mainframe.panel().racks() == limit, "as many racks as fit: " + mainframe.panel()))
+                .thenExecute(() -> {
+                    check(helper, mainframe.panel().lit() == MainframeFront.LAMPS && !mainframe.panel().fault(), "full is not a fault");
+                    helper.setBlock(cabinet.above(limit + 1), ModBlocks.EQUIPMENT_RACK.get());
+                })
+                .thenWaitUntil(() -> check(helper, mainframe.panel().fault() && mainframe.panel().racks() == limit
+                        && says(mainframe, 5.4, 13.6).equals("fault_racks"), "one rack too many is: " + mainframe.panel()))
+                .thenExecute(() -> helper.setBlock(cabinet.above(limit + 1), net.minecraft.world.level.block.Blocks.AIR))
+                .thenWaitUntil(() -> check(helper, !mainframe.panel().fault(), "taking it away clears it: " + mainframe.panel()))
+                .thenSucceed();
+    }
+
+    private static String says(MainframeBlockEntity mainframe, double u, double v) {
+        var text = MainframeFront.describe(mainframe.panel(), u, v);
+        return text != null && text.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents words
+                ? words.getKey().replace("message.openchannel.mainframe_", "") : "";
+    }
+
+    @GameTest(template = "empty")
+    public static void aMainframeFacesWhoeverPlacesIt(GameTestHelper helper) {
+        var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        for (Direction looking : Direction.Plane.HORIZONTAL) {
+            player.setYRot(looking.toYRot());
+            var context = new net.minecraft.world.item.context.BlockPlaceContext(player, net.minecraft.world.InteractionHand.MAIN_HAND,
+                    net.minecraft.world.item.ItemStack.EMPTY, new net.minecraft.world.phys.BlockHitResult(
+                    helper.absolutePos(BlockPos.ZERO).getCenter(), Direction.UP, helper.absolutePos(BlockPos.ZERO), false));
+            check(helper, ModBlocks.MAINFRAME.get().getStateForPlacement(context).getValue(MainframeBlock.FACING)
+                    == looking.getOpposite(), "placed looking " + looking);
+        }
         helper.succeed();
     }
 

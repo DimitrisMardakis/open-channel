@@ -20,6 +20,8 @@ import java.util.function.Predicate;
 public final class Hearing {
     private static final int KEEP_TICKS = 20;
 
+    public record Heard(ScrambleCode code, float quality) {}
+
     private record Kept(long at, Hearing hearing) {}
 
     private static final Map<ResourceKey<Level>, Kept> KEPT = new HashMap<>();
@@ -68,11 +70,17 @@ public final class Hearing {
     }
 
     public boolean at(UUID antenna, Frequency frequency) {
-        return soundAt(antenna, frequency) != null;
+        return heardAt(antenna, frequency) != null;
     }
 
     @Nullable
     public ScrambleCode soundAt(UUID antenna, Frequency frequency) {
+        Heard heard = heardAt(antenna, frequency);
+        return heard == null ? null : heard.code();
+    }
+
+    @Nullable
+    public Heard heardAt(UUID antenna, Frequency frequency) {
         if (relay == null || starts.isEmpty()) return null;
         int tower = relay.indexOf(antenna);
         if (tower < 0) return null;
@@ -91,6 +99,6 @@ public final class Hearing {
             loudest = heard;
             sound = carry.code();
         }
-        return sound;
+        return sound == null ? null : new Heard(sound, loudest);
     }
 }

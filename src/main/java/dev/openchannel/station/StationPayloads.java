@@ -136,11 +136,12 @@ public final class StationPayloads {
         return player.serverLevel().getBlockEntity(at) instanceof StationBlockEntity station ? station : null;
     }
 
-    public record AddLink(BlockPos at, String url) implements CustomPacketPayload {
+    public record AddLink(BlockPos at, String url, boolean window) implements CustomPacketPayload {
         public static final Type<AddLink> TYPE = new Type<>(OpenChannel.id("station_add_link"));
         public static final StreamCodec<ByteBuf, AddLink> STREAM_CODEC = StreamCodec.composite(
                 BlockPos.STREAM_CODEC, AddLink::at,
                 ByteBufCodecs.stringUtf8(Links.URL_LIMIT), AddLink::url,
+                ByteBufCodecs.BOOL, AddLink::window,
                 AddLink::new);
 
         @Override
@@ -188,7 +189,8 @@ public final class StationPayloads {
                 }
                 if (!player.hasDisconnected() && dev.openchannel.world.BlockAnchors.within(player, payload.at(), REACH)
                         && player.serverLevel().getBlockEntity(payload.at()) instanceof StationBlockEntity here) {
-                    StationView.open(player, here);
+                    here.refresh();
+                    if (payload.window()) StationView.open(player, here);
                 }
             }));
         }

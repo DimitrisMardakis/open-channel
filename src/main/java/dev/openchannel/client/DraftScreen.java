@@ -588,7 +588,7 @@ public class DraftScreen extends Screen {
         Antenna antenna = tower.antenna();
         y = wrapped(graphics, nameOf(tower), sideX, y + 2, SIDE, PICKED) + 2;
         y = wrapped(graphics, Component.translatable("screen.openchannel.draft_tower_built",
-                Component.translatable(tower.kind().translationKey()), antenna.mastBlocks(),
+                tower.antennaName(), antenna.mastBlocks(),
                 Component.translatable(antenna.feeder().translationKey())), sideX, y, SIDE, LABEL) + 2;
         if (tower.sends().isEmpty() && tower.hears().isEmpty()) {
             wrapped(graphics, Component.translatable("screen.openchannel.draft_tower_idle"), sideX, y, SIDE, LABEL);

@@ -17,6 +17,7 @@ import de.maxhenkel.voicechat.api.packets.LocationalSoundPacket;
 import de.maxhenkel.voicechat.api.packets.MicrophonePacket;
 import de.maxhenkel.voicechat.api.packets.StaticSoundPacket;
 import dev.openchannel.OpenChannel;
+import dev.openchannel.block.BlockRadioRegistry;
 import dev.openchannel.radio.Modulation;
 import dev.openchannel.radio.RadioNetwork;
 import dev.openchannel.signal.SignalFilter;
@@ -73,9 +74,13 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
         });
         registration.registerEvent(ClientReceiveSoundEvent.LocationalSound.class, event -> {
             if (!isSpeakerChannel(event.getId())) return;
+            SignalStrength.Frame volume = SignalStrength.nextVolume(event.getId());
             SignalStrength.Frame quality = SignalStrength.nextFrame(event.getId());
             SignalPitch.Frame pitch = SignalPitch.nextFrame(event.getId());
             applyStatic(event, quality, pitch);
+            if (event.getRawAudio() != null) {
+                event.setRawAudio(RadioAudio.atVolume(event.getRawAudio(), volume.start(), volume.end()));
+            }
         });
     }
 
@@ -144,7 +149,8 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
 
         for (AudioRouting.SpeakerOutput speaker : plan.speakers()) {
             byte[] sound = speaker.garbled() ? garble : voice;
-            if (sound == null) continue;
+            float volume = BlockRadioRegistry.volumeOf(speaker.radioId());
+            if (sound == null || volume <= 0f) continue;
             Vec3 at = speaker.position();
             UUID channel = speakerChannelOf(senderId, speaker.radioId());
             LocationalSoundPacket packet = microphone.locationalSoundPacketBuilder()
@@ -158,7 +164,7 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                 VoicechatConnection connection = usableConnection(api, listener);
                 if (connection == null) continue;
                 api.sendLocationalSoundPacketTo(connection, packet);
-                SignalSync.REPORTS.report(listener, channel, speaker.quality(), now);
+                SignalSync.REPORTS.reportSpeaker(listener, channel, speaker.quality(), volume, now);
                 SignalSync.REPORTS.reportPitch(listener, channel, speaker.pitch(), now);
                 SignalSync.REPORTS.reportAudio(listener, channel, speaker.audio(), now);
                 SignalSync.REPORTS.reportFilter(listener, channel, speaker.modulation(), now);

@@ -59,7 +59,8 @@ public final class ModBlocks {
                     .mapColor(MapColor.COLOR_GRAY)
                     .strength(2.0f)
                     .sound(SoundType.METAL)
-                    .requiresCorrectToolForDrops());
+                    .requiresCorrectToolForDrops()
+                    .noOcclusion());
 
     @SuppressWarnings("DataFlowIssue")
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<MainframeBlockEntity>>
@@ -96,6 +97,14 @@ public final class ModBlocks {
                     .sound(SoundType.METAL)
                     .noOcclusion());
 
+    public static final DeferredBlock<CollinearBlock> COLLINEAR = BLOCKS.registerBlock("collinear",
+            CollinearBlock::new,
+            BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.SNOW)
+                    .strength(1.0f)
+                    .sound(SoundType.METAL)
+                    .noOcclusion());
+
     public static final DeferredBlock<PanelBlock> SECTOR_PANEL = BLOCKS.registerBlock("sector_panel",
             PanelBlock::new,
             BlockBehaviour.Properties.of()
@@ -109,7 +118,8 @@ public final class ModBlocks {
             BlockBehaviour.Properties.of()
                     .mapColor(MapColor.COLOR_GRAY)
                     .strength(2.0f)
-                    .sound(SoundType.METAL));
+                    .sound(SoundType.METAL)
+                    .noOcclusion());
 
     @SuppressWarnings("DataFlowIssue")
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<dev.openchannel.station.StationBlockEntity>>
@@ -171,6 +181,9 @@ public final class ModBlocks {
 
     public static final DeferredItem<BlockItem> FM_DIPOLE_ITEM =
             ITEMS.registerSimpleBlockItem("fm_dipole", FM_DIPOLE, new Item.Properties());
+
+    public static final DeferredItem<BlockItem> COLLINEAR_ITEM =
+            ITEMS.registerSimpleBlockItem("collinear", COLLINEAR, new Item.Properties());
 
     public static final DeferredItem<BlockItem> SECTOR_PANEL_ITEM =
             ITEMS.registerSimpleBlockItem("sector_panel", SECTOR_PANEL, new Item.Properties());

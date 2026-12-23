@@ -76,6 +76,16 @@ public final class ModuleLampTests {
         check(helper, wanted.contentEquals(lit), when + ": [" + wanted + "], not [" + lit + "]");
     }
 
+    private static void costs(GameTestHelper helper, int db, int used) {
+        RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(UPPER);
+        rack.refreshPanels();
+        var gauge = ((RackModuleItem) rack.moduleAt(0).getItem()).behaviour().gauges().getFirst();
+        double needle = gauge.fraction(rack.moduleAt(0), rack.statusOf(0));
+        String says = gauge.describe(rack.moduleAt(0), rack.statusOf(0)).getString();
+        check(helper, needle == db / 6.0 && says.equals("Loss: " + db + " dB, " + used + " of 4 inputs in use"),
+                db + " dB with " + used + " inputs, not " + needle + " and '" + says + "'");
+    }
+
     @GameTest(template = "tall", timeoutTicks = 100)
     public static void aCombinerShowsItsInputsAndWhatTheyCost(GameTestHelper helper) {
         ItemLike radio = ModItems.TRANSMITTER.get();
@@ -84,22 +94,30 @@ public final class ModuleLampTests {
             int[] apart = {FM, FM_NEXT, FM_THIRD, FM_FOURTH};
             for (int i = 0; i < 4; i++) set(helper, i, apart[i], true);
             shows(helper, UPPER, "", "nothing plugged in");
+            costs(helper, 0, 0);
             cable(helper, rf(helper, 0), port(helper, UPPER, 0, "In 1"), "the first");
-            shows(helper, UPPER, "In 1 GREEN, 0 dB AMBER", "one input is free");
+            shows(helper, UPPER, "In 1 GREEN", "one input is free");
+            costs(helper, 0, 1);
             cable(helper, rf(helper, 1), port(helper, UPPER, 0, "In 2"), "the second");
-            shows(helper, UPPER, "In 1 GREEN, In 2 GREEN, 3 dB AMBER", "two inputs");
+            shows(helper, UPPER, "In 1 GREEN, In 2 GREEN", "two inputs");
+            costs(helper, 3, 2);
             cable(helper, rf(helper, 2), port(helper, UPPER, 0, "In 3"), "the third");
-            shows(helper, UPPER, "In 1 GREEN, In 2 GREEN, In 3 GREEN, 6 dB AMBER", "three inputs");
+            shows(helper, UPPER, "In 1 GREEN, In 2 GREEN, In 3 GREEN", "three inputs");
+            costs(helper, 6, 3);
             cable(helper, rf(helper, 3), port(helper, UPPER, 0, "In 4"), "the fourth");
-            shows(helper, UPPER, "In 1 GREEN, In 2 GREEN, In 3 GREEN, In 4 GREEN, 6 dB AMBER", "four inputs");
+            shows(helper, UPPER, "In 1 GREEN, In 2 GREEN, In 3 GREEN, In 4 GREEN", "four inputs");
+            costs(helper, 6, 4);
             set(helper, 3, FM, true);
-            shows(helper, UPPER, "In 1 GREEN, In 2 GREEN, In 3 GREEN, In 4 RED, 6 dB AMBER", "the last on the first's channel");
+            shows(helper, UPPER, "In 1 GREEN, In 2 GREEN, In 3 GREEN, In 4 RED", "the last on the first's channel");
+            costs(helper, 6, 4);
             set(helper, 0, FM, false);
-            shows(helper, UPPER, "In 2 GREEN, In 3 GREEN, In 4 GREEN, 6 dB AMBER", "one that is off is dark but still costs");
+            shows(helper, UPPER, "In 2 GREEN, In 3 GREEN, In 4 GREEN", "one that is off is dark but still costs");
+            costs(helper, 6, 4);
             for (int i = 1; i < 4; i++) {
                 check(helper, Cabling.unplug(helper.getLevel(), port(helper, UPPER, 0, "In " + (i + 1))) == 1, "unplugged");
             }
-            shows(helper, UPPER, "0 dB AMBER", "only the one that is off is left");
+            shows(helper, UPPER, "", "only the one that is off is left");
+            costs(helper, 0, 1);
             helper.succeed();
         });
     }
@@ -166,11 +184,13 @@ public final class ModuleLampTests {
             cable(helper, rf(helper, 1), port(helper, UPPER, 0, "In 2"), "two");
             cable(helper, port(helper, UPPER, 0, "Antenna"), port(helper, SPARE, 0, "B"), "the combiner on B");
             cable(helper, rf(helper, 2), port(helper, SPARE, 0, "A"), "an AM transmitter on A");
-            shows(helper, UPPER, "In 1 GREEN, In 2 RED, 3 dB AMBER", "the same channel is the combiner's fault");
+            shows(helper, UPPER, "In 1 GREEN, In 2 RED", "the same channel is the combiner's fault");
+            costs(helper, 3, 2);
             shows(helper, SPARE, "", "and not the diplexer's");
             set(helper, 1, FM_THIRD, true);
             set(helper, 2, FM_FOURTH, true);
-            shows(helper, UPPER, "In 1 GREEN, In 2 GREEN, 3 dB AMBER", "two channels are fine for the combiner");
+            shows(helper, UPPER, "In 1 GREEN, In 2 GREEN", "two channels are fine for the combiner");
+            costs(helper, 3, 2);
             shows(helper, SPARE, "B RED", "FM on both sides is the diplexer's");
             helper.succeed();
         });
@@ -183,10 +203,12 @@ public final class ModuleLampTests {
         helper.runAfterDelay(10, () -> {
             set(helper, 0, FM, true);
             cable(helper, rf(helper, 0), port(helper, UPPER, 0, "In 1"), "one");
-            shows(helper, UPPER, "In 1 GREEN, 0 dB AMBER", "with power");
+            shows(helper, UPPER, "In 1 GREEN", "with power");
+            costs(helper, 0, 1);
             helper.setBlock(CABINET, Blocks.AIR);
             helper.runAfterDelay(5, () -> {
                 shows(helper, UPPER, "", "without");
+                costs(helper, 0, 0);
                 helper.succeed();
             });
         });

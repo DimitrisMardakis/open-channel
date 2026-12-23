@@ -9,10 +9,16 @@ import java.util.List;
 
 final class PanelPartModel extends GeoModel<PanelPart> {
     private final ResourceLocation model;
+    private final ResourceLocation texture;
     private final ResourceLocation animation;
     private final List<String> choices;
 
     PanelPartModel(String name, List<String> choices) {
+        this(name, choices, ControlModel.TEXTURE);
+    }
+
+    PanelPartModel(String name, List<String> choices, ResourceLocation texture) {
+        this.texture = texture;
         this.model = OpenChannel.id("geo/control/" + name + ".geo.json");
         this.animation = OpenChannel.id("animations/control/" + name + ".animation.json");
         this.choices = choices;
@@ -25,7 +31,7 @@ final class PanelPartModel extends GeoModel<PanelPart> {
 
     @Override
     public ResourceLocation getTextureResource(PanelPart part) {
-        return ControlModel.TEXTURE;
+        return texture;
     }
 
     @Override

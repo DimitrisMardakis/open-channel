@@ -19,8 +19,9 @@ public final class Diplexer {
                 .jack("A", 3f, 2f)
                 .jack("B", 3f, 6f)
                 .jack("Common", 13f, 4f)
-                .lamp("A", Lamp.Color.RED, 5f, 4f, (stack, status) -> JackState.at(status, BRANCH_A) == JackState.REFUSED)
-                .lamp("B", Lamp.Color.RED, 11f, 4f, (stack, status) -> JackState.at(status, BRANCH_B) == JackState.REFUSED)
+                .lamp("A", Lamp.Color.RED, 4.75f, 5.5f, (stack, status) -> JackState.at(status, BRANCH_A) == JackState.REFUSED)
+                .lamp("B", Lamp.Color.RED, 11.25f, 5.5f, (stack, status) -> JackState.at(status, BRANCH_B) == JackState.REFUSED)
+                .surplus()
                 .status((level, id, stack) -> JackState.pack(RackModuleStore.of(level).jacksOf(id)))
                 .routing((port, in, config, out) -> {
                     if (port == COMMON) {

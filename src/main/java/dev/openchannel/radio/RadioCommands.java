@@ -1,6 +1,5 @@
 package dev.openchannel.radio;
 
-import dev.openchannel.block.RadioBlockEntity;
 import dev.openchannel.registry.ModDataComponents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.player.Player;
@@ -13,7 +12,7 @@ public final class RadioCommands {
     public static final int MAX_STEPS = 10_000;
     public static final double PLACED_REACH_ALLOWANCE = 4.0;
 
-    public enum Result { OK, RADIO_NOT_FOUND, TOO_FAR, OUT_OF_BAND, INVALID, NO_PRESETS }
+    public enum Result { OK, RADIO_NOT_FOUND, OUT_OF_BAND, INVALID, NO_PRESETS }
 
     private record Lookup(Optional<RadioState> radio, Result failure) {
         static Lookup found(RadioState radio) {
@@ -40,14 +39,6 @@ public final class RadioCommands {
             case RadioTarget.Carried carried -> {
                 ItemStack stack = findCarried(player, carried.radioId());
                 yield stack.isEmpty() ? Lookup.failed(Result.RADIO_NOT_FOUND) : Lookup.found(RadioState.of(stack));
-            }
-            case RadioTarget.Placed placed -> {
-                if (!(player.level().getBlockEntity(placed.pos()) instanceof RadioBlockEntity radio)
-                        || !placed.radioId().equals(radio.radioId())) {
-                    yield Lookup.failed(Result.RADIO_NOT_FOUND);
-                }
-                yield player.canInteractWithBlock(placed.pos(), PLACED_REACH_ALLOWANCE)
-                        ? Lookup.found(radio) : Lookup.failed(Result.TOO_FAR);
             }
         };
     }

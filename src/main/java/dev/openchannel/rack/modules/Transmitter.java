@@ -49,8 +49,9 @@ public final class Transmitter {
     private Transmitter() {}
 
     public static ModuleBehaviour behaviour() {
-        return RadioPanel.on(ModuleBehaviour.builder(), "On air")
-                .lamp("Fault", Lamp.Color.RED, 11.6f, 1.45f, (stack, status) -> (status & RadioPanel.FAULT) != 0)
+        return RadioPanel.on(ModuleBehaviour.builder(), "On air", RadioPanel.TRANSMITTER)
+                .lamp("Fault", Lamp.Color.RED, 3.75f, 3.6f, (stack, status) -> (status & RadioPanel.FAULT) != 0)
+                .surplus()
                 .status(Transmitter::statusOf)
                 .jack("Audio", RadioPanel.SOCKET_LEFT, RadioPanel.SOCKET_V, AUDIO_IN, 1)
                 .jack("RF", RadioPanel.SOCKET_RIGHT, RadioPanel.SOCKET_V, RF_IN, RF_OUT)
@@ -94,6 +95,7 @@ public final class Transmitter {
         dev.openchannel.radio.Frequency sending = ModuleRadio.frequencyOf(stack);
         return StationView.siteProblem(level, site, route.base()) == null
                 && !StationView.lacksDipole(level, route.base(), sending)
+                && !StationView.outsideCollinear(level, route.base(), sending)
                 && !StationView.offTune(level, route.base(), sending);
     }
 

@@ -107,7 +107,10 @@ public class PatchCableItem extends Item {
                 context.getClickLocation());
         Player player = context.getPlayer();
         if (target == null) {
-            if (player != null && !context.getLevel().isClientSide
+            if (player != null && !context.getLevel().isClientSide && context.getLevel()
+                    .getBlockState(context.getClickedPos()).getBlock() instanceof dev.openchannel.station.StationBlock) {
+                tell(player, Component.translatable("message.openchannel.cable_port_behind_station"));
+            } else if (player != null && !context.getLevel().isClientSide
                     && context.getLevel().getBlockState(context.getClickedPos()).getBlock() instanceof RackBlock) {
                 Direction sockets = RackFace.socketSide(context.getLevel().getBlockState(context.getClickedPos())
                         .getValue(RackBlock.FACING));

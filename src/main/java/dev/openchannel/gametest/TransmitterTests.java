@@ -452,6 +452,36 @@ public final class TransmitterTests {
         });
     }
 
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void aCollinearCarriesItsPartOfTheBandAndTheScreensSayWhich(GameTestHelper helper) {
+        site(helper);
+        helper.runAfterDelay(10, () -> {
+            RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
+            StationBlockEntity studio = (StationBlockEntity) helper.getBlockEntity(STATION);
+            studio.apply("Jazz", F, "jazz.mp3", true);
+            rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
+            Checks.feedTransmitter(helper, STATION, RACK);
+            Checks.feedLandlineRack(helper, RACK, LINE);
+            helper.setBlock(FOOT.above(5), Blocks.AIR);
+            for (int i = 0; i < 3; i++) helper.setBlock(FOOT.above(5 + i), ModBlocks.COLLINEAR.get());
+            BlockPos base = helper.absolutePos(FOOT);
+            for (int hundredths : new int[]{9_800, 8_900}) {
+                Frequency on = Frequency.ofHundredths(hundredths);
+                boolean works = hundredths == 9_800;
+                ModuleRadio.stateOf(rack, 0).setFrequency(on);
+                FmDipole shown = Checks.reading(helper, LINE).dipole();
+                check(helper, shown == (works ? FmDipole.WORKS : FmDipole.OUTSIDE), "the landline rack on " + on + ": " + shown);
+                check(helper, (Checks.reading(helper, LINE).warning() == null) == works, "and its display");
+                check(helper, !StationView.lacksDipole(helper.getLevel(), base, on)
+                        && StationView.outsideCollinear(helper.getLevel(), base, on) != works, "the station on " + on);
+                check(helper, StationView.outletsOf(studio).getFirst().problem() == (works ? null
+                        : StationView.Status.OUTSIDE_COLLINEAR), "its screen on " + on);
+                check(helper, heard(helper, studio.station().tunedTo(on), on).isEmpty() != works, "on the radio on " + on);
+            }
+            helper.succeed();
+        });
+    }
+
     private static void dipoleIs(GameTestHelper helper, StationBlockEntity studio, Frequency on, FmDipole wanted,
                                  String what) {
         FmDipole shown = Checks.reading(helper, LINE).dipole();

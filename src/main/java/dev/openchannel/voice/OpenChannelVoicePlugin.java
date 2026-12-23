@@ -20,6 +20,7 @@ import dev.openchannel.OpenChannel;
 import dev.openchannel.block.BlockRadioRegistry;
 import dev.openchannel.radio.Modulation;
 import dev.openchannel.radio.RadioNetwork;
+import dev.openchannel.radio.ScrambleCode;
 import dev.openchannel.signal.SignalFilter;
 import dev.openchannel.signal.SignalStrength;
 import dev.openchannel.signal.SignalPitch;
@@ -124,15 +125,20 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                               @Nullable byte[] garble) {
         long now = System.currentTimeMillis();
         byte[] voice = microphone.getOpusEncodedData();
+        Map<ScrambleCode, byte[]> transformed = new java.util.HashMap<>();
 
         if (!plan.inEar().isEmpty()) {
             UUID channel = radioChannelOf(senderId);
             StaticSoundPacket clear = plan.inEarGarbled().size() == plan.inEar().size() ? null
                     : inEarPacket(microphone, channel, voice);
-            StaticSoundPacket scrambled = plan.inEarGarbled().isEmpty() || garble == null ? null
-                    : inEarPacket(microphone, channel, garble);
             for (Map.Entry<UUID, Float> receiver : plan.inEar().entrySet()) {
-                StaticSoundPacket packet = plan.inEarGarbled().contains(receiver.getKey()) ? scrambled : clear;
+                StaticSoundPacket packet = clear;
+                if (plan.inEarGarbled().contains(receiver.getKey())) {
+                    byte[] sound = garbled(api, voice, plan.inEarCode().get(receiver.getKey()), garble,
+                            transformed);
+                    if (sound == null) continue;
+                    packet = inEarPacket(microphone, channel, sound);
+                }
                 VoicechatConnection connection = usableConnection(api, receiver.getKey());
                 if (connection == null || packet == null) continue;
                 api.sendStaticSoundPacketTo(connection, packet);
@@ -148,9 +154,11 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
         }
 
         for (AudioRouting.SpeakerOutput speaker : plan.speakers()) {
-            byte[] sound = speaker.garbled() ? garble : voice;
             float volume = BlockRadioRegistry.volumeOf(speaker.radioId());
-            if (sound == null || volume <= 0f) continue;
+            if (volume <= 0f) continue;
+            byte[] sound = speaker.garbled()
+                    ? garbled(api, voice, speaker.code(), garble, transformed) : voice;
+            if (sound == null) continue;
             Vec3 at = speaker.position();
             UUID channel = speakerChannelOf(senderId, speaker.radioId());
             LocationalSoundPacket packet = microphone.locationalSoundPacketBuilder()
@@ -170,6 +178,18 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                 SignalSync.REPORTS.reportFilter(listener, channel, speaker.modulation(), now);
             }
         }
+    }
+
+    @Nullable
+    private static byte[] garbled(VoicechatServerApi api, byte[] voice, @Nullable ScrambleCode code,
+                                  @Nullable byte[] fallback, Map<ScrambleCode, byte[]> cache) {
+        if (code == null || code.isNone()) return fallback;
+        byte[] had = cache.get(code);
+        if (had != null) return had;
+        byte[] made = ScrambleAudio.transform(api, voice, code);
+        if (made == null) return fallback;
+        cache.put(code, made);
+        return made;
     }
 
     private static StaticSoundPacket inEarPacket(MicrophonePacket microphone, UUID channel, byte[] sound) {

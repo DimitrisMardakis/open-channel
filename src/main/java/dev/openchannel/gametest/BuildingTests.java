@@ -63,7 +63,7 @@ public final class BuildingTests {
         check(helper, LOSS.lossPerBlock(Blocks.OAK_PLANKS.defaultBlockState()) == 4f, "planks are wood");
         check(helper, LOSS.lossPerBlock(Blocks.IRON_BLOCK.defaultBlockState()) == 30f, "iron is metal");
         check(helper, LOSS.lossPerBlock(Blocks.CUT_COPPER.defaultBlockState()) == 30f, "untagged copper: metal by its sound");
-        check(helper, LOSS.lossPerBlock(Blocks.WATER.defaultBlockState()) == 10f, "water");
+        check(helper, LOSS.lossPerBlock(Blocks.WATER.defaultBlockState()) == 4f, "water");
         check(helper, LOSS.lossPerBlock(Blocks.SHORT_GRASS.defaultBlockState()) == 0f, "grass you walk through is free");
         check(helper, LOSS.lossPerBlock(ModBlocks.RADIO.get().defaultBlockState()) == 0f, "radios never block radios");
         check(helper, LOSS.lossPerBlock(ModBlocks.SECTOR_PANEL.get().defaultBlockState()) == 0f,
@@ -73,7 +73,7 @@ public final class BuildingTests {
 
         BlockState slab = Blocks.STONE_SLAB.defaultBlockState();
         check(helper, LOSS.lossPerBlock(slab) == 8f, "a slab is stone where the line passes through it");
-        check(helper, LOSS.lossPerBlock(slab.setValue(SlabBlock.WATERLOGGED, true)) == 10f, "a waterlogged slab: water");
+        check(helper, LOSS.lossPerBlock(slab.setValue(SlabBlock.WATERLOGGED, true)) == 8f, "a waterlogged slab: water");
         check(helper, LOSS.lossPerBlock(Blocks.OAK_DOOR.defaultBlockState()) == 4f, "a door is a full panel of wood");
         check(helper, LOSS.lossPerBlock(Blocks.GLASS_PANE.defaultBlockState()) == 2f, "a pane is a window");
         check(helper, LOSS.lossPerBlock(Blocks.IRON_BARS.defaultBlockState()) == 30f, "iron bars are metal mesh");

@@ -102,7 +102,8 @@ public record Control(Kind kind, String key, String name, float u, float v, doub
     }
 
     public double notch() {
-        return kind == Kind.WHEEL ? 360.0 / ScrambleCode.DIGITS : 20;
+        if (kind != Kind.WHEEL) return 20;
+        return 360.0 / (link instanceof WheelLink wheel ? wheel.notches() : ScrambleCode.DIGITS);
     }
 
     public static Control toggle(String key, String name, float u, float v, boolean start) {

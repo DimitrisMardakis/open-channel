@@ -400,8 +400,8 @@ public final class SimulcastTests {
             repeater(helper);
             Cabling.unplug(helper.getLevel(), split(helper, "Out 1"));
             Cabling.unplug(helper.getLevel(), split(helper, "Out 2"));
-            cable(helper, split(helper, "Out 1"), port(helper, EXTRA, 2, Scrambler.behaviour(), "A"), "Out 1 to a scrambler");
-            cable(helper, port(helper, EXTRA, 2, Scrambler.behaviour(), "B"), audio(helper, 0), "and on to FM");
+            cable(helper, split(helper, "Out 1"), port(helper, EXTRA, 2, Scrambler.behaviour(), "Audio In"), "Out 1 to a scrambler");
+            cable(helper, port(helper, EXTRA, 2, Scrambler.behaviour(), "Audio Out"), audio(helper, 0), "and on to FM");
             cable(helper, split(helper, "Out 2"), port(helper, EXTRA, 3, RobotVoice.behaviour(), "A"), "Out 2 to a robot voice");
             cable(helper, port(helper, EXTRA, 3, RobotVoice.behaviour(), "B"), audio(helper, 1), "and on to AM");
             List<SiteCircuits.Translator> found = RebroadcastTests.translatorsHere(helper);

@@ -126,7 +126,8 @@ public final class Transmitter {
                 if (!seen.add(to)) continue;
                 ItemStack stack = store.moduleAt(to);
                 if (stack == null || !(stack.getItem() instanceof RackModuleItem module)) continue;
-                if (Receiver.isReceiver(stack) || Scrambler.isScrambler(stack)) continue;
+                if (Receiver.isReceiver(stack) || Scrambler.isScrambler(stack) || Cipher.isCipher(stack)
+                        || Rsa.isRsa(stack) || Interceptor.isInterceptor(stack)) continue;
                 if (Diplexer.isDiplexer(stack)) {
                     queue.add(new Leaving(to, module.behaviour().output(Diplexer.COMMON),
                             from.silenced() || store.silenced(site, to, id)));
@@ -198,7 +199,7 @@ public final class Transmitter {
         List<AudioStep> audio = new ArrayList<>(audioOf(path.before()));
         audio.addAll(route.audio());
         return new StationRouting.Feed(Set.of(antenna), new ModuleChain(steps), audio,
-                ScrambleCode.passAll(Scrambler.codesOf(level, path.before()), ScrambleCode.NONE));
+                ScrambleCode.chained(Scrambler.codesOf(level, path.before())));
     }
 
     @Nullable

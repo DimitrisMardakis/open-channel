@@ -27,14 +27,14 @@ public final class BlockLoss {
     private static final double WOOD_EXPONENT = 0.45;
     private static final double SOLID_EXPONENT = 0.40;
     private static final double METAL_EXPONENT = 0.10;
-    private static final double WATER_EXPONENT = 1.10;
+    private static final double WATER_EXPONENT = 0.75;
 
     public enum Kind {
         NONE, LIGHT, WOOD, SOLID, METAL, WATER
     }
 
     public record Materials(float lightDb, float woodDb, float solidDb, float metalDb, float waterDb) {
-        public static final Materials DEFAULTS = new Materials(2f, 4f, 8f, 30f, 10f);
+        public static final Materials DEFAULTS = new Materials(2f, 4f, 8f, 30f, 4f);
     }
 
     public record Scales(float light, float wood, float solid, float metal, float water) {

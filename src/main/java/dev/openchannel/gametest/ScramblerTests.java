@@ -335,9 +335,9 @@ public final class ScramblerTests {
             studio.apply("Jazz", A, "jazz.mp3", true);
             turn(helper, UPPER, 0, "1234");
             lamp(helper, UPPER, 0, null, "nothing plugged in");
-            cable(helper, new Cabling.Station(helper.absolutePos(STUDIO)), port(helper, UPPER, 0, "B"),
+            cable(helper, new Cabling.Station(helper.absolutePos(STUDIO)), port(helper, UPPER, 0, "Audio Out"),
                     "the station into either jack");
-            cable(helper, port(helper, UPPER, 0, "A"), port(helper, LOWER, 0, "Audio"), "on to the transmitter");
+            cable(helper, port(helper, UPPER, 0, "Audio In"), port(helper, LOWER, 0, "Audio"), "on to the transmitter");
             cable(helper, port(helper, LOWER, 0, "RF"), port(helper, NEAR_LINE, 0, "RF"), "and the tower");
             lamp(helper, UPPER, 0, Lamp.Color.GREEN, "scrambling");
             check(helper, garbledOnAir(helper, studio, ScrambleCode.NONE), "no code: garble");
@@ -348,17 +348,18 @@ public final class ScramblerTests {
             lamp(helper, UPPER, 0, null, "0000 is off");
             check(helper, !garbledOnAir(helper, studio, ScrambleCode.NONE), "and everybody hears the station");
 
-            Cabling.unplug(helper.getLevel(), port(helper, UPPER, 0, "A"));
-            cable(helper, port(helper, UPPER, 0, "A"), port(helper, UPPER, 1, "A"), "a second one in the line");
-            cable(helper, port(helper, UPPER, 1, "B"), port(helper, LOWER, 0, "Audio"), "before the transmitter");
+            Cabling.unplug(helper.getLevel(), port(helper, UPPER, 0, "Audio In"));
+            cable(helper, port(helper, UPPER, 0, "Audio In"), port(helper, UPPER, 1, "Audio In"), "a second one in the line");
+            cable(helper, port(helper, UPPER, 1, "Audio Out"), port(helper, LOWER, 0, "Audio"), "before the transmitter");
             turn(helper, UPPER, 0, "1234");
             turn(helper, UPPER, 1, "0987");
             lamp(helper, UPPER, 0, Lamp.Color.GREEN, "the first");
             lamp(helper, UPPER, 1, Lamp.Color.RED, "the second has another code");
-            check(helper, !garbledOnAir(helper, studio, OURS), "and leaves it alone");
+            check(helper, garbledOnAir(helper, studio, OURS), "two layers don't open with one code");
             turn(helper, UPPER, 1, "1234");
             lamp(helper, UPPER, 1, Lamp.Color.GREEN, "the second has the same code");
-            check(helper, !garbledOnAir(helper, studio, ScrambleCode.NONE), "and opens it again");
+            check(helper, garbledOnAir(helper, studio, ScrambleCode.NONE),
+                    "the whole sequence is needed even when both codes match");
             helper.succeed();
         });
     }
@@ -379,12 +380,12 @@ public final class ScramblerTests {
             ModuleRadio.stateOf(upper, 0).setFrequency(B);
             turn(helper, TOP, 0, "1234");
             cable(helper, port(helper, NEAR_LINE, 0, "RF"), port(helper, LOWER, 0, "RF"), "tower to receiver");
-            cable(helper, port(helper, LOWER, 0, "Audio"), port(helper, TOP, 0, "A"), "receiver to scrambler");
+            cable(helper, port(helper, LOWER, 0, "Audio"), port(helper, TOP, 0, "Audio In"), "receiver to scrambler");
             ModuleNode.Id scrambler = new ModuleNode.Id(helper.absolutePos(TOP), 0);
             RackModuleStore.SoundLine line = RackModuleStore.of(helper.getLevel()).soundInto(scrambler);
             check(helper, line != null && new ModuleNode.Id(helper.absolutePos(LOWER), 0).equals(line.receiver())
                     && line.before().isEmpty(), "its sound comes from the receiver: " + line);
-            cable(helper, port(helper, TOP, 0, "B"), port(helper, UPPER, 0, "Audio"), "scrambler to transmitter");
+            cable(helper, port(helper, TOP, 0, "Audio Out"), port(helper, UPPER, 0, "Audio"), "scrambler to transmitter");
             cable(helper, port(helper, UPPER, 0, "RF"), port(helper, FAR_LINE, 0, "RF"), "transmitter to tower");
             List<SiteCircuits.Translator> found = RebroadcastTests.translatorsHere(helper);
             check(helper, found.size() == 1 && found.getFirst().unlocks().equals(List.of(OURS))
@@ -413,7 +414,7 @@ public final class ScramblerTests {
         top.insert(2, new ItemStack(ModItems.FULL_BLOCK_RACK.get()));
         RebroadcastTests.nearLine(helper);
         helper.runAfterDelay(10, () -> {
-            Cabling.ModulePort ours = port(helper, UPPER, 0, "A");
+            Cabling.ModulePort ours = port(helper, UPPER, 0, "Audio In");
             List<Cabling.ModulePort> wrong = List.of(port(helper, LOWER, 0, "RF"), port(helper, LOWER, 2, "RF"),
                     port(helper, NEAR_LINE, 0, "RF"), port(helper, UPPER, 2, "Line"), port(helper, UPPER, 2, "Antenna"),
                     port(helper, TOP, 0, "A"), port(helper, TOP, 0, "Common"));

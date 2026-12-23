@@ -10,6 +10,7 @@ import dev.openchannel.radio.RadioPresets;
 import dev.openchannel.radio.RadioState;
 import dev.openchannel.radio.RadioTarget;
 import dev.openchannel.radio.ScrambleCode;
+import dev.openchannel.registry.ModItems;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -18,10 +19,15 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -59,10 +65,17 @@ public class FrequencyScreen extends Screen {
     private boolean typed;
     private Button setButton;
     @Nullable
+    private Button modeButton;
+    @Nullable
+    private RsaKeySlot keySlot;
+    @Nullable
     private Button powerButton;
     @Nullable
     private ScrambleCode code;
     private boolean codeTurned;
+    private int mode = ScrambleCode.SCRAMBLER;
+    private final Map<Integer, ScrambleCode> modeCodes = new HashMap<>();
+    private final List<CodeWheel> codeWheels = new ArrayList<>();
 
     public FrequencyScreen(RadioTarget target, Supplier<RadioState> view) {
         super(Component.translatable("screen.openchannel.frequency"));
@@ -92,10 +105,11 @@ public class FrequencyScreen extends Screen {
                     slotWidth, PRESET_HEIGHT, slot));
         }
 
-        for (int wheel = 0; wheel < ScrambleCode.WHEELS; wheel++) {
-            addRenderableWidget(new CodeWheel(left() + PANEL_WIDTH - 7 - (ScrambleCode.WHEELS - wheel) * CODE_SIZE,
-                    top() + CODE_TOP, wheel));
-        }
+        modeButton = addRenderableWidget(Button.builder(Component.empty(), b -> cycleMode())
+                .bounds(left() + 8, top() + CODE_TOP, 64, CODE_SIZE).build());
+        keySlot = addRenderableWidget(new RsaKeySlot(left() + 76, top() + CODE_TOP, 92, CODE_SIZE));
+        rebuildWheels();
+        updateModeButtons();
         if (code == null) PacketDistributor.sendToServer(new RadioPayloads.AskCode(target));
 
         boolean placed = !(target instanceof RadioTarget.Carried);
@@ -117,7 +131,67 @@ public class FrequencyScreen extends Screen {
     }
 
     public void showCode(UUID radioId, ScrambleCode code) {
-        if (radioId.equals(target.radioId()) && !codeTurned) this.code = code;
+        if (!radioId.equals(target.radioId()) || codeTurned) return;
+        this.code = code;
+        if (code.tier() == ScrambleCode.CIPHER || code.tier() == ScrambleCode.RSA) {
+            mode = code.tier();
+            rebuildWheels();
+            updateModeButtons();
+        }
+        if (mode == ScrambleCode.CIPHER && this.code.isNone()) this.code = ScrambleCode.cipher(0);
+    }
+
+    private void cycleMode() {
+        if (code != null) modeCodes.put(mode, code);
+        mode = switch (mode) {
+            case ScrambleCode.SCRAMBLER -> ScrambleCode.CIPHER;
+            case ScrambleCode.CIPHER -> ScrambleCode.RSA;
+            default -> ScrambleCode.SCRAMBLER;
+        };
+        code = modeCodes.getOrDefault(mode, switch (mode) {
+            case ScrambleCode.CIPHER -> ScrambleCode.cipher(0);
+            case ScrambleCode.RSA -> ScrambleCode.NONE;
+            default -> ScrambleCode.scrambler(0);
+        });
+        codeTurned = true;
+        rebuildWheels();
+        updateModeButtons();
+        sendCode();
+    }
+
+    private void useRsaKey() {
+        mode = ScrambleCode.RSA;
+        rebuildWheels();
+        updateModeButtons();
+        codeTurned = false;
+        PacketDistributor.sendToServer(new RadioPayloads.UseRsaKey(target));
+    }
+
+    private void updateModeButtons() {
+        if (modeButton != null) {
+            modeButton.setMessage(Component.translatable(switch (mode) {
+                case ScrambleCode.CIPHER -> "screen.openchannel.mode_cipher";
+                case ScrambleCode.RSA -> "screen.openchannel.mode_rsa";
+                default -> "screen.openchannel.mode_scrambler";
+            }));
+        }
+        if (keySlot != null) {
+            keySlot.visible = mode == ScrambleCode.RSA;
+            keySlot.active = mode == ScrambleCode.RSA;
+        }
+    }
+
+    private void rebuildWheels() {
+        for (CodeWheel wheel : codeWheels) removeWidget(wheel);
+        codeWheels.clear();
+        int count = mode == ScrambleCode.CIPHER ? ScrambleCode.CIPHER_WHEELS
+                : mode == ScrambleCode.SCRAMBLER ? ScrambleCode.WHEELS : 0;
+        for (int wheel = 0; wheel < count; wheel++) {
+            CodeWheel widget = new CodeWheel(
+                    left() + PANEL_WIDTH - 7 - (count - wheel) * CODE_SIZE, top() + CODE_TOP, wheel);
+            codeWheels.add(widget);
+            addRenderableWidget(widget);
+        }
     }
 
     private void sendCode() {
@@ -227,8 +301,6 @@ public class FrequencyScreen extends Screen {
                 BandPlan.DEFAULT.format(band.maximum()));
         graphics.drawString(font, info, centerX - font.width(info) / 2, y + DISPLAY_TOP + DISPLAY_HEIGHT + 4,
                 inputValid() ? COLOR_LABEL : COLOR_LABEL_INVALID, false);
-        graphics.drawString(font, Component.translatable("screen.openchannel.scrambler"), x + 8,
-                y + CODE_TOP + (CODE_SIZE - font.lineHeight) / 2 + 1, COLOR_LABEL, false);
     }
 
     @Override
@@ -275,9 +347,11 @@ public class FrequencyScreen extends Screen {
         private final int wheel;
 
         CodeWheel(int x, int y, int wheel) {
-            super(x, y, CODE_SIZE, CODE_SIZE, Component.translatable("screen.openchannel.scrambler"));
+            super(x, y, CODE_SIZE, CODE_SIZE, Component.translatable(
+                    mode == ScrambleCode.CIPHER ? "screen.openchannel.mode_cipher" : "screen.openchannel.mode_scrambler"));
             this.wheel = wheel;
-            setTooltip(Tooltip.create(Component.translatable("screen.openchannel.scrambler_hint")));
+            setTooltip(Tooltip.create(Component.translatable(mode == ScrambleCode.CIPHER
+                    ? "screen.openchannel.cipher_hint" : "screen.openchannel.scrambler_hint")));
         }
 
         private boolean turn(int steps) {
@@ -292,7 +366,7 @@ public class FrequencyScreen extends Screen {
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
             drawRecessed(graphics, getX(), getY(), width, height);
             if (isHovered()) graphics.fill(getX() + 1, getY() + 1, getX() + width - 1, getY() + height - 1, COLOR_SLOT_HOVER);
-            String text = code == null ? "-" : Integer.toString(code.digit(wheel));
+            String text = code == null ? "-" : code.symbol(wheel);
             graphics.drawString(font, text, getX() + (width - font.width(text)) / 2 + 1,
                     getY() + (height - font.lineHeight) / 2 + 1,
                     code == null || code.isNone() ? COLOR_PRESET_EMPTY : COLOR_DIGITS, code != null && !code.isNone());
@@ -308,6 +382,36 @@ public class FrequencyScreen extends Screen {
         @Override
         public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
             return isMouseOver(mouseX, mouseY) && turn((int) Math.signum(scrollY));
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+            defaultButtonNarrationText(output);
+        }
+    }
+
+    private final class RsaKeySlot extends AbstractWidget {
+        RsaKeySlot(int x, int y, int width, int height) {
+            super(x, y, width, height, Component.translatable("screen.openchannel.rsa_slot"));
+            setTooltip(Tooltip.create(Component.translatable("screen.openchannel.rsa_slot_hint")));
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            drawRecessed(graphics, getX(), getY(), width, height);
+            if (isHovered()) graphics.fill(getX() + 1, getY() + 1, getX() + width - 1, getY() + height - 1, COLOR_SLOT_HOVER);
+            graphics.renderItem(new ItemStack(ModItems.RSA_KEY_CARD.get()), getX() + 2, getY() + 1);
+            String text = code != null && code.isRsa()
+                    ? code.key().toString().replace("-", "").substring(0, 8).toUpperCase(java.util.Locale.ROOT)
+                    : Component.translatable("screen.openchannel.rsa_slot_empty").getString();
+            graphics.drawString(font, text, getX() + 21, getY() + 5, COLOR_LABEL, false);
+        }
+
+        @Override
+        public boolean mouseClicked(double mouseX, double mouseY, int button) {
+            if (!active || !visible || !isMouseOver(mouseX, mouseY)) return false;
+            useRsaKey();
+            return true;
         }
 
         @Override

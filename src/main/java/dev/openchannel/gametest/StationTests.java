@@ -202,6 +202,22 @@ public final class StationTests {
         });
     }
 
+    @GameTest(template = "empty", timeoutTicks = 60)
+    public static void selectingAFileStartsAnOnAirStation(GameTestHelper helper) {
+        BlockPos at = new BlockPos(1, 2, 1);
+        helper.setBlock(at, ModBlocks.STATION.get());
+        helper.runAfterDelay(2, () -> {
+            StationBlockEntity block = (StationBlockEntity) helper.getBlockEntity(at);
+            block.apply("Live", F, "one.mp3", true);
+            block.control(false, 12_000);
+            block.apply("Live", F, "two.mp3", true);
+            check(helper, block.playback().running() && block.playback().positionAt(System.currentTimeMillis()) < 1_000,
+                    "picking a file starts an on-air station");
+            helper.setBlock(at, Blocks.AIR);
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty")
     public static void thePlaylistStepsAndWraps(GameTestHelper helper) {
         List<String> files = List.of("a.mp3", "b.mp3", "c.wav");

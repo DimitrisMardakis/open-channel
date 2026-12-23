@@ -1270,6 +1270,32 @@ public final class RackModuleStore extends SavedData {
         return out;
     }
 
+    public List<Found> installedEverywhere() {
+        List<Found> out = new ArrayList<>();
+        byPos.forEach((at, entry) -> {
+            for (Installed installed : entry.modules()) {
+                out.add(new Found(at.immutable(), installed.bay(), installed.stack()));
+            }
+        });
+        return out;
+    }
+
+    public double moduleWatts(UUID site) {
+        double watts = 0;
+        for (Found found : installedOn(site)) {
+            if (found.stack().getItem() instanceof RackModuleItem module) watts += module.behaviour().watts();
+        }
+        return watts;
+    }
+
+    public boolean hasActiveRsa(UUID site) {
+        for (Found found : installedOn(site)) {
+            if (dev.openchannel.rack.modules.Rsa.isRsa(found.stack())
+                    && dev.openchannel.rack.modules.Rsa.hasKey(found.stack())) return true;
+        }
+        return false;
+    }
+
     public SiteCircuits circuits() {
         SiteWiring how = wiring;
         CachedCircuits had = cached;

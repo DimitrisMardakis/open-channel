@@ -36,4 +36,14 @@ public record AudioStep(ResourceLocation item, CompoundTag config) {
         }
         return new ModuleChain(out);
     }
+
+    public static double losslessRange(List<AudioStep> steps) {
+        double most = 0.0;
+        for (AudioStep step : steps) {
+            if (BuiltInRegistries.ITEM.get(step.item()) instanceof RackModuleItem module) {
+                most = Math.max(most, module.behaviour().losslessRange());
+            }
+        }
+        return most;
+    }
 }

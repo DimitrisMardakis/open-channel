@@ -18,6 +18,10 @@ import dev.openchannel.rack.RackModuleItem;
 import dev.openchannel.rack.modules.Transmitter;
 import dev.openchannel.rack.modules.RobotVoice;
 import dev.openchannel.rack.modules.Scrambler;
+import dev.openchannel.rack.modules.Cipher;
+import dev.openchannel.rack.modules.AudioRange;
+import dev.openchannel.rack.modules.Rsa;
+import dev.openchannel.rack.modules.Interceptor;
 import dev.openchannel.rack.modules.FullBlockRack;
 import dev.openchannel.signal.AntennaMatch;
 import net.minecraft.world.item.Item;
@@ -43,6 +47,9 @@ public final class ModItems {
             properties -> new TestCableItem(properties, LatticeCable.HARDLINE));
     public static final DeferredItem<PatchCableItem> PATCH_CABLE = ITEMS.registerItem("patch_cable",
             PatchCableItem::new);
+    public static final DeferredItem<dev.openchannel.item.RsaKeyCardItem> RSA_KEY_CARD =
+            ITEMS.registerItem("rsa_key_card", dev.openchannel.item.RsaKeyCardItem::new,
+                    new Item.Properties().stacksTo(1));
 
     public static final List<DeferredItem<RackModuleItem>> RACK_MODULES = new ArrayList<>();
 
@@ -53,6 +60,18 @@ public final class ModItems {
             module("robot_voice", ModuleSize.QUARTER, RobotVoice.behaviour());
     public static final DeferredItem<RackModuleItem> SCRAMBLER =
             module("scrambler", ModuleSize.QUARTER, Scrambler.behaviour());
+    public static final DeferredItem<RackModuleItem> CIPHER =
+            module("cipher", ModuleSize.HALF, Cipher.behaviour());
+    public static final DeferredItem<RackModuleItem> RSA =
+            module("rsa", ModuleSize.HALF, Rsa.behaviour());
+    public static final DeferredItem<RackModuleItem> INTERCEPTOR =
+            module("interceptor", ModuleSize.HALF, Interceptor.behaviour());
+    public static final DeferredItem<RackModuleItem> COMPANDER =
+            module("compander", ModuleSize.HALF, AudioRange.behaviour(0.10, 20.0));
+    public static final DeferredItem<RackModuleItem> NOISE_BLANKER =
+            module("noise_blanker", ModuleSize.HALF, AudioRange.behaviour(0.20, 30.0));
+    public static final DeferredItem<RackModuleItem> DSP =
+            module("dsp", ModuleSize.HALF, AudioRange.behaviour(0.50, 50.0));
     public static final DeferredItem<RackModuleItem> LANDLINE_RACK =
             module("landline_rack", ModuleSize.FULL, LandlineRack.behaviour());
     public static final DeferredItem<RackModuleItem> TRANSMITTER =

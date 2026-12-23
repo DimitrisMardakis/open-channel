@@ -2,9 +2,16 @@ package dev.openchannel.draft;
 
 import dev.openchannel.OpenChannel;
 import dev.openchannel.config.OpenChannelConfig;
+import dev.openchannel.radio.AntennaStore;
+import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.CommandRateLimiter;
+import dev.openchannel.radio.RadioNetwork;
 import dev.openchannel.signal.TerrainMemory;
+import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.AntennaRole;
 import dev.openchannel.signal.WorldTerrain;
+import dev.openchannel.station.Station;
+import dev.openchannel.station.StationStore;
 import dev.openchannel.world.BlockAnchors;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.BlockPos;
@@ -26,6 +33,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -34,6 +42,7 @@ import java.util.function.Consumer;
 public final class DraftPayloads {
     public static final int SHEETS_AT_ONCE = 16;
     private static final double REACH = 8.0;
+    private static final int MOST_LIVE = 64;
     private static final int COARSE_KEPT_TICKS = 600;
     private static final int LOADED_KEPT_TICKS = 200;
     private static final int COARSE_KEPT = 512;
@@ -58,6 +67,7 @@ public final class DraftPayloads {
                 .playToClient(Towers.TYPE, Towers.STREAM_CODEC, (towers, context) -> towersShown.accept(towers))
                 .playToServer(Put.TYPE, Put.STREAM_CODEC, Put::handle)
                 .playToServer(Remove.TYPE, Remove.STREAM_CODEC, Remove::handle)
+                .playToServer(Refresh.TYPE, Refresh.STREAM_CODEC, Refresh::handle)
                 .playToServer(Ask.TYPE, Ask.STREAM_CODEC, Ask::handle);
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> {
             EDITS.forget(event.getEntity().getUUID());
@@ -72,9 +82,40 @@ public final class DraftPayloads {
     }
 
     public static void open(ServerPlayer player, DraftingTableBlockEntity table) {
-        PacketDistributor.sendToPlayer(player, new Plan(table.getBlockPos(), table.pins(), true));
+        PacketDistributor.sendToPlayer(player, plan(player.serverLevel(), table, true));
         PacketDistributor.sendToPlayer(player, new Towers(table.getBlockPos(),
                 DraftTower.of(player.serverLevel(), player.getUUID(), player.position())));
+    }
+
+    private static Plan plan(ServerLevel level, DraftingTableBlockEntity table, boolean open) {
+        return new Plan(table.getBlockPos(), table.pins(), open, live(level));
+    }
+
+    private static List<DraftLive> live(ServerLevel level) {
+        List<DraftLive> out = new ArrayList<>();
+        for (Antenna antenna : AntennaStore.of(level).antennas(level)) {
+            if (out.size() >= MOST_LIVE) break;
+            if (!antenna.dimension().equals(level.dimension())) continue;
+            boolean active = antenna.role() != AntennaRole.NOTHING;
+            out.add(new DraftLive((int) Math.floor(antenna.controller().x),
+                    (int) Math.floor(antenna.controller().z), antenna.name(), DraftLive.Kind.ANTENNA,
+                    (active ? antenna.role().name() : "OFF") + " " + antenna.mastBlocks(), active));
+        }
+        for (Station station : StationStore.of(level.getServer()).all()) {
+            if (out.size() >= MOST_LIVE) break;
+            if (!station.dimension().equals(level.dimension())) continue;
+            boolean active = station.playing();
+            out.add(new DraftLive(station.at().getX(), station.at().getZ(), station.name(),
+                    DraftLive.Kind.STATION, active ? "ON AIR" : station.on() ? "NO SOURCE" : "OFF", active));
+        }
+        for (RadioNetwork.RadioDevice radio : RadioNetwork.snapshot().byId().values()) {
+            if (out.size() >= MOST_LIVE) break;
+            if (radio.holder() != null || !radio.dimension().equals(level.dimension())) continue;
+            out.add(new DraftLive((int) Math.floor(radio.position().x), (int) Math.floor(radio.position().z),
+                    "Radio", DraftLive.Kind.RADIO, BandPlan.DEFAULT.display(radio.frequency()),
+                    radio.transmits() || radio.receives()));
+        }
+        return List.copyOf(out);
     }
 
     public static void survey(ServerLevel level, TerrainMemory memory, GroundSheet.Key key, Consumer<GroundSheet> then) {
@@ -110,22 +151,29 @@ public final class DraftPayloads {
     }
 
     private static void show(IPayloadContext context, DraftingTableBlockEntity table) {
-        Plan plan = new Plan(table.getBlockPos(), table.pins(), false);
+        Plan plan = plan(((ServerLevel) context.player().level()), table, false);
         for (ServerPlayer near : ((ServerLevel) context.player().level()).players()) {
             if (BlockAnchors.within(near, table.getBlockPos(), REACH)) PacketDistributor.sendToPlayer(near, plan);
         }
     }
 
-    public record Plan(BlockPos at, List<DraftPin> pins, boolean open) implements CustomPacketPayload {
+    public record Plan(BlockPos at, List<DraftPin> pins, boolean open, List<DraftLive> live)
+            implements CustomPacketPayload {
         public static final Type<Plan> TYPE = new Type<>(OpenChannel.id("draft_plan"));
         public static final StreamCodec<ByteBuf, Plan> STREAM_CODEC = StreamCodec.composite(
                 BlockPos.STREAM_CODEC, Plan::at,
                 DraftPin.STREAM_CODEC.apply(ByteBufCodecs.list(DraftingTableBlockEntity.MOST_PINS)), Plan::pins,
                 ByteBufCodecs.BOOL, Plan::open,
+                DraftLive.STREAM_CODEC.apply(ByteBufCodecs.list(MOST_LIVE)), Plan::live,
                 Plan::new);
 
         public Plan {
             pins = List.copyOf(pins);
+            live = List.copyOf(live);
+        }
+
+        public Plan(BlockPos at, List<DraftPin> pins, boolean open) {
+            this(at, pins, open, List.of());
         }
 
         @Override
@@ -243,6 +291,24 @@ public final class DraftPayloads {
                 }
                 if (!player.hasDisconnected()) PacketDistributor.sendToPlayer(player, new Ground(sheet));
             }));
+        }
+    }
+
+    public record Refresh(BlockPos at) implements CustomPacketPayload {
+        public static final Type<Refresh> TYPE = new Type<>(OpenChannel.id("draft_refresh"));
+        public static final StreamCodec<ByteBuf, Refresh> STREAM_CODEC =
+                BlockPos.STREAM_CODEC.map(Refresh::new, Refresh::at);
+
+        @Override
+        public Type<Refresh> type() {
+            return TYPE;
+        }
+
+        private static void handle(Refresh payload, IPayloadContext context) {
+            DraftingTableBlockEntity table = tableFor(context, payload.at());
+            if (table == null) return;
+            PacketDistributor.sendToPlayer((ServerPlayer) context.player(),
+                    plan(((ServerLevel) context.player().level()), table, false));
         }
     }
 }

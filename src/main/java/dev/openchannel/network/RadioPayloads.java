@@ -188,6 +188,27 @@ public final class RadioPayloads {
         }
     }
 
+    public record UseRsaKey(RadioTarget target) implements CustomPacketPayload {
+        public static final Type<UseRsaKey> TYPE = new Type<>(OpenChannel.id("use_rsa_key"));
+        public static final StreamCodec<ByteBuf, UseRsaKey> STREAM_CODEC =
+                RadioTarget.STREAM_CODEC.map(UseRsaKey::new, UseRsaKey::target);
+
+        @Override
+        public Type<UseRsaKey> type() { return TYPE; }
+
+        static void handle(UseRsaKey payload, IPayloadContext context) {
+            Player player = context.player();
+            if (!allowed(player)) return;
+            Result result = RadioCommands.loadRsaKey(player, payload.target());
+            if (result == Result.OK) {
+                RadioCommands.codeOf(player, payload.target()).ifPresent(code ->
+                        context.reply(new ShowCode(payload.target().radioId(), code)));
+            } else {
+                report(player, result, OpenChannelConfig.band());
+            }
+        }
+    }
+
     private static boolean allowed(Player player) {
         return RATE_LIMITER.tryAcquire(player.getUUID(), player.level().getGameTime());
     }
@@ -198,6 +219,7 @@ public final class RadioPayloads {
                     BandPlan.DEFAULT.format(band.minimum()), BandPlan.DEFAULT.format(band.maximum()));
             case NO_PRESETS -> Component.translatable("message.openchannel.no_presets");
             case INVALID -> Component.translatable("message.openchannel.invalid");
+            case NO_RSA_KEY -> Component.translatable("message.openchannel.no_rsa_key");
             case OK, RADIO_NOT_FOUND -> null;
         };
         if (message != null) player.displayClientMessage(message.copy().withStyle(ChatFormatting.RED), true);

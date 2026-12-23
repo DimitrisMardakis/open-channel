@@ -4,6 +4,7 @@ import com.mojang.math.Axis;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.draft.DraftAntenna;
 import dev.openchannel.draft.DraftLink;
+import dev.openchannel.draft.DraftLive;
 import dev.openchannel.draft.DraftPayloads;
 import dev.openchannel.draft.DraftPin;
 import dev.openchannel.draft.DraftReach;
@@ -111,6 +112,7 @@ public class DraftScreen extends Screen {
     private List<DraftPin> pins = new ArrayList<>();
     private List<DraftTower> towers = List.of();
     private List<DraftPin> served;
+    private List<DraftLive> live = new ArrayList<>();
     private int nextPair;
     private int ticks;
 
@@ -133,7 +135,9 @@ public class DraftScreen extends Screen {
     private int left, top, panelWidth, panelHeight, mapX, mapY, mapWidth, mapHeight, sideX, listY, listHeight, cutY, cutHeight;
     private EditBox nameBox, frequencyBox, heightBox;
     private Button antennaButton, cableButton, newButton, removeButton;
+    private Button rangeButton;
     private Aim aimSlider;
+    private boolean handheldRange = true;
     private boolean filling;
 
     private DraftScreen(DraftPayloads.Plan plan) {
@@ -141,6 +145,7 @@ public class DraftScreen extends Screen {
         this.at = plan.at();
         this.served = plan.pins();
         this.pins.addAll(plan.pins());
+        this.live.addAll(plan.live());
     }
 
     static void register() {
@@ -159,6 +164,7 @@ public class DraftScreen extends Screen {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.screen instanceof DraftScreen open && open.at.equals(plan.at())) {
             open.served = plan.pins();
+            open.live = new ArrayList<>(plan.live());
             open.merge();
         } else if (plan.open()) {
             minecraft.setScreen(new DraftScreen(plan));
@@ -238,11 +244,25 @@ public class DraftScreen extends Screen {
                 b -> add(centreX, centreZ)).bounds(sideX, listY - 18, SIDE / 2 - 1, 16).build());
         removeButton = addRenderableWidget(Button.builder(Component.translatable("screen.openchannel.draft_remove"),
                 b -> remove()).bounds(sideX + SIDE / 2 + 1, listY - 18, SIDE / 2 - 1, 16).build());
+        rangeButton = addRenderableWidget(Button.builder(Component.empty(), b -> {
+            handheldRange = !handheldRange;
+            updateRangeButton();
+        }).bounds(left + panelWidth / 2 - 75, top + 1, 130, 16)
+                .tooltip(tip("draft_handheld_range_hint")).build());
+        updateRangeButton();
         addRenderableWidget(Button.builder(hearingText(), b -> {
             showHearing = !showHearing;
             b.setMessage(hearingText());
         }).bounds(mapX + mapWidth + 1 - HEARING_WIDTH, top + 4, HEARING_WIDTH, 13).tooltip(tip("draft_hearing_hint")).build());
         fill(true);
+    }
+
+    private void updateRangeButton() {
+        if (rangeButton != null) {
+            rangeButton.setMessage(Component.translatable(handheldRange
+                    ? "screen.openchannel.draft_handheld_range_on"
+                    : "screen.openchannel.draft_handheld_range_off"));
+        }
     }
 
     private static Component hearingText() {
@@ -438,6 +458,7 @@ public class DraftScreen extends Screen {
             return;
         }
         if (ticks % SEND_EVERY == 0) send();
+        if (ticks % 20 == 0) PacketDistributor.sendToServer(new DraftPayloads.Refresh(at));
         if (showHearing) {
             hearing.follow(spot(picked), minecraft.level.dimension(), ground, signal, settings, clearDb,
                     minecraft.level.getSeaLevel());
@@ -633,6 +654,8 @@ public class DraftScreen extends Screen {
         renderGrid(graphics, small);
         DraftSpot pin = spot(picked), under = onMap(mouseX, mouseY) ? spotAt(mouseX, mouseY) : null;
         List<DraftSpot> spots = spots();
+        if (handheldRange && pin instanceof DraftPin rangePin) renderHandheldRange(graphics, rangePin);
+        renderLive(graphics);
         List<ScreenRectangle> taken = new ArrayList<>();
         List<Drawn> names = new ArrayList<>();
         if (under != null && under != pin) name(under, INK, names, taken);
@@ -649,6 +672,58 @@ public class DraftScreen extends Screen {
         if (pin != null) renderSpot(graphics, pin, PICKED);
         renderNotes(graphics, mouseX, mouseY);
         graphics.disableScissor();
+    }
+
+    private void renderLive(GuiGraphics graphics) {
+        for (DraftLive one : live) {
+            int x = (int) Math.floor(screenX(one.x() + 0.5)), y = (int) Math.floor(screenY(one.z() + 0.5));
+            if (!onMap(x, y)) continue;
+            int colour = liveColour(one);
+            graphics.fill(x - 2, y - 2, x + 3, y + 3, 0xFF1B1B1B);
+            graphics.fill(x - 1, y - 1, x + 2, y + 2, colour);
+            String text = one.name();
+            if (text.isBlank()) text = switch (one.kind()) {
+                case ANTENNA -> "Antenna";
+                case STATION -> "Station";
+                case RADIO -> "Radio";
+            };
+            int tx = x + 4, ty = y - 7;
+            if (tx + font.width(text) < mapX + mapWidth && ty >= mapY) {
+                graphics.fill(tx - 1, ty - 1, tx + font.width(text) + 1, ty + 9, 0xAAFFF8E9);
+                graphics.drawString(font, text, tx, ty, colour, false);
+            }
+        }
+    }
+
+    private static int liveColour(DraftLive one) {
+        if (!one.active()) return 0xFF777777;
+        return switch (one.kind()) {
+            case ANTENNA -> 0xFF1F6B3A;
+            case STATION -> 0xFF1F4F8B;
+            case RADIO -> 0xFF6A3D9A;
+        };
+    }
+
+    private void renderHandheldRange(GuiGraphics graphics, DraftPin pin) {
+        double range = OpenChannelConfig.HANDHELD_RANGE_BLOCKS.get();
+        double radius = range / blocks();
+        if (radius <= 0) return;
+        double x = screenX(pin.x() + 0.5), y = screenY(pin.z() + 0.5);
+        int from = Math.max(mapY, (int) Math.floor(y - radius));
+        int to = Math.min(mapY + mapHeight - 1, (int) Math.ceil(y + radius));
+        for (int row = from; row <= to; row++) {
+            double dy = row + 0.5 - y;
+            double half = Math.sqrt(Math.max(0, radius * radius - dy * dy));
+            int left = Math.max(mapX, (int) Math.floor(x - half));
+            int right = Math.min(mapX + mapWidth, (int) Math.ceil(x + half));
+            if (right > left) graphics.fill(left, row, right, row + 1, 0x402F8B4F);
+        }
+        int segments = 72;
+        for (int i = 0; i < segments; i++) {
+            double a0 = Math.PI * 2 * i / segments, a1 = Math.PI * 2 * (i + 1) / segments;
+            line(graphics, x + Math.cos(a0) * radius, y + Math.sin(a0) * radius,
+                    x + Math.cos(a1) * radius, y + Math.sin(a1) * radius, 1, 0xB02F8B4F, 4, 2);
+        }
     }
 
     private void small(GuiGraphics graphics, String text, float x, float y, float scale, int back, int colour) {

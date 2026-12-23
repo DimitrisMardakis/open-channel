@@ -53,6 +53,11 @@ public final class ModDataComponents {
                     .persistent(Codec.INT)
                     .networkSynchronized(ByteBufCodecs.VAR_INT));
 
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<UUID>> RSA_KEY =
+            COMPONENTS.registerComponentType("rsa_key", builder -> builder
+                    .persistent(UUIDUtil.CODEC)
+                    .networkSynchronized(UUIDUtil.STREAM_CODEC));
+
     private ModDataComponents() {}
 
     public static void register(IEventBus modBus) {

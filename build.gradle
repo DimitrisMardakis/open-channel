@@ -134,6 +134,11 @@ neoForge {
     }
 }
 
+def clientOnly = gradle.startParameter.taskNames.any {
+    it == 'runClient' || it == 'runClient2' || it.endsWith(':runClient') || it.endsWith(':runClient2')
+}
+def optionalMods = !project.hasProperty('noOptionalMods') && (!clientOnly || project.hasProperty('withOptionalMods'))
+
 configurations {
     runtimeClasspath.extendsFrom localRuntime
 }
@@ -148,7 +153,7 @@ dependencies {
     compileOnly("dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}") {
         exclude group: "foundry.veil"
     }
-    if (!project.hasProperty('noOptionalMods')) {
+    if (optionalMods) {
         localRuntime("dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}") {
             exclude group: "foundry.veil"
         }
@@ -168,7 +173,7 @@ dependencies {
         transitive = false
     }
     compileOnly "maven.modrinth:power-grid:${power_grid_version}"
-    if (!project.hasProperty('noOptionalMods') && !project.hasProperty('noPowerGrid')) {
+    if (optionalMods && !project.hasProperty('noPowerGrid')) {
         localRuntime "maven.modrinth:power-grid:${power_grid_version}"
         localRuntime "maven.modrinth:architectury-api:${architectury_version}"
     }

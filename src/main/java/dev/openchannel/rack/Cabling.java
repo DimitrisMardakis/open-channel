@@ -18,6 +18,9 @@ import dev.openchannel.rack.modules.FullBlockRack;
 import dev.openchannel.rack.modules.LinkTester;
 import dev.openchannel.rack.modules.Receiver;
 import dev.openchannel.rack.modules.Scrambler;
+import dev.openchannel.rack.modules.Cipher;
+import dev.openchannel.rack.modules.Rsa;
+import dev.openchannel.rack.modules.Interceptor;
 import dev.openchannel.rack.modules.Transmitter;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.Feeder;
@@ -257,7 +260,11 @@ public final class Cabling {
         RackModuleStore store = RackModuleStore.of(level);
         if (occupied(store, a)) return Result.PORT_IN_USE;
         if (a.plug().node().equals(b.plug().node())) return Result.SAME_MODULE;
-        if (Scrambler.isScrambler(a.stack()) && !carriesSound(b) || Scrambler.isScrambler(b.stack()) && !carriesSound(a)) {
+        if ((Scrambler.isScrambler(a.stack()) || Cipher.isCipher(a.stack()) || Rsa.isRsa(a.stack())
+                || Interceptor.isInterceptor(a.stack())) && !carriesSound(b)
+                || (Scrambler.isScrambler(b.stack()) || Cipher.isCipher(b.stack()) || Rsa.isRsa(b.stack())
+                        || Interceptor.isInterceptor(b.stack()))
+                && !carriesSound(a)) {
             return Result.SCRAMBLER_SIDES;
         }
         if (sharesTower(a.stack()) && sharesTower(b.stack()) && !combinerOnBranch(a, b)) return Result.TWO_DIPLEXERS;

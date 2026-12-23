@@ -7,7 +7,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 public final class ModNetwork {
-    private static final String PROTOCOL_VERSION = "30";
+    private static final String PROTOCOL_VERSION = "31";
 
     private ModNetwork() {}
 
@@ -38,6 +38,8 @@ public final class ModNetwork {
                         RadioPayloads.SetPower::handle)
                 .playToServer(RadioPayloads.SetCode.TYPE, RadioPayloads.SetCode.STREAM_CODEC, RadioPayloads.SetCode::handle)
                 .playToServer(RadioPayloads.AskCode.TYPE, RadioPayloads.AskCode.STREAM_CODEC, RadioPayloads.AskCode::handle)
+                .playToServer(RadioPayloads.UseRsaKey.TYPE, RadioPayloads.UseRsaKey.STREAM_CODEC,
+                        RadioPayloads.UseRsaKey::handle)
                 .playToClient(RadioPayloads.ShowCode.TYPE, RadioPayloads.ShowCode.STREAM_CODEC,
                         RadioPayloads.ShowCode::handle)
                 .playToClient(WheelsPayload.TYPE, WheelsPayload.STREAM_CODEC, WheelsPayload::handle)

@@ -14,7 +14,7 @@
       "to": [
         16,
         1,
-        15
+        16
       ],
       "faces": {
         "north": {
@@ -46,7 +46,7 @@
       "to": [
         15,
         5,
-        14
+        15
       ],
       "faces": {
         "north": {
@@ -78,7 +78,7 @@
       "to": [
         15,
         9,
-        14
+        15
       ],
       "faces": {
         "north": {
@@ -110,7 +110,7 @@
       "to": [
         15,
         13,
-        14
+        15
       ],
       "faces": {
         "north": {
@@ -142,7 +142,7 @@
       "to": [
         1,
         16,
-        15
+        16
       ],
       "faces": {
         "north": {
@@ -174,39 +174,7 @@
       "to": [
         16,
         16,
-        15
-      ],
-      "faces": {
-        "north": {
-          "texture": "#frame"
-        },
-        "east": {
-          "texture": "#frame"
-        },
-        "south": {
-          "texture": "#frame"
-        },
-        "west": {
-          "texture": "#frame"
-        },
-        "up": {
-          "texture": "#frame"
-        },
-        "down": {
-          "texture": "#frame"
-        }
-      }
-    },
-    {
-      "from": [
-        1,
-        1,
-        14
-      ],
-      "to": [
-        15,
-        16,
-        15
+        16
       ],
       "faces": {
         "north": {

@@ -1,9 +1,8 @@
 package dev.openchannel.radio;
 
-import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.block.RadioBlockEntity;
-import dev.openchannel.rack.modules.ModuleRadio;
 import dev.openchannel.registry.ModDataComponents;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
@@ -50,15 +49,6 @@ public final class RadioCommands {
                 yield player.canInteractWithBlock(placed.pos(), PLACED_REACH_ALLOWANCE)
                         ? Lookup.found(radio) : Lookup.failed(Result.TOO_FAR);
             }
-            case RadioTarget.Module module -> {
-                if (!(player.level().getBlockEntity(module.rack()) instanceof RackBlockEntity rack)
-                        || module.bay() < 0 || module.bay() >= dev.openchannel.rack.RackBays.COUNT
-                        || !ModuleRadio.tunable(rack.moduleAt(module.bay()))) {
-                    yield Lookup.failed(Result.RADIO_NOT_FOUND);
-                }
-                yield player.canInteractWithBlock(module.rack(), PLACED_REACH_ALLOWANCE)
-                        ? Lookup.found(ModuleRadio.stateOf(rack, module.bay())) : Lookup.failed(Result.TOO_FAR);
-            }
         };
     }
 
@@ -101,6 +91,21 @@ public final class RadioCommands {
         if (slot < 0) return Result.NO_PRESETS;
         radio.setFrequency(band.clamp(radio.presets().get(slot).orElseThrow()));
         return Result.OK;
+    }
+
+    public static Result setCode(Player player, RadioTarget target, ScrambleCode code) {
+        MinecraftServer server = player.level().getServer();
+        Lookup lookup = find(player, target);
+        if (lookup.radio().isEmpty()) return lookup.failure();
+        if (server == null) return Result.INVALID;
+        lookup.radio().get().setSealedCode(ScrambleSeal.of(server).close(code));
+        return Result.OK;
+    }
+
+    public static Optional<ScrambleCode> codeOf(Player player, RadioTarget target) {
+        MinecraftServer server = player.level().getServer();
+        if (server == null) return Optional.empty();
+        return find(player, target).radio().map(radio -> ScrambleSeal.of(server).open(radio.sealedCode()));
     }
 
     public static Result setPower(Player player, RadioTarget target, boolean on) {

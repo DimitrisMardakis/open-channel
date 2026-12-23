@@ -69,10 +69,19 @@ public class AntennaBaseBlock extends BaseEntityBlock {
 
     @Override
     protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState now, boolean moving) {
-        if (!now.is(state.getBlock()) && level instanceof net.minecraft.server.level.ServerLevel server) {
-            dev.openchannel.rack.RackModuleStore.of(server).forgetAntenna(pos);
+        boolean gone = !now.is(state.getBlock());
+        net.minecraft.core.BlockPos freed = null;
+        if (gone && level instanceof net.minecraft.server.level.ServerLevel server) {
+            dev.openchannel.rack.RackModuleStore store = dev.openchannel.rack.RackModuleStore.of(server);
+            dev.openchannel.rack.RackModuleStore.Feed feed = store.feedOf(pos);
+            if (feed != null) freed = feed.landlineRack().rack();
         }
         super.onRemove(state, level, pos, now, moving);
+        if (gone && level instanceof net.minecraft.server.level.ServerLevel server) {
+            dev.openchannel.radio.AntennaStore.of(server).forget(pos);
+            dev.openchannel.rack.RackModuleStore.of(server).forgetAntenna(pos);
+            if (freed != null) Landline.networkChangedAt(level, freed);
+        }
     }
 
     @Override
@@ -99,7 +108,11 @@ public class AntennaBaseBlock extends BaseEntityBlock {
                             Component.translatable(base.feeder().translationKey()));
             player.displayClientMessage(message, true);
             AntennaMatch match = base.match();
-            if (match != AntennaMatch.NONE) {
+            if (base.branches().stream().anyMatch(branch -> branch.match() != AntennaMatch.NONE)) {
+                player.displayClientMessage(Component.translatable("message.openchannel.antenna_base_branches",
+                        Component.translatable(base.branches().get(0).match().translationKey()),
+                        Component.translatable(base.branches().get(1).match().translationKey())), true);
+            } else if (match != AntennaMatch.NONE) {
                 player.displayClientMessage(Component.translatable("message.openchannel.antenna_base_match",
                         Component.translatable(match.translationKey())), true);
             }

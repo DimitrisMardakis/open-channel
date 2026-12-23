@@ -6,6 +6,7 @@ public final class RadioActivity {
     private static volatile long lastTransmitMillis;
     private static volatile long lastReceiveMillis;
     private static volatile float lastReceiveQuality = 1f;
+    private static volatile float lastReceiveSpareDb = Float.NaN;
 
     private RadioActivity() {}
 
@@ -13,8 +14,9 @@ public final class RadioActivity {
         lastTransmitMillis = System.currentTimeMillis();
     }
 
-    static void received(float quality) {
+    static void received(float quality, float spareDb) {
         lastReceiveQuality = quality;
+        lastReceiveSpareDb = spareDb;
         lastReceiveMillis = System.currentTimeMillis();
     }
 
@@ -28,5 +30,9 @@ public final class RadioActivity {
 
     public static float receiveQuality() {
         return lastReceiveQuality;
+    }
+
+    public static float receiveSpareDb() {
+        return lastReceiveSpareDb;
     }
 }

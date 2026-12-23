@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=up": {
+      "model": "openchannel:block/cable_anchor"
+    },
+    "facing=down": {
+      "model": "openchannel:block/cable_anchor",
+      "x": 180
+    },
+    "facing=north": {
+      "model": "openchannel:block/cable_anchor",
+      "x": 90
+    },
+    "facing=south": {
+      "model": "openchannel:block/cable_anchor",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west": {
+      "model": "openchannel:block/cable_anchor",
+      "x": 90,
+      "y": 270
+    },
+    "facing=east": {
+      "model": "openchannel:block/cable_anchor",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

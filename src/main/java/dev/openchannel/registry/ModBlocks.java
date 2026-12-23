@@ -80,14 +80,6 @@ public final class ModBlocks {
             BLOCK_ENTITIES.register("equipment_rack", () ->
                     BlockEntityType.Builder.of(RackBlockEntity::new, EQUIPMENT_RACK.get()).build(null));
 
-    public static final DeferredBlock<DuplexerBlock> DUPLEXER = BLOCKS.registerBlock("duplexer",
-            DuplexerBlock::new,
-            BlockBehaviour.Properties.of()
-                    .mapColor(MapColor.COLOR_LIGHT_GRAY)
-                    .strength(1.5f)
-                    .sound(SoundType.METAL)
-                    .requiresCorrectToolForDrops());
-
     public static final DeferredBlock<SurgeProtectionBlock> SURGE_PROTECTOR =
             BLOCKS.registerBlock("surge_protector", SurgeProtectionBlock::new,
                     BlockBehaviour.Properties.of()
@@ -159,11 +151,20 @@ public final class ModBlocks {
                     .sound(SoundType.METAL)
                     .noOcclusion());
 
+    public static final DeferredBlock<CableAnchorBlock> CABLE_ANCHOR = BLOCKS.registerBlock("cable_anchor",
+            CableAnchorBlock::new,
+            BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.METAL)
+                    .strength(1.0f)
+                    .sound(SoundType.METAL)
+                    .noCollission()
+                    .noOcclusion());
+
+    public static final DeferredItem<BlockItem> CABLE_ANCHOR_ITEM =
+            ITEMS.registerSimpleBlockItem("cable_anchor", CABLE_ANCHOR, new Item.Properties());
+
     public static final DeferredItem<BlockItem> TEST_LATTICE_ITEM =
             ITEMS.registerSimpleBlockItem("test_lattice", TEST_LATTICE, new Item.Properties());
-
-    public static final DeferredItem<BlockItem> DUPLEXER_ITEM =
-            ITEMS.registerSimpleBlockItem("duplexer", DUPLEXER, new Item.Properties());
 
     public static final DeferredItem<BlockItem> SURGE_PROTECTOR_ITEM =
             ITEMS.registerSimpleBlockItem("surge_protector", SURGE_PROTECTOR, new Item.Properties());
@@ -185,6 +186,23 @@ public final class ModBlocks {
 
     public static final DeferredItem<BlockItem> HARDLINE_LANDLINE_ITEM =
             ITEMS.registerSimpleBlockItem("hardline_landline", HARDLINE_LANDLINE, new Item.Properties());
+
+    public static final DeferredBlock<dev.openchannel.draft.DraftingTableBlock> DRAFTING_TABLE =
+            BLOCKS.registerBlock("drafting_table", dev.openchannel.draft.DraftingTableBlock::new,
+                    BlockBehaviour.Properties.of()
+                            .mapColor(MapColor.WOOD)
+                            .strength(2.0f)
+                            .sound(SoundType.WOOD)
+                            .noOcclusion());
+
+    @SuppressWarnings("DataFlowIssue")
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<dev.openchannel.draft.DraftingTableBlockEntity>>
+            DRAFTING_TABLE_BLOCK_ENTITY = BLOCK_ENTITIES.register("drafting_table", () ->
+                    BlockEntityType.Builder.of(dev.openchannel.draft.DraftingTableBlockEntity::new, DRAFTING_TABLE.get())
+                            .build(null));
+
+    public static final DeferredItem<BlockItem> DRAFTING_TABLE_ITEM =
+            ITEMS.registerSimpleBlockItem("drafting_table", DRAFTING_TABLE, new Item.Properties());
 
     private ModBlocks() {}
 

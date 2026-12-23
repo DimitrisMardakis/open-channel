@@ -53,7 +53,7 @@ public final class LatticeLandlineTests {
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aBaseJoinsTheMainframeDownTheOldLandline(GameTestHelper helper) {
+    public static void aBaseJoinsTheSiteDownItsLandlineToALandlineRack(GameTestHelper helper) {
         BlockPos foot = new BlockPos(0, 1, 0);
         BlockPos cable = new BlockPos(1, 1, 0);
         BlockPos cabinet = new BlockPos(2, 1, 0);
@@ -61,12 +61,13 @@ public final class LatticeLandlineTests {
         helper.setBlock(cable, ModBlocks.SHIELDED_LANDLINE.get());
         Checks.mainframe(helper, cabinet);
         helper.setBlock(cabinet.above(), ModBlocks.EQUIPMENT_RACK.get());
+        Checks.landlineRack(helper, cable.above());
         UUID siteId = MainframeBlock.siteIdAt(helper.getLevel().dimension(), helper.absolutePos(cabinet));
 
         helper.runAfterDelay(10, () -> {
             AntennaBaseBlockEntity block = base(helper, foot);
             Antenna.Cabled wired = block.cabled();
-            check(helper, wired != null, "the base finds the mainframe down the cable");
+            check(helper, wired != null, "the base finds the landline rack down the cable");
             check(helper, wired != null && wired.siteId().equals(siteId), "on the cabinet's site");
             check(helper, wired != null && wired.runBlocks() == 1,
                     "one block of cable: " + (wired == null ? "none" : wired.runBlocks()));
@@ -97,6 +98,7 @@ public final class LatticeLandlineTests {
         helper.setBlock(last, ModBlocks.LANDLINE.get());
         Checks.mainframe(helper, cabinet);
         helper.setBlock(cabinet.above(), ModBlocks.EQUIPMENT_RACK.get());
+        Checks.landlineRack(helper, last.above());
         UUID siteId = MainframeBlock.siteIdAt(helper.getLevel().dimension(), helper.absolutePos(cabinet));
 
         helper.runAfterDelay(10, () -> {
@@ -136,16 +138,16 @@ public final class LatticeLandlineTests {
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aBaseAgainstTheMainframeNeedsNoCable(GameTestHelper helper) {
-        BlockPos foot = new BlockPos(0, 1, 0), cabinet = new BlockPos(1, 1, 0);
+    public static void aBaseAgainstALandlineRackNeedsNoCable(GameTestHelper helper) {
+        BlockPos foot = new BlockPos(0, 1, 0), rack = new BlockPos(1, 1, 0), cabinet = new BlockPos(2, 1, 0);
         tower(helper, foot, 3, LatticeCable.HARDLINE);
         Checks.mainframe(helper, cabinet);
-        helper.setBlock(cabinet.above(), ModBlocks.EQUIPMENT_RACK.get());
+        Checks.landlineRack(helper, rack);
 
         helper.runAfterDelay(10, () -> {
             Antenna.Cabled wired = base(helper, foot).cabled();
             check(helper, wired != null && wired.runBlocks() == 0 && wired.cable() == Feeder.NONE
-                    && wired.lossDb() == 0.0, "against the cabinet it pays no landline loss");
+                    && wired.lossDb() == 0.0, "against the rack it pays no landline loss");
             Antenna antenna = standingAt(helper, foot);
             check(helper, antenna != null && antenna.cabled() != null && antenna.landlineDb() == 0.0,
                     "and sits on the cabinet's site with nothing to pay");
@@ -161,9 +163,9 @@ public final class LatticeLandlineTests {
             helper.setBlock(new BlockPos(1, y, 0), ModBlocks.HARDLINE_LANDLINE.get());
         }
         helper.setBlock(new BlockPos(2, 31, 0), ModBlocks.HARDLINE_LANDLINE.get());
-        BlockPos cabinet = new BlockPos(2, 31, 1);
-        Checks.mainframe(helper, cabinet);
-        helper.setBlock(new BlockPos(2, 31, 2), ModBlocks.EQUIPMENT_RACK.get());
+        BlockPos rack = new BlockPos(2, 31, 1);
+        Checks.mainframe(helper, new BlockPos(2, 31, 2));
+        Checks.landlineRack(helper, rack);
 
         helper.runAfterDelay(10, () -> {
             Antenna.Cabled wired = base(helper, foot).cabled();
@@ -176,11 +178,10 @@ public final class LatticeLandlineTests {
             Antenna antenna = standingAt(helper, foot);
             check(helper, antenna != null && antenna.cabled() != null, "and the store has it on the site");
 
-            helper.setBlock(cabinet, Blocks.AIR);
-            helper.setBlock(new BlockPos(2, 31, 1), ModBlocks.HARDLINE_LANDLINE.get());
-            BlockPos moved = new BlockPos(2, 30, 1);
+            helper.setBlock(rack, ModBlocks.HARDLINE_LANDLINE.get());
+            BlockPos moved = new BlockPos(2, 29, 1);
             Checks.mainframe(helper, moved);
-            helper.setBlock(new BlockPos(2, 29, 1), ModBlocks.EQUIPMENT_RACK.get());
+            Checks.landlineRack(helper, new BlockPos(2, 30, 1));
             UUID movedSite = MainframeBlock.siteIdAt(helper.getLevel().dimension(), helper.absolutePos(moved));
             helper.runAfterDelay(10, () -> {
                 check(helper, base(helper, foot).cabled() == null,

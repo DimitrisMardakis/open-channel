@@ -62,8 +62,8 @@ public final class RackModuleTests {
         boolean[] emitted = new boolean[4];
         ModItems.FULL_BLOCK_RACK.get().behaviour().process(0, input, ModuleConfig.EMPTY,
                 (port, signal) -> emitted[port] = signal == input);
-        check(helper, ModItems.FULL_BLOCK_RACK.get().size() == ModuleSize.FULL,
-                "the full-block rack takes the whole rack");
+        check(helper, ModItems.FULL_BLOCK_RACK.get().size() == ModuleSize.HALF,
+                "the splitter takes half a rack");
         check(helper, emitted[0] && emitted[1] && emitted[2] && emitted[3],
                 "one input reaches all four sockets");
         helper.succeed();

@@ -1,17 +1,27 @@
 package dev.openchannel.rack;
 
+import dev.openchannel.block.Landline;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.AntennaBaseBlockEntity;
 import dev.openchannel.block.RackBlockEntity;
-import dev.openchannel.rack.modules.AntennaController;
+import dev.openchannel.rack.modules.LandlineRack;
 import dev.openchannel.rack.modules.AntennaTunerModule;
+import dev.openchannel.rack.modules.Combiner;
 import dev.openchannel.rack.modules.Diplexer;
+import dev.openchannel.rack.modules.Duplexer;
+import dev.openchannel.rack.modules.FullBlockRack;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.rack.modules.ModuleRadio;
 import dev.openchannel.rack.modules.Receiver;
+import dev.openchannel.rack.modules.Scrambler;
 import dev.openchannel.rack.modules.Transmitter;
 import dev.openchannel.radio.AntennaStore;
+import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.AntennaMatch;
+import dev.openchannel.signal.AntennaMatching;
+import dev.openchannel.signal.AntennaRole;
+import dev.openchannel.signal.FrequencySplit;
+import dev.openchannel.signal.TowerClash;
 import dev.openchannel.rack.circuit.Cables;
 import dev.openchannel.rack.circuit.ExplicitWiring;
 import dev.openchannel.rack.circuit.ModuleNode;
@@ -19,7 +29,11 @@ import dev.openchannel.rack.circuit.SiteCircuit;
 import dev.openchannel.rack.circuit.SiteCircuits;
 import dev.openchannel.rack.circuit.SiteWiring;
 import dev.openchannel.rack.circuit.Wire;
+import dev.openchannel.config.OpenChannelConfig;
+import dev.openchannel.item.PatchCableItem;
+import dev.openchannel.item.TestCableItem;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -28,15 +42,22 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.saveddata.SavedData;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -49,6 +70,8 @@ public final class RackModuleStore extends SavedData {
     private static final String TAG_BAY = "bay";
     private static final String TAG_ITEM = "item";
     private static final String TAG_WIRING = "wiring";
+    private static final String TAG_JOINED = "joined";
+    private static final UUID LOOSE = new UUID(0L, Long.MIN_VALUE);
 
     public static SiteWiring wiring = ExplicitWiring.INSTANCE;
 
@@ -61,18 +84,31 @@ public final class RackModuleStore extends SavedData {
         }
     }
 
-    private record Entry(@Nullable UUID site, List<Installed> modules) {}
+    private record Entry(@Nullable UUID direct, @Nullable UUID site, List<Installed> modules) {}
 
     private final Map<BlockPos, Entry> byPos = new HashMap<>();
     private final Map<UUID, CompoundTag> siteWiring = new HashMap<>();
+    private Map<UUID, Integer> joinedRacks = Map.of();
     private long revision;
     @Nullable
     private volatile CachedCircuits cached;
 
-    private record CachedCircuits(long revision, long antennas, SiteWiring wiring, SiteCircuits circuits) {}
+    private record CachedCircuits(long revision, long antennas, SiteWiring wiring, SiteCircuits circuits,
+                                  Map<BlockPos, AntennaRole> roles, Map<BlockPos, TowerClash> clashes) {}
 
     private final Map<ModuleNode.Id, Transmitter.Route> routes = new HashMap<>();
     private long routesAt = -1;
+    private final Map<ModuleNode.Id, List<JackState>> jacks = new HashMap<>();
+    private long jacksAt = -1;
+    private final Map<ModuleNode.Id, List<Frequency>> toTune = new HashMap<>();
+    private long toTuneAt = -1;
+    private final Map<StationKey, List<StationPath>> stationPaths = new HashMap<>();
+    private long stationPathsAt = -1;
+
+    private record StationKey(UUID site, BlockPos station) {}
+
+    private final Map<ModuleNode.Id, Optional<SoundLine>> soundLines = new HashMap<>();
+    private long soundLinesAt = -1;
     private ServerLevel level;
 
     public RackModuleStore() {}
@@ -96,7 +132,7 @@ public final class RackModuleStore extends SavedData {
                 ItemStack stack = ItemStack.parseOptional(registries, module.getCompound(TAG_ITEM));
                 if (!stack.isEmpty()) modules.add(new Installed(module.getInt(TAG_BAY), stack));
             }
-            store.byPos.put(at, new Entry(site, List.copyOf(modules)));
+            store.byPos.put(at, new Entry(rack.getBoolean(TAG_JOINED) ? null : site, site, List.copyOf(modules)));
         }
         CompoundTag wiring = tag.getCompound(TAG_WIRING);
         for (String key : wiring.getAllKeys()) {
@@ -106,7 +142,21 @@ public final class RackModuleStore extends SavedData {
                 OpenChannel.LOGGER.warn("Skipping rack wiring for unreadable site id {}", key);
             }
         }
+        store.siteWiring.replaceAll((site, wires) -> ExplicitWiring.write(
+                ExplicitWiring.read(wires).stream().filter(store::stillFits).toList()));
+        store.siteWiring.values().removeIf(CompoundTag::isEmpty);
+        store.countJoined();
         return store;
+    }
+
+    private boolean stillFits(Wire wire) {
+        for (Wire.End end : List.of(wire.from(), wire.to())) {
+            if (end.module() && moduleAt(end.node()) == null) return false;
+        }
+        if (!wire.from().isAntenna() && !wire.to().isAntenna()) return true;
+        ModuleNode.Id node = wire.from().module() ? wire.from().node() : wire.to().node();
+        ItemStack stack = node == null ? null : moduleAt(node);
+        return stack != null && LandlineRack.isLandlineRack(stack) && LandlineRack.onCoax(wire, node);
     }
 
     @Override
@@ -116,6 +166,7 @@ public final class RackModuleStore extends SavedData {
             CompoundTag rack = new CompoundTag();
             rack.put(TAG_POS, NbtUtils.writeBlockPos(at));
             if (entry.site() != null) rack.putUUID(TAG_SITE, entry.site());
+            if (entry.site() != null && entry.direct() == null) rack.putBoolean(TAG_JOINED, true);
             ListTag modules = new ListTag();
             for (Installed module : entry.modules()) {
                 CompoundTag one = new CompoundTag();
@@ -133,14 +184,258 @@ public final class RackModuleStore extends SavedData {
         return tag;
     }
 
-    public void remember(BlockPos at, @Nullable UUID site, List<Installed> modules) {
-        Entry now = new Entry(site, List.copyOf(modules));
-        Entry was = byPos.put(at.immutable(), now);
-        if (was != null && was.site() != null) dropWiresOfGone(at, was, now);
+    public void remember(BlockPos at, @Nullable UUID direct, List<Installed> modules) {
+        Entry was = byPos.get(at);
+        Entry now = new Entry(direct, was == null ? direct : was.site(), List.copyOf(modules));
+        byPos.put(at.immutable(), now);
+        if (was != null) dropWiresOfGone(at, was, now);
         if (was == null || !sameAs(was, now)) {
             changed();
-            if (site != null) refreshBases(wiresOf(site));
+            if (now.site() != null) refreshBases(wiresOf(now.site()));
         }
+        if (was == null || !Objects.equals(was.direct(), direct)) settle();
+        boolean had = was != null && hasLandlineRack(was), has = hasLandlineRack(now);
+        if (level != null && had != has) landlineRackMoved(at, has);
+    }
+
+    private void landlineRackMoved(BlockPos at, boolean has) {
+        Landline.networkChangedAt(level, at);
+        UUID site = siteOf(at);
+        if (has && (site == null || baseFedBy(site, new ModuleNode.Id(at, 0)) == null)) {
+            LandlineRack.setBound(level, at, 0, null);
+        }
+    }
+
+    private static UUID wiringKey(@Nullable UUID site) {
+        return site == null ? LOOSE : site;
+    }
+
+    private static boolean joinsRacks(Wire wire) {
+        return wire.from().module() && wire.to().module()
+                && !wire.from().node().rack().equals(wire.to().node().rack());
+    }
+
+    private Map<BlockPos, List<BlockPos>> cabledRacks() {
+        Map<BlockPos, List<BlockPos>> links = new HashMap<>();
+        for (CompoundTag wires : siteWiring.values()) {
+            for (Wire wire : ExplicitWiring.read(wires)) {
+                if (!joinsRacks(wire)) continue;
+                BlockPos a = wire.from().node().rack(), b = wire.to().node().rack();
+                links.computeIfAbsent(a, at -> new ArrayList<>()).add(b);
+                links.computeIfAbsent(b, at -> new ArrayList<>()).add(a);
+            }
+        }
+        return links;
+    }
+
+    private static List<BlockPos> beside(BlockPos at, Map<BlockPos, List<BlockPos>> links) {
+        List<BlockPos> out = new ArrayList<>();
+        for (Direction side : Direction.values()) out.add(at.relative(side));
+        out.addAll(links.getOrDefault(at, List.of()));
+        return out;
+    }
+
+    private Map<BlockPos, UUID> members() {
+        Map<BlockPos, List<BlockPos>> links = cabledRacks();
+        Map<UUID, TreeSet<BlockPos>> bySite = new TreeMap<>();
+        Map<BlockPos, UUID> out = new HashMap<>();
+        byPos.forEach((at, entry) -> {
+            if (entry.direct() == null) return;
+            out.put(at, entry.direct());
+            bySite.computeIfAbsent(entry.direct(), site -> new TreeSet<>()).add(at);
+        });
+        for (boolean onlyKept : new boolean[]{true, false}) {
+            bySite.forEach((site, racks) -> {
+                Deque<BlockPos> queue = new ArrayDeque<>(racks);
+                while (!queue.isEmpty() && racks.size() < OpenChannelConfig.rackCapacity()) {
+                    for (BlockPos next : beside(queue.poll(), links)) {
+                        Entry entry = byPos.get(next);
+                        if (entry == null || out.containsKey(next)) continue;
+                        if (onlyKept && !site.equals(entry.site())) continue;
+                        if (racks.size() >= OpenChannelConfig.rackCapacity()) break;
+                        out.put(next, site);
+                        racks.add(next);
+                        queue.add(next);
+                    }
+                }
+            });
+        }
+        return out;
+    }
+
+    @Nullable
+    private UUID homeOf(UUID key, Wire wire) {
+        boolean known = false;
+        UUID home = null;
+        for (Wire.End end : List.of(wire.from(), wire.to())) {
+            Entry entry = end.module() ? byPos.get(end.node().rack()) : null;
+            if (entry == null) continue;
+            known = true;
+            if (entry.site() == null) continue;
+            if (home != null && !home.equals(entry.site())) return null;
+            home = entry.site();
+        }
+        if (!known) return key;
+        if (wire.isLandline()) return key.equals(home) ? key : null;
+        return wiringKey(home);
+    }
+
+    private void settle() {
+        Map<BlockPos, UUID> members = members();
+        List<BlockPos> moved = new ArrayList<>();
+        for (Map.Entry<BlockPos, Entry> one : byPos.entrySet()) {
+            Entry had = one.getValue();
+            UUID site = members.get(one.getKey());
+            if (Objects.equals(had.site(), site)) continue;
+            one.setValue(new Entry(had.direct(), site, had.modules()));
+            moved.add(one.getKey());
+        }
+        countJoined();
+        Map<UUID, List<Wire>> before = new HashMap<>(), after = new HashMap<>();
+        siteWiring.forEach((key, tag) -> {
+            List<Wire> wires = ExplicitWiring.read(tag);
+            before.put(key, wires);
+            for (Wire wire : wires) {
+                UUID home = homeOf(key, wire);
+                if (home != null) after.computeIfAbsent(home, site -> new ArrayList<>()).add(wire);
+            }
+        });
+        if (moved.isEmpty() && before.equals(after)) return;
+        List<Wire> lost = new ArrayList<>();
+        before.values().forEach(lost::addAll);
+        after.values().forEach(lost::removeAll);
+        for (Wire wire : lost) dropCable(racksOf(wire).getFirst(), wire);
+        siteWiring.clear();
+        after.forEach((key, wires) -> siteWiring.put(key, ExplicitWiring.write(wires)));
+        changed();
+        if (level == null) return;
+        AntennaStore.of(level).siteChanged();
+        Set<BlockPos> shown = new HashSet<>(moved);
+        Set<UUID> keys = new TreeSet<>(before.keySet());
+        keys.addAll(after.keySet());
+        for (UUID key : keys) {
+            List<Wire> had = before.getOrDefault(key, List.of()), has = after.getOrDefault(key, List.of());
+            List<Wire> differ = new ArrayList<>(had);
+            differ.removeAll(has);
+            for (Wire wire : has) if (!had.contains(wire)) differ.add(wire);
+            if (differ.isEmpty()) continue;
+            for (Wire wire : differ) shown.addAll(racksOf(wire));
+            afterWiring(key, differ);
+        }
+        for (BlockPos at : shown) showWires(at);
+        for (BlockPos at : moved) {
+            Entry entry = byPos.get(at);
+            if (entry != null && hasLandlineRack(entry)) landlineRackMoved(at, true);
+        }
+    }
+
+    private void countJoined() {
+        Map<UUID, Integer> count = new HashMap<>();
+        for (Entry entry : byPos.values()) {
+            if (entry.site() != null && entry.direct() == null) count.merge(entry.site(), 1, Integer::sum);
+        }
+        joinedRacks = count;
+    }
+
+    public int joinedTo(UUID site) {
+        return joinedRacks.getOrDefault(site, 0);
+    }
+
+    @Nullable
+    public UUID joinedSiteOf(BlockPos at) {
+        Entry entry = byPos.get(at);
+        return entry == null || entry.direct() != null ? null : entry.site();
+    }
+
+    public boolean hasRoomFor(UUID site, BlockPos looseRack) {
+        Map<BlockPos, List<BlockPos>> links = cabledRacks();
+        Set<BlockPos> coming = new HashSet<>();
+        Deque<BlockPos> queue = new ArrayDeque<>();
+        coming.add(looseRack);
+        queue.add(looseRack);
+        while (!queue.isEmpty()) {
+            for (BlockPos next : beside(queue.poll(), links)) {
+                Entry entry = byPos.get(next);
+                if (entry != null && entry.site() == null && coming.add(next)) queue.add(next);
+            }
+        }
+        int here = 0;
+        for (Entry entry : byPos.values()) if (site.equals(entry.site())) here++;
+        return here + coming.size() <= OpenChannelConfig.rackCapacity();
+    }
+
+    private static List<BlockPos> racksOf(Wire wire) {
+        List<BlockPos> out = new ArrayList<>();
+        for (Wire.End end : List.of(wire.from(), wire.to())) if (end.module()) out.add(end.node().rack());
+        return out;
+    }
+
+    public List<Wire> looseWiresAt(BlockPos rack) {
+        return wiresOf(LOOSE).stream().filter(wire -> racksOf(wire).contains(rack)).toList();
+    }
+
+    public boolean anyWire(Predicate<Wire> which) {
+        for (CompoundTag wires : siteWiring.values()) {
+            for (Wire wire : ExplicitWiring.read(wires)) if (which.test(wire)) return true;
+        }
+        return false;
+    }
+
+    public int removeEverywhere(Predicate<Wire> which) {
+        int removed = 0;
+        for (UUID key : List.copyOf(siteWiring.keySet())) {
+            int here = (int) wiresOf(key).stream().filter(which).count();
+            if (here > 0 && removeWires(key, which)) removed += here;
+        }
+        return removed;
+    }
+
+    private void dropCable(BlockPos at, Wire wire) {
+        if (level == null || !level.isLoaded(at)) return;
+        ItemStack cable = PatchCableItem.of(wire);
+        if (!cable.isEmpty()) Block.popResource(level, at, cable);
+    }
+
+    public void dropWires(BlockPos at, Predicate<Wire> which) {
+        List<Wire> dropped = new ArrayList<>();
+        for (UUID key : siteWiring.keySet()) wiresOf(key).stream().filter(which).forEach(dropped::add);
+        removeEverywhere(which);
+        for (Wire wire : dropped) dropCable(at, wire);
+    }
+
+    public List<Wire> wiresOver(BlockPos anchor) {
+        List<Wire> out = new ArrayList<>();
+        for (CompoundTag wires : siteWiring.values()) {
+            for (Wire wire : ExplicitWiring.read(wires)) if (wire.over().contains(anchor)) out.add(wire);
+        }
+        return out;
+    }
+
+    public void forgetAnchor(BlockPos anchor) {
+        for (UUID key : List.copyOf(siteWiring.keySet())) {
+            List<Wire> wires = new ArrayList<>(wiresOf(key)), changed = new ArrayList<>();
+            for (int i = 0; i < wires.size(); i++) {
+                Wire had = wires.get(i);
+                if (!had.over().contains(anchor)) continue;
+                Wire now = had.without(anchor);
+                wires.set(i, now);
+                changed.add(now);
+                if (had.isCoax() && level != null) {
+                    int spare = LandlineRack.coaxCables(had) - LandlineRack.coaxCables(now);
+                    if (spare > 0) Block.popResource(level, anchor, TestCableItem.of(had.coax()).copyWithCount(spare));
+                }
+            }
+            if (changed.isEmpty()) continue;
+            setWiringOf(key, ExplicitWiring.write(wires));
+            afterWiring(key, changed);
+        }
+    }
+
+    private static boolean hasLandlineRack(Entry entry) {
+        for (Installed installed : entry.modules()) {
+            if (LandlineRack.isLandlineRack(installed.stack())) return true;
+        }
+        return false;
     }
 
     private void dropWiresOfGone(BlockPos at, Entry was, Entry now) {
@@ -149,42 +444,28 @@ public final class RackModuleStore extends SavedData {
             for (Installed is : now.modules()) {
                 if (is.bay() == had.bay() && is.stack().is(had.stack().getItem())) kept = true;
             }
-            if (!kept || !java.util.Objects.equals(was.site(), now.site())) {
+            if (!kept) {
                 ModuleNode.Id id = new ModuleNode.Id(at, had.bay());
-                removeWires(was.site(), wire -> ExplicitWiring.touches(wire, id));
+                dropWires(at, wire -> ExplicitWiring.touches(wire, id));
             }
         }
-    }
-
-    public void setSite(BlockPos at, @Nullable UUID site) {
-        Entry was = byPos.get(at);
-        if (was == null || Objects.equals(was.site(), site)) return;
-        byPos.put(at.immutable(), new Entry(site, was.modules()));
-        changed();
     }
 
     public void forget(BlockPos at) {
         Entry was = byPos.remove(at);
         if (was == null) return;
-        if (was.site() != null) {
-            removeWires(was.site(), wire -> (wire.from().node() != null && wire.from().node().rack().equals(at))
-                    || (wire.to().node() != null && wire.to().node().rack().equals(at)));
-        }
+        dropWires(at, wire -> racksOf(wire).contains(at));
         changed();
+        settle();
     }
 
-    public record Feed(UUID site, @Nullable ModuleNode.Id controller, @Nullable ModuleNode.Id tuner,
-                       AntennaMatch match, boolean diplexed, List<Frequency> bands) {
+    public record Feed(UUID site, ModuleNode.Id landlineRack, @Nullable ModuleNode.Id tuner, AntennaMatch match,
+                       boolean diplexed, boolean duplexed, int combined, List<Frequency> bands,
+                       List<Antenna.Branch> branches, List<Frequency> tuning) {
         public Feed {
             bands = List.copyOf(bands);
-        }
-
-        public Feed(UUID site, @Nullable ModuleNode.Id controller, @Nullable ModuleNode.Id tuner, AntennaMatch match) {
-            this(site, controller, tuner, match, false, List.of());
-        }
-
-        public Feed withDiplexer(boolean diplexed, List<Frequency> bands) {
-            return new Feed(site, controller, tuner, match, diplexed, bands);
+            branches = List.copyOf(branches);
+            tuning = List.copyOf(tuning);
         }
     }
 
@@ -203,122 +484,417 @@ public final class RackModuleStore extends SavedData {
         return plug.module() ? moduleAt(plug.node()) : null;
     }
 
-    private static Port controllerJack() {
-        return AntennaController.behaviour().output(AntennaController.JACK_OUT);
+    private static Port coaxJack() {
+        return LandlineRack.behaviour().output(LandlineRack.COAX_OUT);
+    }
+
+    @Nullable
+    public Wire coaxAt(BlockPos base) {
+        for (CompoundTag wires : siteWiring.values()) {
+            for (Wire wire : ExplicitWiring.read(wires)) {
+                if (wire.isCoax() && wire.touchesAntenna(base)) return wire;
+            }
+        }
+        return null;
     }
 
     @Nullable
     public Feed feedOf(BlockPos base) {
         for (Map.Entry<UUID, CompoundTag> site : siteWiring.entrySet()) {
+            if (site.getKey().equals(LOOSE)) continue;
             List<Wire> wires = ExplicitWiring.read(site.getValue());
             for (Wire wire : wires) {
                 if (!wire.touchesAntenna(base)) continue;
                 ModuleNode.Id node = wire.from().module() ? wire.from().node() : wire.to().node();
                 ItemStack stack = node == null ? null : moduleAt(node);
-                if (stack == null) continue;
-                if (AntennaController.isController(stack) && Cables.touches(wire, node, controllerJack())) {
-                    return diplexed(wires, new Feed(site.getKey(), node, null, AntennaMatch.NONE));
-                }
-                Port aerial = AntennaTunerModule.behaviour().output(AntennaTunerModule.ANTENNA);
-                if (AntennaTunerModule.isTuner(stack) && Cables.touches(wire, node, aerial)) {
-                    return diplexed(wires, new Feed(site.getKey(), controllerBehind(wires, node), node,
-                            AntennaTunerModule.matchOf(stack)));
+                if (stack != null && LandlineRack.isLandlineRack(stack) && LandlineRack.onCoax(wire, node)) {
+                    return feedThrough(site.getKey(), wires, node);
                 }
             }
         }
         return null;
     }
 
-    private Feed diplexed(List<Wire> wires, Feed feed) {
-        if (feed.controller() == null) return feed;
-        ModuleNode.Id diplexer = diplexerAt(wires, feed.controller());
-        if (diplexer == null) return feed;
-        ModuleBehaviour behaviour = Diplexer.behaviour();
-        java.util.TreeSet<Frequency> bands = new java.util.TreeSet<>();
-        for (int branch : new int[]{Diplexer.BRANCH_A, Diplexer.BRANCH_B}) {
-            for (Port port : List.of(behaviour.input(branch), behaviour.output(branch))) {
-                for (Cables.Plug plug : across(wires, diplexer, port)) {
-                    ItemStack stack = moduleOf(plug);
-                    if (stack == null) continue;
-                    if (Receiver.isReceiver(stack)) bands.add(ModuleRadio.frequencyOf(stack));
-                    if (Transmitter.isTransmitter(stack)) bands.add(ModuleRadio.frequencyOf(stack));
+    @Nullable
+    private ModuleNode.Id tunerOn(List<Wire> wires, ModuleNode.Id landlineRack) {
+        Port jack = AntennaTunerModule.behaviour().output(AntennaTunerModule.ANTENNA);
+        for (Cables.Plug plug : across(wires, landlineRack, LandlineRack.behaviour().output(LandlineRack.RF_OUT))) {
+            ItemStack stack = moduleOf(plug);
+            if (stack != null && AntennaTunerModule.isTuner(stack) && plug.is(plug.node(), jack)) return plug.node();
+        }
+        return null;
+    }
+
+    @Nullable
+    private ModuleNode.Id sharedOn(List<Wire> wires, ModuleNode.Id landlineRack, @Nullable ModuleNode.Id tuner) {
+        List<Cables.Plug> plugs = tuner == null
+                ? across(wires, landlineRack, LandlineRack.behaviour().output(LandlineRack.RF_OUT))
+                : across(wires, tuner, AntennaTunerModule.behaviour().output(AntennaTunerModule.LINE));
+        for (Cables.Plug plug : plugs) {
+            ItemStack stack = moduleOf(plug);
+            if (stack == null) continue;
+            if (Diplexer.isDiplexer(stack) && plug.is(plug.node(), Diplexer.behaviour().output(Diplexer.COMMON))
+                    || Duplexer.isDuplexer(stack)
+                    && plug.is(plug.node(), Duplexer.behaviour().output(Duplexer.ANTENNA))
+                    || Combiner.isCombiner(stack)
+                    && plug.is(plug.node(), Combiner.behaviour().output(Combiner.ANTENNA))) {
+                return plug.node();
+            }
+        }
+        return null;
+    }
+
+    private Feed feedThrough(UUID site, List<Wire> wires, ModuleNode.Id landlineRack) {
+        ModuleNode.Id tuner = tunerOn(wires, landlineRack), shared = sharedOn(wires, landlineRack, tuner);
+        AntennaMatch match = tuner == null ? AntennaMatch.NONE : AntennaTunerModule.matchOf(moduleAt(tuner));
+        List<Frequency> tuning = tuner == null ? List.of() : AntennaTunerModule.tuningOf(moduleAt(tuner));
+        if (shared == null) {
+            return new Feed(site, landlineRack, tuner, match, false, false, 0,
+                    tuner == null ? List.of() : tunedBy(wires, tuner), List.of(), tuning);
+        }
+        if (Diplexer.isDiplexer(moduleAt(shared))) {
+            List<Antenna.Branch> branches = List.of(branchOf(wires, shared, Diplexer.BRANCH_A),
+                    branchOf(wires, shared, Diplexer.BRANCH_B));
+            boolean plain = branches.stream().noneMatch(branch -> branch.match() != AntennaMatch.NONE
+                    || branch.combined() > 0);
+            return new Feed(site, landlineRack, tuner, match, true, false, 0, bandsOf(branches),
+                    plain ? List.of() : branches, tuning);
+        }
+        if (Combiner.isCombiner(moduleAt(shared))) {
+            return new Feed(site, landlineRack, tuner, match, false, false, inputsUsed(wires, shared),
+                    combinerBands(wires, shared), List.of(), tuning);
+        }
+        return new Feed(site, landlineRack, tuner, match, false, true, 0, duplexerBands(wires, shared), List.of(), tuning);
+    }
+
+    private int inputsUsed(List<Wire> wires, ModuleNode.Id combiner) {
+        int used = 0;
+        for (int input = 0; input < Combiner.INPUTS; input++) {
+            if (!across(wires, combiner, Combiner.behaviour().output(input)).isEmpty()) used++;
+        }
+        return used;
+    }
+
+    private List<RadioBehind> combined(List<Wire> wires, ModuleNode.Id combiner) {
+        List<RadioBehind> out = new ArrayList<>();
+        for (int input = 0; input < Combiner.INPUTS; input++) {
+            for (RadioBehind radio : radiosBehind(wires, combiner, Combiner.behaviour().output(input))) {
+                if (radio.sends()) out.add(radio);
+            }
+        }
+        return out;
+    }
+
+    private List<Frequency> combinerBands(List<Wire> wires, ModuleNode.Id combiner) {
+        java.util.LinkedHashSet<Frequency> bands = new java.util.LinkedHashSet<>();
+        List<RadioBehind> radios = combined(wires, combiner);
+        for (boolean on : new boolean[]{true, false}) {
+            for (RadioBehind radio : radios) if (ModuleRadio.isOn(radio.stack()) == on) bands.add(radio.frequency());
+        }
+        return List.copyOf(bands);
+    }
+
+    private List<Silenced> silencedOnCombiner(List<Wire> wires, ModuleNode.Id combiner) {
+        List<RadioBehind> onAir = new ArrayList<>();
+        List<Silenced> out = new ArrayList<>();
+        for (RadioBehind radio : combined(wires, combiner)) {
+            if (!ModuleRadio.isOn(radio.stack())) continue;
+            if (onAir.stream().anyMatch(lower -> FrequencySplit.sameChannel(lower.frequency(), radio.frequency()))) {
+                out.add(new Silenced(radio.id(), TowerClash.SAME_CHANNEL));
+            } else {
+                onAir.add(radio);
+            }
+        }
+        return out;
+    }
+
+    private record RadioBehind(ModuleNode.Id id, ItemStack stack) {
+        private boolean sends() {
+            return Transmitter.isTransmitter(stack);
+        }
+
+        private Frequency frequency() {
+            return ModuleRadio.frequencyOf(stack);
+        }
+    }
+
+    private List<Frequency> tunedBy(List<Wire> wires, ModuleNode.Id tuner) {
+        List<RadioBehind> radios = radiosBehind(wires, tuner,
+                AntennaTunerModule.behaviour().output(AntennaTunerModule.LINE));
+        if (radios.isEmpty()) return List.of();
+        return List.of(radios.stream().filter(RadioBehind::sends).findFirst().orElse(radios.getFirst()).frequency());
+    }
+
+    private List<RadioBehind> radiosBehind(List<Wire> wires, ModuleNode.Id node, Port port) {
+        record Leaving(ModuleNode.Id node, Port port) {}
+        java.util.ArrayDeque<Leaving> queue = new java.util.ArrayDeque<>();
+        Set<ModuleNode.Id> seen = new HashSet<>(Set.of(node));
+        List<RadioBehind> out = new ArrayList<>();
+        queue.add(new Leaving(node, port));
+        int steps = 0;
+        while (!queue.isEmpty() && steps++ < Transmitter.MOST_STEPS) {
+            Leaving from = queue.poll();
+            for (Cables.Plug plug : across(wires, from.node(), from.port())) {
+                ItemStack stack = moduleOf(plug);
+                if (stack == null || !seen.add(plug.node())) continue;
+                if (ModuleRadio.tunable(stack)) {
+                    out.add(new RadioBehind(plug.node(), stack));
+                    continue;
+                }
+                ModuleBehaviour behaviour = behaviourOf(plug.node());
+                if (behaviour == null || LandlineRack.isLandlineRack(stack)) continue;
+                if (FullBlockRack.isSplitter(stack)) {
+                    Port in = behaviour.output(FullBlockRack.IN);
+                    if (!plug.is(plug.node(), in)) queue.add(new Leaving(plug.node(), in));
+                    continue;
+                }
+                for (Port next : behaviour.ports()) {
+                    if (next.takesIn()) queue.add(new Leaving(plug.node(), next));
                 }
             }
         }
-        return feed.withDiplexer(true, List.copyOf(bands));
+        return out;
     }
 
-    @Nullable
-    private ModuleNode.Id diplexerAt(List<Wire> wires, ModuleNode.Id controller) {
-        ModuleBehaviour behaviour = AntennaController.behaviour(), diplexer = Diplexer.behaviour();
-        for (Cables.Plug plug : across(wires, controller, behaviour.input(AntennaController.RF_IN))) {
-            ItemStack stack = moduleOf(plug);
-            if (stack != null && Diplexer.isDiplexer(stack)
-                    && plug.is(plug.node(), diplexer.output(Diplexer.COMMON))) {
-                return plug.node();
-            }
-        }
-        for (Cables.Plug plug : across(wires, controller, behaviour.output(AntennaController.RF_OUT))) {
-            ItemStack stack = moduleOf(plug);
-            if (stack != null && Diplexer.isDiplexer(stack)
-                    && plug.is(plug.node(), diplexer.input(Diplexer.COMMON))) {
-                return plug.node();
-            }
-        }
-        return null;
+    public boolean usesFm(ModuleNode.Id landlineRack) {
+        UUID site = siteOf(landlineRack.rack());
+        if (site == null) return false;
+        return radiosBehind(wiresOf(site), landlineRack, LandlineRack.behaviour().output(LandlineRack.RF_OUT)).stream()
+                .anyMatch(radio -> ModuleRadio.isOn(radio.stack()) && AntennaMatching.fmBroadcast(radio.frequency()));
     }
 
-    @Nullable
-    private ModuleNode.Id controllerBehind(List<Wire> wires, ModuleNode.Id tuner) {
-        Port line = AntennaTunerModule.behaviour().output(AntennaTunerModule.LINE);
-        for (Cables.Plug plug : across(wires, tuner, line)) {
-            ItemStack stack = moduleOf(plug);
-            if (stack != null && AntennaController.isController(stack) && plug.is(plug.node(), controllerJack())) {
-                return plug.node();
+    private record Silenced(ModuleNode.Id radio, TowerClash why) {}
+
+    private List<Silenced> silencedAt(List<Wire> wires, ModuleNode.Id shared) {
+        ItemStack stack = moduleAt(shared);
+        if (stack != null && Combiner.isCombiner(stack)) return silencedOnCombiner(wires, shared);
+        boolean duplexer = stack != null && Duplexer.isDuplexer(stack);
+        if (stack == null || !duplexer && !Diplexer.isDiplexer(stack)) return List.of();
+        ModuleBehaviour behaviour = duplexer ? Duplexer.behaviour() : Diplexer.behaviour();
+        List<Silenced> out = new ArrayList<>();
+        if (!duplexer) {
+            for (int branch : new int[]{Diplexer.BRANCH_A, Diplexer.BRANCH_B}) {
+                ModuleNode.Id combiner = combinerOnBranch(wires, shared, branch);
+                if (combiner != null) out.addAll(silencedOnCombiner(wires, combiner));
             }
         }
-        return null;
+        Set<ModuleNode.Id> quiet = out.stream().map(Silenced::radio).collect(java.util.stream.Collectors.toSet());
+        List<RadioBehind> others = radiosBehind(wires, shared,
+                behaviour.output(duplexer ? Duplexer.RX : Diplexer.BRANCH_B));
+        for (RadioBehind one : radiosBehind(wires, shared,
+                behaviour.output(duplexer ? Duplexer.TX : Diplexer.BRANCH_A))) {
+            for (RadioBehind other : others) {
+                if (one.id().equals(other.id()) || !one.sends() && !other.sends()) continue;
+                if (quiet.contains(one.id()) || quiet.contains(other.id())) continue;
+                if (!ModuleRadio.isOn(one.stack()) || !ModuleRadio.isOn(other.stack())) continue;
+                Frequency a = one.frequency(), b = other.frequency();
+                if (duplexer ? FrequencySplit.fitsDuplexer(a, b) : FrequencySplit.fitsDiplexer(a, b)) continue;
+                if (one.sends() && other.sends()) {
+                    out.add(new Silenced(other.id(), TowerClash.TWO_TRANSMITTERS));
+                } else {
+                    out.add(new Silenced(one.sends() ? other.id() : one.id(),
+                            !FrequencySplit.channelsApart(a, b) ? TowerClash.TOO_CLOSE
+                                    : duplexer ? TowerClash.NEEDS_DIPLEXER : TowerClash.NEEDS_DUPLEXER));
+                }
+            }
+        }
+        return out;
     }
 
-    @Nullable
-    public BlockPos baseFedBy(UUID site, ModuleNode.Id controller) {
+    public boolean silenced(UUID site, ModuleNode.Id shared, ModuleNode.Id radio) {
+        return silencedAt(wiresOf(site), shared).stream().anyMatch(one -> one.radio().equals(radio));
+    }
+
+    public List<JackState> jacksOf(ModuleNode.Id shared) {
+        if (jacksAt != revision) {
+            jacks.clear();
+            jacksAt = revision;
+        }
+        return jacks.computeIfAbsent(shared, this::readJacks);
+    }
+
+    private List<JackState> readJacks(ModuleNode.Id shared) {
+        ItemStack stack = moduleAt(shared);
+        ModuleBehaviour behaviour = behaviourOf(shared);
+        UUID site = siteOf(shared.rack());
+        if (stack == null || behaviour == null || site == null) return List.of();
+        boolean combiner = Combiner.isCombiner(stack);
+        if (!combiner && !Diplexer.isDiplexer(stack) && !Duplexer.isDuplexer(stack)) return List.of();
         List<Wire> wires = wiresOf(site);
-        ModuleBehaviour tuner = AntennaTunerModule.behaviour();
-        for (Cables.Plug plug : across(wires, controller, controllerJack())) {
-            if (plug.end().isAntenna()) return plug.end().antenna();
+        Set<ModuleNode.Id> refused = new HashSet<>();
+        for (Silenced one : silencedAt(wires, shared)) {
+            if (combiner == (one.why() == TowerClash.SAME_CHANNEL)) refused.add(one.radio());
+        }
+        List<JackState> out = new ArrayList<>();
+        for (int jack = 0; jack < (combiner ? Combiner.INPUTS : 2); jack++) {
+            Port port = behaviour.output(jack);
+            JackState state = across(wires, shared, port).isEmpty() ? JackState.EMPTY : JackState.IDLE;
+            for (RadioBehind radio : radiosBehind(wires, shared, port)) {
+                if (refused.contains(radio.id())) {
+                    state = JackState.REFUSED;
+                    break;
+                }
+                if (ModuleRadio.isOn(radio.stack()) && (!combiner || radio.sends())) state = JackState.ON;
+            }
+            out.add(state);
+        }
+        return List.copyOf(out);
+    }
+
+    private TowerClash clashOn(List<Wire> wires, ModuleNode.Id landlineRack) {
+        ModuleNode.Id shared = sharedOn(wires, landlineRack, tunerOn(wires, landlineRack));
+        List<Silenced> silenced = shared == null ? List.of() : silencedAt(wires, shared);
+        return silenced.isEmpty() ? TowerClash.NONE : silenced.getFirst().why();
+    }
+
+    private static List<Frequency> bandsOf(List<Antenna.Branch> branches) {
+        java.util.TreeSet<Frequency> bands = new java.util.TreeSet<>();
+        for (Antenna.Branch branch : branches) {
+            if (branch.tuned() != null && !branch.match().holdsItsTuning()) bands.add(branch.tuned());
+            bands.addAll(branch.carries());
+        }
+        return List.copyOf(bands);
+    }
+
+    private List<Frequency> duplexerBands(List<Wire> wires, ModuleNode.Id duplexer) {
+        java.util.LinkedHashSet<Frequency> bands = new java.util.LinkedHashSet<>();
+        for (int side : new int[]{Duplexer.TX, Duplexer.RX}) {
+            for (Cables.Plug plug : across(wires, duplexer, Duplexer.behaviour().output(side))) {
+                ItemStack stack = moduleOf(plug);
+                if (stack != null && (Receiver.isReceiver(stack) || Transmitter.isTransmitter(stack))) {
+                    bands.add(ModuleRadio.frequencyOf(stack));
+                }
+            }
+        }
+        return List.copyOf(bands);
+    }
+
+    @Nullable
+    private ModuleNode.Id combinerOn(List<Wire> wires, ModuleNode.Id node, Port port) {
+        for (Cables.Plug plug : across(wires, node, port)) {
             ItemStack stack = moduleOf(plug);
-            if (stack == null || !AntennaTunerModule.isTuner(stack)
-                    || !plug.is(plug.node(), tuner.output(AntennaTunerModule.LINE))) {
-                continue;
+            if (stack != null && Combiner.isCombiner(stack)
+                    && plug.is(plug.node(), Combiner.behaviour().output(Combiner.ANTENNA))) {
+                return plug.node();
             }
-            for (Cables.Plug out : across(wires, plug.node(), tuner.output(AntennaTunerModule.ANTENNA))) {
-                if (out.end().isAntenna()) return out.end().antenna();
+        }
+        return null;
+    }
+
+    @Nullable
+    private ModuleNode.Id combinerOnBranch(List<Wire> wires, ModuleNode.Id diplexer, int branch) {
+        Port port = Diplexer.behaviour().output(branch);
+        for (Cables.Plug plug : across(wires, diplexer, port)) {
+            ItemStack stack = moduleOf(plug);
+            if (stack != null && AntennaTunerModule.isTuner(stack)) {
+                return combinerOn(wires, plug.node(), AntennaTunerModule.behaviour().output(AntennaTunerModule.LINE));
             }
+        }
+        return combinerOn(wires, diplexer, port);
+    }
+
+    private Antenna.Branch branchOf(List<Wire> wires, ModuleNode.Id diplexer, int branch) {
+        AntennaMatch match = AntennaMatch.NONE;
+        List<Frequency> bands = branchBands(wires, diplexer, branch), tuning = bands;
+        for (Cables.Plug plug : across(wires, diplexer, Diplexer.behaviour().output(branch))) {
+            ItemStack stack = moduleOf(plug);
+            if (stack == null || !AntennaTunerModule.isTuner(stack)) continue;
+            match = AntennaTunerModule.matchOf(stack);
+            if (match.holdsItsTuning()) tuning = AntennaTunerModule.tuningOf(stack);
+        }
+        Frequency tuned = tuning.isEmpty() ? null : tuning.getFirst();
+        ModuleNode.Id combiner = combinerOnBranch(wires, diplexer, branch);
+        if (combiner == null && !match.holdsItsTuning()) return new Antenna.Branch(match, tuned);
+        return new Antenna.Branch(match, tuned, combiner == null ? 0 : inputsUsed(wires, combiner), Set.copyOf(bands));
+    }
+
+    private List<Frequency> branchBands(List<Wire> wires, ModuleNode.Id diplexer, int branch) {
+        ModuleNode.Id combiner = combinerOnBranch(wires, diplexer, branch);
+        if (combiner != null) return combinerBands(wires, combiner);
+        for (Cables.Plug plug : across(wires, diplexer, Diplexer.behaviour().output(branch))) {
+            ItemStack stack = moduleOf(plug);
+            if (stack == null) continue;
+            if (ModuleRadio.tunable(stack)) return List.of(ModuleRadio.frequencyOf(stack));
+            if (AntennaTunerModule.isTuner(stack)) return tunedBy(wires, plug.node());
+        }
+        return List.of();
+    }
+
+    public List<Frequency> toTuneTo(ModuleNode.Id match) {
+        if (toTuneAt != revision) {
+            toTune.clear();
+            toTuneAt = revision;
+        }
+        return toTune.computeIfAbsent(match, this::readToTuneTo);
+    }
+
+    private List<Frequency> readToTuneTo(ModuleNode.Id match) {
+        ItemStack stack = moduleAt(match);
+        UUID site = siteOf(match.rack());
+        if (stack == null || site == null || !AntennaTunerModule.isTuner(stack)) return List.of();
+        List<Wire> wires = wiresOf(site);
+        ModuleNode.Id shared = sharedOn(wires, match, match);
+        ItemStack behind = shared == null ? null : moduleAt(shared);
+        if (behind != null && Diplexer.isDiplexer(behind)) {
+            List<Frequency> each = new ArrayList<>();
+            for (int branch : new int[]{Diplexer.BRANCH_A, Diplexer.BRANCH_B}) {
+                branchBands(wires, shared, branch).stream().filter(AntennaMatching::mediumWave).findFirst()
+                        .ifPresent(each::add);
+            }
+            return each.stream().distinct().sorted().toList();
+        }
+        List<Frequency> bands = behind == null ? tunedBy(wires, match)
+                : Combiner.isCombiner(behind) ? combinerBands(wires, shared) : duplexerBands(wires, shared);
+        return bands.stream().filter(AntennaMatching::mediumWave).limit(1).toList();
+    }
+
+    @Nullable
+    public BlockPos baseFedBy(UUID site, ModuleNode.Id landlineRack) {
+        for (Cables.Plug plug : across(wiresOf(site), landlineRack, coaxJack())) {
+            if (plug.end().isAntenna()) return plug.end().antenna();
         }
         return null;
     }
 
     @Nullable
     public BlockPos listeningBase(UUID site, ModuleNode.Id receiver) {
+        return listeningBase(site, receiver, false);
+    }
+
+    @Nullable
+    public BlockPos hearingBase(UUID site, ModuleNode.Id receiver) {
+        return listeningBase(site, receiver, true);
+    }
+
+    @Nullable
+    private BlockPos listeningBase(UUID site, ModuleNode.Id receiver, boolean unlessSilenced) {
         List<Wire> wires = wiresOf(site);
-        ModuleBehaviour controller = AntennaController.behaviour(), diplexer = Diplexer.behaviour();
-        Port rfOut = controller.output(AntennaController.RF_OUT);
-        for (Cables.Plug plug : across(wires, receiver, Receiver.behaviour().input(Receiver.RF_IN))) {
+        ModuleBehaviour rack = LandlineRack.behaviour(), diplexer = Diplexer.behaviour();
+        ModuleBehaviour tuner = AntennaTunerModule.behaviour(), duplexer = Duplexer.behaviour();
+        ModuleNode.Id at = receiver;
+        Port leaving = Receiver.behaviour().input(Receiver.RF_IN);
+        for (int steps = 0; steps < Transmitter.MOST_STEPS; steps++) {
+            List<Cables.Plug> plugs = across(wires, at, leaving);
+            if (plugs.isEmpty()) return null;
+            Cables.Plug plug = plugs.getFirst();
             ItemStack stack = moduleOf(plug);
-            if (stack == null) continue;
-            if (AntennaController.isController(stack) && plug.is(plug.node(), rfOut)) {
-                return baseFedBy(site, plug.node());
+            if (stack == null) return null;
+            at = plug.node();
+            if (LandlineRack.isLandlineRack(stack) && plug.is(at, rack.output(LandlineRack.RF_OUT))) {
+                return baseFedBy(site, at);
             }
-            boolean branch = plug.is(plug.node(), diplexer.output(Diplexer.BRANCH_A))
-                    || plug.is(plug.node(), diplexer.output(Diplexer.BRANCH_B));
-            if (Diplexer.isDiplexer(stack) && branch) {
-                for (Cables.Plug in : across(wires, plug.node(), diplexer.input(Diplexer.COMMON))) {
-                    ItemStack source = moduleOf(in);
-                    if (source != null && AntennaController.isController(source) && in.is(in.node(), rfOut)) {
-                        return baseFedBy(site, in.node());
-                    }
-                }
+            if (Diplexer.isDiplexer(stack) && (plug.is(at, diplexer.output(Diplexer.BRANCH_A))
+                    || plug.is(at, diplexer.output(Diplexer.BRANCH_B)))) {
+                leaving = diplexer.output(Diplexer.COMMON);
+            } else if (Duplexer.isDuplexer(stack) && plug.is(at, duplexer.output(Duplexer.RX))) {
+                leaving = duplexer.output(Duplexer.ANTENNA);
+            } else if (AntennaTunerModule.isTuner(stack)
+                    && plug.is(at, tuner.output(AntennaTunerModule.LINE))) {
+                leaving = tuner.output(AntennaTunerModule.ANTENNA);
+            } else {
+                return null;
             }
+            if (unlessSilenced && !AntennaTunerModule.isTuner(stack) && silenced(site, at, receiver)) return null;
         }
         return null;
     }
@@ -332,14 +908,11 @@ public final class RackModuleStore extends SavedData {
         for (Found found : installedOn(site)) {
             if (!Receiver.isReceiver(found.stack()) || !ModuleRadio.isOn(found.stack())) continue;
             ModuleNode.Id receiver = new ModuleNode.Id(found.rackAt(), found.bay());
-            BlockPos hearing = listeningBase(site, receiver);
+            BlockPos hearing = hearingBase(site, receiver);
             UUID listensOn = hearing == null ? null : antennas.idAt(hearing);
             if (listensOn == null) continue;
-            List<ModuleNode.Id> starts = new ArrayList<>();
-            for (Cables.Plug plug : across(wires, receiver, audioOut)) {
-                if (plug.module()) starts.add(plug.node());
-            }
-            StationPath path = transmitterFrom(wires, starts);
+            List<StationPath> paths = transmittersFrom(wires, across(wires, receiver, audioOut));
+            StationPath path = paths.isEmpty() ? null : paths.getFirst();
             ItemStack stack = path == null ? null : moduleAt(path.transmitter());
             if (stack == null || !ModuleRadio.isOn(stack)) continue;
             Frequency hears = ModuleRadio.frequencyOf(found.stack());
@@ -349,21 +922,17 @@ public final class RackModuleStore extends SavedData {
             Transmitter.Route route = routeOf(path.transmitter());
             UUID sendsFrom = route.base() == null ? null : antennas.idAt(route.base());
             if (route.status() != Transmitter.Status.ON_AIR || sendsFrom == null) continue;
-            out.add(new SiteCircuits.Translator(site, receiver, hears, listensOn, path.transmitter(),
-                    ModuleRadio.frequencyOf(stack), sendsFrom, shaped.pitch(), Transmitter.audioOf(path.before())));
+            Frequency sends = ModuleRadio.frequencyOf(stack);
+            RackSignal leaving = route.chain().run(RackSignal.of(sends,
+                    dev.openchannel.radio.BandPlan.DEFAULT.band(sends).modulation(), CLEAR_MARGIN_DB));
+            if (leaving == null) continue;
+            List<dev.openchannel.rack.circuit.AudioStep> audio = new ArrayList<>(Transmitter.audioOf(path.before()));
+            audio.addAll(route.audio());
+            out.add(new SiteCircuits.Translator(site, receiver, hears, listensOn, path.transmitter(), sends, sendsFrom,
+                    shaped.pitch() * leaving.pitch(), audio,
+                    Scrambler.codesOf(level, path.before())));
         }
         return out;
-    }
-
-    @Nullable
-    public UUID patchedSiteOf(BlockPos base) {
-        Feed feed = feedOf(base);
-        return feed == null || feed.controller() == null ? null : feed.site();
-    }
-
-    public AntennaMatch tunerMatchOf(BlockPos base) {
-        Feed feed = feedOf(base);
-        return feed == null ? AntennaMatch.NONE : feed.match();
     }
 
     public record StationPath(ModuleNode.Id transmitter, List<ItemStack> before) {
@@ -372,29 +941,86 @@ public final class RackModuleStore extends SavedData {
         }
     }
 
-    @Nullable
-    public StationPath stationPath(UUID site, BlockPos station) {
-        List<Wire> wires = wiresOf(site);
-        List<ModuleNode.Id> starts = new ArrayList<>();
-        for (Wire wire : wires) {
-            if (wire.fromStation(station) && wire.to().module()) starts.add(wire.to().node());
+    public record SoundLine(@Nullable ModuleNode.Id receiver, List<ItemStack> before) {
+        public SoundLine {
+            before = List.copyOf(before);
         }
-        return transmitterFrom(wires, starts);
     }
 
     @Nullable
-    private StationPath transmitterFrom(List<Wire> wires, List<ModuleNode.Id> starts) {
+    public SoundLine soundInto(ModuleNode.Id module) {
+        if (soundLinesAt != revision) {
+            soundLines.clear();
+            soundLinesAt = revision;
+        }
+        return soundLines.computeIfAbsent(module, id -> Optional.ofNullable(readSoundInto(id))).orElse(null);
+    }
+
+    @Nullable
+    private SoundLine readSoundInto(ModuleNode.Id module) {
+        UUID site = siteOf(module.rack());
+        if (site == null) return null;
+        List<Wire> wires = wiresOf(site);
+        for (Wire wire : wires) {
+            if (!wire.from().isStation()) continue;
+            List<StationPath> found = pathsFrom(wires, stationPlugs(wires, wire.from().station()), module::equals);
+            if (!found.isEmpty()) return new SoundLine(null, found.getFirst().before());
+        }
+        Port audioOut = Receiver.behaviour().output(Receiver.AUDIO_OUT);
+        for (Found found : installedOn(site)) {
+            if (!Receiver.isReceiver(found.stack())) continue;
+            ModuleNode.Id receiver = new ModuleNode.Id(found.rackAt(), found.bay());
+            List<StationPath> paths = pathsFrom(wires, across(wires, receiver, audioOut), module::equals);
+            if (!paths.isEmpty()) return new SoundLine(receiver, paths.getFirst().before());
+        }
+        return null;
+    }
+
+    private List<Cables.Plug> stationPlugs(List<Wire> wires, BlockPos station) {
+        List<Cables.Plug> starts = new ArrayList<>();
+        for (Wire wire : wires) {
+            if (!wire.fromStation(station) || !wire.to().module()) continue;
+            ModuleBehaviour behaviour = behaviourOf(wire.to().node());
+            starts.add(new Cables.Plug(wire.to(), behaviour == null ? null : behaviour.input(wire.to().port())));
+        }
+        return starts;
+    }
+
+    public List<StationPath> stationPaths(UUID site, BlockPos station) {
+        if (stationPathsAt != revision) {
+            stationPaths.clear();
+            stationPathsAt = revision;
+        }
+        return stationPaths.computeIfAbsent(new StationKey(site, station.immutable()), key -> {
+            List<Wire> wires = wiresOf(site);
+            return transmittersFrom(wires, stationPlugs(wires, station));
+        });
+    }
+
+    private static boolean soundGoesOn(ItemStack stack, Cables.Plug into) {
+        return !FullBlockRack.isSplitter(stack) || into.port() != null && into.port().out() == FullBlockRack.IN;
+    }
+
+    private List<StationPath> transmittersFrom(List<Wire> wires, List<Cables.Plug> starts) {
+        return pathsFrom(wires, starts, id -> Transmitter.isTransmitter(moduleAt(id)));
+    }
+
+    private List<StationPath> pathsFrom(List<Wire> wires, List<Cables.Plug> starts, Predicate<ModuleNode.Id> goal) {
+        List<StationPath> out = new ArrayList<>();
         java.util.Map<ModuleNode.Id, ModuleNode.Id> cameFrom = new java.util.HashMap<>();
         java.util.ArrayDeque<ModuleNode.Id> queue = new java.util.ArrayDeque<>();
-        for (ModuleNode.Id start : starts) {
-            if (cameFrom.putIfAbsent(start, start) == null) queue.add(start);
+        for (Cables.Plug start : starts) {
+            if (!start.module()) continue;
+            ItemStack stack = moduleAt(start.node());
+            if (stack == null || !soundGoesOn(stack, start)) continue;
+            if (cameFrom.putIfAbsent(start.node(), start.node()) == null) queue.add(start.node());
         }
         int steps = 0;
         while (!queue.isEmpty() && steps++ < Transmitter.MOST_STEPS) {
             ModuleNode.Id at = queue.poll();
             ItemStack stack = moduleAt(at);
             if (stack == null) continue;
-            if (Transmitter.isTransmitter(stack)) {
+            if (goal.test(at)) {
                 List<ItemStack> before = new ArrayList<>();
                 for (ModuleNode.Id step = at; ; ) {
                     ModuleNode.Id parent = cameFrom.get(step);
@@ -403,20 +1029,29 @@ public final class RackModuleStore extends SavedData {
                     if (passed != null) before.addFirst(passed);
                     step = parent;
                 }
-                return new StationPath(at, before);
+                out.add(new StationPath(at, before));
+                continue;
             }
-            if (AntennaController.isController(stack) || Receiver.isReceiver(stack)) continue;
+            if (LandlineRack.isLandlineRack(stack) || Receiver.isReceiver(stack) || Transmitter.isTransmitter(stack)) {
+                continue;
+            }
             ModuleBehaviour behaviour = behaviourOf(at);
             if (behaviour == null) continue;
             for (Port port : behaviour.ports()) {
                 if (!port.sendsOut()) continue;
                 for (Cables.Plug plug : across(wires, at, port)) {
                     if (!plug.module()) continue;
+                    ItemStack next = moduleAt(plug.node());
+                    if (next == null || !soundGoesOn(next, plug)) continue;
                     if (cameFrom.putIfAbsent(plug.node(), at) == null) queue.add(plug.node());
                 }
             }
         }
-        return null;
+        return List.copyOf(out);
+    }
+
+    public List<ModuleNode.Id> transmittersOf(UUID site, BlockPos station) {
+        return stationPaths(site, station).stream().map(StationPath::transmitter).toList();
     }
 
     private void syncStations(UUID site, List<Wire> changed) {
@@ -428,22 +1063,25 @@ public final class RackModuleStore extends SavedData {
         dev.openchannel.station.StationStore known = dev.openchannel.station.StationStore.of(level.getServer());
         for (dev.openchannel.station.Station station : known.all()) {
             if (!station.dimension().equals(level.dimension()) || !stations.contains(station.at())) continue;
-            StationPath path = stationPath(site, station.at());
-            ModuleNode.Id feeds = path == null ? null : path.transmitter();
-            if (!Objects.equals(feeds, station.transmitter())) {
-                dev.openchannel.station.StationBlockEntity.feedTransmitter(level.getServer(), station, feeds);
+            List<ModuleNode.Id> feeds = transmittersOf(site, station.at());
+            if (!feeds.equals(station.transmitters())) {
+                dev.openchannel.station.StationBlockEntity.feedTransmitters(level.getServer(), station, feeds);
             }
         }
     }
 
     private void afterWiring(UUID site, List<Wire> changed) {
         if (level == null) return;
+        if (site.equals(LOOSE)) {
+            refreshBases(changed);
+            return;
+        }
         syncStations(site, changed);
         for (Found found : installedOn(site)) {
-            if (!AntennaController.isController(found.stack())) continue;
+            if (!LandlineRack.isLandlineRack(found.stack())) continue;
             BlockPos reached = baseFedBy(site, new ModuleNode.Id(found.rackAt(), found.bay()));
-            if (!Objects.equals(reached, AntennaController.bound(found.stack()))) {
-                AntennaController.setBound(level, found.rackAt(), found.bay(), reached);
+            if (!Objects.equals(reached, LandlineRack.bound(found.stack()))) {
+                LandlineRack.setBound(level, found.rackAt(), found.bay(), reached);
             }
         }
         List<Wire> touched = new ArrayList<>(changed);
@@ -466,20 +1104,20 @@ public final class RackModuleStore extends SavedData {
     }
 
     public void forgetAntenna(BlockPos base) {
-        for (UUID site : List.copyOf(siteWiring.keySet())) {
-            removeWires(site, wire -> wire.touchesAntenna(base));
-        }
+        dropWires(base, wire -> wire.touchesAntenna(base));
     }
 
     public List<Wire> wiresOf(UUID site) {
         return ExplicitWiring.read(wiringOf(site));
     }
 
-    public void addWire(UUID site, Wire wire) {
+    public void addWire(@Nullable UUID on, Wire wire) {
+        UUID site = wiringKey(on);
         List<Wire> wires = new ArrayList<>(wiresOf(site));
         if (wires.contains(wire)) return;
         wires.add(wire);
         setWiringOf(site, ExplicitWiring.write(wires));
+        if (joinsRacks(wire)) settle();
         afterWiring(site, List.of(wire));
     }
 
@@ -492,6 +1130,7 @@ public final class RackModuleStore extends SavedData {
         if (removed.isEmpty()) return false;
         wires.removeAll(removed);
         setWiringOf(site, ExplicitWiring.write(wires));
+        if (removed.stream().anyMatch(RackModuleStore::joinsRacks)) settle();
         afterWiring(site, removed);
         return true;
     }
@@ -519,18 +1158,26 @@ public final class RackModuleStore extends SavedData {
     }
 
     public void setWiringOf(UUID site, CompoundTag wires) {
+        Set<BlockPos> shown = new HashSet<>();
+        if (site.equals(LOOSE)) {
+            for (Wire wire : wiresOf(site)) shown.addAll(racksOf(wire));
+            for (Wire wire : ExplicitWiring.read(wires)) shown.addAll(racksOf(wire));
+        } else {
+            byPos.forEach((at, entry) -> {
+                if (site.equals(entry.site())) shown.add(at);
+            });
+        }
         if (wires.isEmpty()) siteWiring.remove(site);
         else siteWiring.put(site, wires.copy());
         changed();
-        if (level == null) return;
-        for (Map.Entry<BlockPos, Entry> entry : byPos.entrySet()) {
-            if (!site.equals(entry.getValue().site())) continue;
-            BlockPos at = entry.getKey();
-            if (!level.isLoaded(at)) continue;
-            if (level.getBlockEntity(at) instanceof RackBlockEntity rack) {
-                level.sendBlockUpdated(at, rack.getBlockState(), rack.getBlockState(),
-                        net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
-            }
+        for (BlockPos at : shown) showWires(at);
+    }
+
+    private void showWires(BlockPos at) {
+        if (level == null || !level.isLoaded(at)) return;
+        if (level.getBlockEntity(at) instanceof RackBlockEntity rack) {
+            level.sendBlockUpdated(at, rack.getBlockState(), rack.getBlockState(),
+                    Block.UPDATE_CLIENTS);
         }
     }
 
@@ -628,8 +1275,63 @@ public final class RackModuleStore extends SavedData {
             for (UUID site : bySite.keySet()) translators.addAll(translatorsOn(site, antennaStore));
         }
         SiteCircuits built = new SiteCircuits(circuits, bases, translators);
-        cached = new CachedCircuits(revision, antennaRevision, how, built);
+        cached = new CachedCircuits(revision, antennaRevision, how, built, rolesIn(circuits),
+                clashesIn(circuits.keySet()));
         return built;
+    }
+
+    public Map<BlockPos, AntennaRole> roles() {
+        circuits();
+        CachedCircuits had = cached;
+        return had == null ? Map.of() : had.roles();
+    }
+
+    public Map<BlockPos, TowerClash> clashes() {
+        circuits();
+        CachedCircuits had = cached;
+        return had == null ? Map.of() : had.clashes();
+    }
+
+    private Map<BlockPos, TowerClash> clashesIn(Set<UUID> sites) {
+        Map<BlockPos, TowerClash> out = new HashMap<>();
+        for (UUID site : sites) {
+            List<Wire> wires = wiresOf(site);
+            for (Found found : installedOn(site)) {
+                if (!LandlineRack.isLandlineRack(found.stack())) continue;
+                ModuleNode.Id id = new ModuleNode.Id(found.rackAt(), found.bay());
+                TowerClash clash = clashOn(wires, id);
+                BlockPos base = clash == TowerClash.NONE ? null : baseFedBy(site, id);
+                if (base != null) out.put(base, clash);
+            }
+        }
+        return Map.copyOf(out);
+    }
+
+    private Map<BlockPos, AntennaRole> rolesIn(Map<UUID, SiteCircuit> circuits) {
+        Set<BlockPos> receiving = new HashSet<>(), sending = new HashSet<>();
+        circuits.forEach((site, circuit) -> {
+            for (Found found : installedOn(site)) {
+                ModuleNode.Id id = new ModuleNode.Id(found.rackAt(), found.bay());
+                if (Receiver.isReceiver(found.stack()) && ModuleRadio.isOn(found.stack())) {
+                    BlockPos base = hearingBase(site, id);
+                    if (base != null) receiving.add(base);
+                } else if (Transmitter.isTransmitter(found.stack())) {
+                    Transmitter.Route route = routeOf(id);
+                    if (route.status() == Transmitter.Status.ON_AIR) sending.add(route.base());
+                }
+            }
+            for (BlockPos from : circuit.antennas()) {
+                for (BlockPos to : circuit.antennas()) {
+                    if (!circuit.connects(from, to)) continue;
+                    receiving.add(from);
+                    sending.add(to);
+                }
+            }
+        });
+        Map<BlockPos, AntennaRole> roles = new HashMap<>();
+        for (BlockPos base : receiving) roles.put(base, AntennaRole.of(true, sending.contains(base)));
+        for (BlockPos base : sending) roles.putIfAbsent(base, AntennaRole.TRANSMITS);
+        return Map.copyOf(roles);
     }
 
     private void changed() {

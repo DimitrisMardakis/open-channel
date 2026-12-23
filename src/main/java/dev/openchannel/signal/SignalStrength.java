@@ -18,6 +18,7 @@ public final class SignalStrength {
 
     private static final class Stream {
         volatile float target;
+        volatile float spareDb = Float.NaN;
         float current = Float.NaN;
     }
 
@@ -26,6 +27,17 @@ public final class SignalStrength {
     public static void set(UUID channel, float quality) {
         if (BY_CHANNEL.size() >= MAX_STREAMS && !BY_CHANNEL.containsKey(channel)) BY_CHANNEL.clear();
         BY_CHANNEL.computeIfAbsent(channel, c -> new Stream()).target = quality;
+    }
+
+    public static void set(UUID channel, float quality, float spareDb) {
+        set(channel, quality);
+        Stream stream = BY_CHANNEL.get(channel);
+        if (stream != null) stream.spareDb = spareDb;
+    }
+
+    public static float spareDb(UUID channel) {
+        Stream stream = BY_CHANNEL.get(channel);
+        return stream == null ? Float.NaN : stream.spareDb;
     }
 
     public static Frame nextFrame(UUID channel) {

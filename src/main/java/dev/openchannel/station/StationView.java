@@ -3,12 +3,14 @@ package dev.openchannel.station;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.MainframeBlock;
 import dev.openchannel.block.MainframeBlockEntity;
+import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.rack.modules.Transmitter;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.AntennaMatching;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -20,14 +22,41 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 
-public record StationView(BlockPos at, String name, @Nullable Frequency frequency, String source, boolean on,
+public record StationView(BlockPos at, String name, List<Outlet> outlets, int leftOut, String source, boolean on,
                           List<String> files, Status status, int listeners, int landline,
-                          Transmitter.Status route, String via, boolean leftOff, boolean running, long positionMillis, long lengthMillis,
+                          boolean running, long positionMillis, long lengthMillis,
                           PlayMode mode, List<Links.Link> links, boolean mayAddLinks, String folder)
         implements CustomPacketPayload {
-    public enum Status { OFF, NO_SOURCE, MISSING, NOT_CONNECTED, LEFT_OFF, QUIET, ON_AIR, NO_POWER }
+    public enum Status { OFF, NO_SOURCE, MISSING, NOT_CONNECTED, LEFT_OFF, QUIET, ON_AIR, NO_POWER, NO_DIPOLE, OFF_TUNE }
+
+    public record Outlet(Frequency frequency, Transmitter.Status route, String via, @Nullable Status problem) {
+        private static final StreamCodec<ByteBuf, Outlet> STREAM_CODEC = StreamCodec.composite(
+                Frequency.STREAM_CODEC, Outlet::frequency,
+                ByteBufCodecs.VAR_INT.map(i -> Transmitter.Status.values()[Math.clamp(i, 0,
+                        Transmitter.Status.values().length - 1)], Transmitter.Status::ordinal), Outlet::route,
+                ByteBufCodecs.stringUtf8(VIA_LIMIT), Outlet::via,
+                ByteBufCodecs.VAR_INT.map(i -> i <= 0 ? java.util.Optional.<Status>empty()
+                                : java.util.Optional.of(Status.values()[Math.min(i, Status.values().length) - 1]),
+                        problem -> problem.map(status -> status.ordinal() + 1).orElse(0)),
+                outlet -> java.util.Optional.ofNullable(outlet.problem()),
+                (frequency, route, via, problem) -> new Outlet(frequency, route, via, problem.orElse(null)));
+
+        public boolean works() {
+            return route == Transmitter.Status.ON_AIR && problem == null;
+        }
+    }
+
+    public boolean anyWorks() {
+        return outlets.stream().anyMatch(Outlet::works);
+    }
+
+    public StationView movedTo(long millis) {
+        return new StationView(at, name, outlets, leftOut, source, on, files, status, listeners, landline, running,
+                millis, lengthMillis, mode, links, mayAddLinks, folder);
+    }
 
     public static final int NOT_CONNECTED = -1;
     public static final long LIVE = -2;
@@ -45,7 +74,9 @@ public record StationView(BlockPos at, String name, @Nullable Frequency frequenc
         public StationView decode(ByteBuf buffer) {
             BlockPos at = BlockPos.STREAM_CODEC.decode(buffer);
             String name = ByteBufCodecs.stringUtf8(Station.NAME_LIMIT).decode(buffer);
-            Frequency frequency = buffer.readBoolean() ? Frequency.STREAM_CODEC.decode(buffer) : null;
+            List<Outlet> outlets = Outlet.STREAM_CODEC
+                    .apply(ByteBufCodecs.list(OpenChannelConfig.MOST_STATION_TRANSMITTERS)).decode(buffer);
+            int leftOut = ByteBufCodecs.VAR_INT.decode(buffer);
             String source = ByteBufCodecs.stringUtf8(Station.SOURCE_LIMIT).decode(buffer);
             boolean on = buffer.readBoolean();
             List<String> files = ByteBufCodecs.stringUtf8(Station.SOURCE_LIMIT)
@@ -54,10 +85,6 @@ public record StationView(BlockPos at, String name, @Nullable Frequency frequenc
                     Status.values().length - 1)];
             int listeners = ByteBufCodecs.VAR_INT.decode(buffer);
             int landline = ByteBufCodecs.VAR_INT.decode(buffer);
-            Transmitter.Status route = Transmitter.Status.values()[Math.clamp(ByteBufCodecs.VAR_INT.decode(buffer), 0,
-                    Transmitter.Status.values().length - 1)];
-            String via = ByteBufCodecs.stringUtf8(VIA_LIMIT).decode(buffer);
-            boolean leftOff = buffer.readBoolean();
             boolean running = buffer.readBoolean();
             long position = ByteBufCodecs.VAR_LONG.decode(buffer);
             long length = buffer.readLong();
@@ -66,16 +93,17 @@ public record StationView(BlockPos at, String name, @Nullable Frequency frequenc
             List<Links.Link> links = LINK_CODEC.apply(ByteBufCodecs.list(Links.MOST_LINKS)).decode(buffer);
             boolean mayAddLinks = buffer.readBoolean();
             String folder = ByteBufCodecs.stringUtf8(FOLDER_LIMIT).decode(buffer);
-            return new StationView(at, name, frequency, source, on, files, status, listeners, landline, route, via,
-                    leftOff, running, position, length, mode, links, mayAddLinks, folder);
+            return new StationView(at, name, outlets, leftOut, source, on, files, status, listeners, landline,
+                    running, position, length, mode, links, mayAddLinks, folder);
         }
 
         @Override
         public void encode(ByteBuf buffer, StationView view) {
             BlockPos.STREAM_CODEC.encode(buffer, view.at());
             ByteBufCodecs.stringUtf8(Station.NAME_LIMIT).encode(buffer, view.name());
-            buffer.writeBoolean(view.frequency() != null);
-            if (view.frequency() != null) Frequency.STREAM_CODEC.encode(buffer, view.frequency());
+            Outlet.STREAM_CODEC.apply(ByteBufCodecs.list(OpenChannelConfig.MOST_STATION_TRANSMITTERS))
+                    .encode(buffer, view.outlets());
+            ByteBufCodecs.VAR_INT.encode(buffer, view.leftOut());
             ByteBufCodecs.stringUtf8(Station.SOURCE_LIMIT).encode(buffer, view.source());
             buffer.writeBoolean(view.on());
             ByteBufCodecs.stringUtf8(Station.SOURCE_LIMIT).apply(ByteBufCodecs.list(StationClips.MOST_FILES))
@@ -83,9 +111,6 @@ public record StationView(BlockPos at, String name, @Nullable Frequency frequenc
             ByteBufCodecs.VAR_INT.encode(buffer, view.status().ordinal());
             ByteBufCodecs.VAR_INT.encode(buffer, view.listeners());
             ByteBufCodecs.VAR_INT.encode(buffer, view.landline());
-            ByteBufCodecs.VAR_INT.encode(buffer, view.route().ordinal());
-            ByteBufCodecs.stringUtf8(VIA_LIMIT).encode(buffer, view.via());
-            buffer.writeBoolean(view.leftOff());
             buffer.writeBoolean(view.running());
             ByteBufCodecs.VAR_LONG.encode(buffer, view.positionMillis());
             buffer.writeLong(view.lengthMillis());
@@ -111,24 +136,10 @@ public record StationView(BlockPos at, String name, @Nullable Frequency frequenc
                 : StationClips.lengthMillis(station.source());
         long position = station.playback().positionAt(System.currentTimeMillis());
         if (length > 0) position %= length;
-        Transmitter.Status route = Transmitter.Status.NO_TRANSMITTER;
-        String via = "";
-        boolean leftOff = false;
-        Status siteProblem = null;
-        ModuleNode.Id transmitter = station.transmitter();
-        Frequency sending = station.getLevel() instanceof net.minecraft.server.level.ServerLevel here
-                ? Transmitter.sendingOn(here, transmitter) : null;
-        if (transmitter != null && station.getLevel() instanceof net.minecraft.server.level.ServerLevel level) {
-            Transmitter.Route traced = RackModuleStore.of(level).routeOf(transmitter);
-            route = traced.status();
-            if (route == Transmitter.Status.ON_AIR && traced.controller() != null && traced.base() != null) {
-                via = Transmitter.label(transmitter) + " \u2192 " + Transmitter.controllerLabel(level, traced.controller())
-                        + " \u2192 " + Transmitter.baseLabel(level, traced.base());
-                if (via.length() > VIA_LIMIT) via = via.substring(0, VIA_LIMIT);
-                siteProblem = siteProblem(level, station.site(), traced.base());
-                leftOff = siteProblem == Status.LEFT_OFF;
-            }
-        }
+        List<Outlet> outlets = outletsOf(station);
+        Status trouble = outlets.stream().map(Outlet::problem).filter(java.util.Objects::nonNull).findFirst()
+                .orElse(null);
+        boolean works = outlets.stream().anyMatch(Outlet::works);
         Status status;
         int listeners = 0;
         if (!station.isOn()) {
@@ -139,24 +150,63 @@ public record StationView(BlockPos at, String name, @Nullable Frequency frequenc
             status = Status.MISSING;
         } else if (station.site() == null) {
             status = Status.NOT_CONNECTED;
-        } else if (route != Transmitter.Status.ON_AIR) {
-            status = Status.QUIET;
-        } else if (siteProblem != null) {
-            status = siteProblem;
+        } else if (!works) {
+            status = trouble == null ? Status.QUIET : trouble;
         } else {
             listeners = station.stationId() == null ? 0 : StationBroadcaster.receiversOf(station.stationId());
             status = listeners > 0 ? Status.ON_AIR : Status.QUIET;
         }
-        return new StationView(station.getBlockPos(), station.stationName(), sending, station.source(),
+        return new StationView(station.getBlockPos(), station.stationName(), outlets,
+                Math.max(0, station.transmitters().size() - OpenChannelConfig.stationTransmitters()), station.source(),
                 station.isOn(), files, status, listeners,
-                station.site() == null ? NOT_CONNECTED : station.site().runBlocks(), route, via, leftOff,
+                station.site() == null ? NOT_CONNECTED : station.site().runBlocks(),
                 station.playback().running(), position, length, station.mode(), stations.links(), operator, folder);
+    }
+
+    public static List<Outlet> outletsOf(StationBlockEntity station) {
+        if (!(station.getLevel() instanceof ServerLevel level)) return List.of();
+        List<Outlet> out = new ArrayList<>();
+        for (ModuleNode.Id transmitter : station.transmitters()) {
+            if (out.size() == OpenChannelConfig.stationTransmitters()) break;
+            Frequency sending = Transmitter.sendingOn(level, transmitter);
+            if (sending == null) continue;
+            Transmitter.Route route = RackModuleStore.of(level).routeOf(transmitter);
+            String via = "";
+            Status problem = null;
+            if (route.status() == Transmitter.Status.ON_AIR && route.landlineRack() != null && route.base() != null) {
+                via = Transmitter.label(transmitter) + " \u2192 "
+                        + Transmitter.landlineRackLabel(level, route.landlineRack()) + " \u2192 "
+                        + Transmitter.baseLabel(level, route.base());
+                if (via.length() > VIA_LIMIT) via = via.substring(0, VIA_LIMIT);
+                problem = siteProblem(level, station.site(), route.base());
+                if (problem == null && lacksDipole(level, route.base(), sending)) problem = Status.NO_DIPOLE;
+                if (problem == null && offTune(level, route.base(), sending)) problem = Status.OFF_TUNE;
+            }
+            out.add(new Outlet(sending, route.status(), via, problem));
+        }
+        return List.copyOf(out);
+    }
+
+    public static boolean lacksDipole(ServerLevel level, BlockPos base, @Nullable Frequency sending) {
+        AntennaStore.Snapshot tower = AntennaStore.of(level).snapshotOf(base);
+        return tower != null && !tower.hasTopElement() && AntennaMatching.fmBroadcast(sending);
+    }
+
+    public static boolean offTune(ServerLevel level, BlockPos base, @Nullable Frequency sending) {
+        AntennaStore store = AntennaStore.of(level);
+        java.util.UUID tower = store.idAt(base);
+        return sending != null && store.antennas(level).stream()
+                .anyMatch(antenna -> antenna.id().equals(tower) && antenna.refusedByTuner(sending));
     }
 
     @Nullable
     public static Status siteProblem(ServerLevel level, @Nullable Antenna.Cabled site, BlockPos base) {
-        if (site == null) return null;
-        BlockPos mainframe = MainframeBlock.positionOf(site.siteId());
+        return site == null ? null : siteProblem(level, site.siteId(), base);
+    }
+
+    @Nullable
+    public static Status siteProblem(ServerLevel level, java.util.UUID site, BlockPos base) {
+        BlockPos mainframe = MainframeBlock.positionOf(site);
         if (level.isLoaded(mainframe) && level.getBlockEntity(mainframe) instanceof MainframeBlockEntity cabinet
                 && !cabinet.powered()) {
             return Status.NO_POWER;

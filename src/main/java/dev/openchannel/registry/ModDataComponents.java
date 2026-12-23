@@ -38,6 +38,11 @@ public final class ModDataComponents {
                     .persistent(RadioPresets.CODEC)
                     .networkSynchronized(RadioPresets.STREAM_CODEC));
 
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<UUID>> SCRAMBLER_CODE =
+            COMPONENTS.registerComponentType("scrambler_code", builder -> builder
+                    .persistent(UUIDUtil.CODEC)
+                    .networkSynchronized(UUIDUtil.STREAM_CODEC));
+
     private ModDataComponents() {}
 
     public static void register(IEventBus modBus) {

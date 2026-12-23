@@ -9,7 +9,7 @@ import dev.openchannel.radio.RadioNetwork.RadioDevice;
 import dev.openchannel.radio.RadioNetwork.Snapshot;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.Feeder;
-import dev.openchannel.signal.AntennaMode;
+import dev.openchannel.signal.AntennaRole;
 import dev.openchannel.signal.PathLossCache;
 import dev.openchannel.signal.MastLosses;
 import dev.openchannel.signal.BuildingTrace;
@@ -57,15 +57,15 @@ public final class AntennaTests {
     }
 
     private static Antenna mast(double x, int height, Frequency... passes) {
-        return Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, new Vec3(x, 64, 0), height,
+        return Checks.fmMast(UUID.randomUUID(), Level.OVERWORLD, new Vec3(x, 64, 0), height,
                 Set.of(passes), false);
     }
 
     private static List<Antenna> site(double x, int height, Frequency... passes) {
         UUID cabinet = UUID.randomUUID();
         return List.of(
-                moded(mast(x, height, passes).cabledTo(cabinet, Feeder.NONE, 0), AntennaMode.LISTENING),
-                moded(mast(x, height, passes).cabledTo(cabinet, Feeder.NONE, 0), AntennaMode.TRANSMITTING));
+                mast(x, height, passes).cabledTo(cabinet, Feeder.NONE, 0).withRole(AntennaRole.RECEIVES),
+                mast(x, height, passes).cabledTo(cabinet, Feeder.NONE, 0).withRole(AntennaRole.TRANSMITS));
     }
 
     private static List<Antenna> sites(int height, Frequency pass, double... xs) {
@@ -167,9 +167,9 @@ public final class AntennaTests {
 
         List<Antenna> anywhere = new ArrayList<>(site(0, 24, F, OTHER));
         UUID cabinet = UUID.randomUUID();
-        for (AntennaMode half : List.of(AntennaMode.LISTENING, AntennaMode.TRANSMITTING)) {
-            anywhere.add(moded(Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, new Vec3(1000, 64, 0), 24,
-                    Set.of(), true).cabledTo(cabinet, Feeder.NONE, 0), half));
+        for (AntennaRole half : List.of(AntennaRole.RECEIVES, AntennaRole.TRANSMITS)) {
+            anywhere.add(Checks.fmMast(UUID.randomUUID(), Level.OVERWORLD, new Vec3(1000, 64, 0), 24,
+                    Set.of(), true).cabledTo(cabinet, Feeder.NONE, 0).withRole(half));
         }
         Relay anything = relay(anywhere);
         check(helper, anything.bestTo(anything.reachFrom(List.of(speaker), OTHER), listener) > 0.9f,
@@ -184,7 +184,7 @@ public final class AntennaTests {
         int[] limits = {1, 2, 4, 16};
         for (int i = 0; i < limits.length; i++) {
             Relay relay = new Relay(twelve, Level.OVERWORLD, MODEL, PathLosses.NONE,
-                    new Relay.Settings(0.02, 0.08, limits[i], 16.0));
+                    new Relay.Settings(0.02, limits[i], 16.0));
             got[i] = across(twelve, relay);
         }
         for (int i = 1; i < got.length; i++) {
@@ -214,8 +214,8 @@ public final class AntennaTests {
     public static void anAntennaOutlivesItsChunkBeingUnloaded(GameTestHelper helper) {
         AntennaStore store = new AntennaStore();
         BlockPos far = new BlockPos(120_000, 70, -83_000);
-        store.remember(far, "North Ridge", AntennaMode.RELAYING, null, 24, Feeder.NONE, null, false, Set.of(F), false);
-        store.remember(new BlockPos(0, 64, 0), "", AntennaMode.RELAYING, null, 48, Feeder.NONE, null, false, Set.of(), true);
+        store.remember(far, "North Ridge", null, 24, Feeder.NONE, null, false);
+        store.remember(new BlockPos(0, 64, 0), "", null, 48, Feeder.NONE, null, false);
         check(helper, store.size() == 2, "two masts written down");
 
         AntennaStore back = AntennaStore.load(store.save(new CompoundTag(), null), null);
@@ -224,14 +224,11 @@ public final class AntennaTests {
         List<Antenna> antennas = back.antennas(helper.getLevel());
         Antenna distant = antennas.stream().filter(a -> a.mastBlocks() == 24).findFirst().orElseThrow();
         check(helper, near(distant.gainDb(), 15.56, 0.01), "with its mast, so with its reach: " + distant.gainDb());
-        check(helper, distant.passes(F) && !distant.passes(OTHER), "and the frequencies it was set to");
+        check(helper, distant.passes(F) && distant.passes(OTHER), "and no frequency is kept off it");
         check(helper, distant.tip().y == far.getY() + 0.5 + 24, "and the signal still leaves the top of it");
 
-        Antenna open = antennas.stream().filter(a -> a.mastBlocks() == 48).findFirst().orElseThrow();
-        check(helper, open.passes(OTHER), "one set to pass everything still does");
-
         UUID was = distant.id();
-        back.remember(far, "North Ridge", AntennaMode.RELAYING, null, 40, Feeder.NONE, null, false, Set.of(F), false);
+        back.remember(far, "North Ridge", null, 40, Feeder.NONE, null, false);
         Antenna taller = back.antennas(helper.getLevel()).stream()
                 .filter(a -> a.mastBlocks() == 40).findFirst().orElseThrow();
         check(helper, taller.id().equals(was), "building a mast taller keeps it the same antenna");
@@ -245,7 +242,7 @@ public final class AntennaTests {
         BlockPos shrunk = new BlockPos(9, 70, 9);
         BlockPos gone = new BlockPos(13, 70, 13);
         for (BlockPos at : List.of(kept, shrunk, gone)) {
-            store.remember(at, "", AntennaMode.RELAYING, null, 24, Feeder.NONE, null, false, Set.of(F), false);
+            store.remember(at, "", null, 24, Feeder.NONE, null, false);
         }
         check(helper, store.size() == 3, "three to start with");
 
@@ -323,40 +320,47 @@ public final class AntennaTests {
         helper.succeed();
     }
 
-    private static Antenna moded(Antenna antenna, AntennaMode mode) {
-        return new Antenna(antenna.id(), antenna.dimension(), antenna.name(), mode, antenna.controller(),
-                antenna.tip(), antenna.mastBlocks(), antenna.frequencies(), antenna.blocked(),
-                antenna.passesEverything(),
-                antenna.feeder(), antenna.cabled(), antenna.duplexed(), antenna.panels(), antenna.match(),
-                antenna.diplexed(), antenna.fmDipole());
-    }
-
     @GameTest(template = "empty")
-    public static void whatAnAntennaIsSetToDecidesWhatItCarries(GameTestHelper helper) {
+    public static void whatATowerHasConnectedDecidesWhatItCarries(GameTestHelper helper) {
         Antenna middle = mast(10_000, 32, F);
         Vec3 by = new Vec3(0, 70, 0), far = new Vec3(20_000, 70, 0);
 
-        for (AntennaMode cannot : List.of(AntennaMode.OFF, AntennaMode.ENDPOINT, AntennaMode.LISTENING,
-                AntennaMode.TRANSMITTING, AntennaMode.RELAYING)) {
-            check(helper, !relay(between(moded(middle, cannot))).routeTo(List.of(by), F, far).carries(),
-                    "one bare mast set to " + cannot + " joins nothing");
+        for (AntennaRole role : AntennaRole.values()) {
+            check(helper, !relay(between(middle.withRole(role))).routeTo(List.of(by), F, far).carries(),
+                    "one bare mast that is " + role + " joins nothing");
+            check(helper, relay(between(middle.withRole(role).withDuplexer())).routeTo(List.of(by), F, far).carries()
+                    == (role == AntennaRole.BOTH), "with a duplexer it joins the two ends only if it does both: " + role);
         }
-        check(helper, relay(between(middle.withDuplexer())).routeTo(List.of(by), F, far).carries(),
-                "and with a duplexer at its foot the same mast joins the two ends");
 
         Vec3 beside = new Vec3(10_000, 70, 0);
-        Relay local = relay(List.of(moded(middle, AntennaMode.ENDPOINT)));
-        check(helper, local.bestTo(local.reachFrom(List.of(beside), F), beside) > 0f,
-                "an endpoint still serves the radios around it");
-        Relay post = relay(List.of(moded(middle, AntennaMode.LISTENING)));
-        check(helper, post.reachFrom(List.of(beside), F)[0] > 0f,
-                "a listening post does hear a radio beside it: an aerial cannot tell a handheld from a mast");
-        Relay talker = relay(List.of(moded(middle, AntennaMode.TRANSMITTING)));
-        check(helper, talker.reachFrom(List.of(beside), F)[0] == 0f,
-                "a transmit-only aerial hears nothing at all, which is what lets a site relay");
-        Relay dead = relay(List.of(moded(middle, AntennaMode.OFF)));
-        check(helper, dead.bestTo(dead.reachFrom(List.of(beside), F), beside) == 0f,
-                "and one switched off does nothing for anybody");
+        for (AntennaRole role : AntennaRole.values()) {
+            Relay alone = relay(List.of(middle.withRole(role)));
+            float[] reach = alone.reachFrom(List.of(beside), F);
+            check(helper, reach[0] > 0f == role.receives(), role + " hears a radio beside it: " + reach[0]);
+            check(helper, alone.bestTo(reach, beside) > 0f == (role == AntennaRole.BOTH),
+                    role + " hands it back to the radios around it");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aSaveFromWhenTowersHadModesStillLoads(GameTestHelper helper) {
+        AntennaStore store = new AntennaStore();
+        store.remember(new BlockPos(100, 70, 100), "Ridge", null, 24, Feeder.NONE, null, false);
+        CompoundTag saved = store.save(new CompoundTag(), null), old = saved.copy();
+        int marked = 0;
+        for (String key : old.getAllKeys()) {
+            if (!(old.get(key) instanceof net.minecraft.nbt.ListTag list)) continue;
+            for (net.minecraft.nbt.Tag one : list) {
+                if (!(one instanceof CompoundTag tower) || !tower.contains("name")) continue;
+                tower.putString("mode", "OFF");
+                marked++;
+            }
+        }
+        check(helper, marked == 1, "one tower in the old save: " + marked);
+        AntennaStore back = AntennaStore.load(old, null);
+        check(helper, back.size() == 1, "the tower comes back");
+        check(helper, back.save(new CompoundTag(), null).equals(saved), "as it was, without its mode");
         helper.succeed();
     }
 
@@ -382,9 +386,9 @@ public final class AntennaTests {
 
         check(helper, nothing == 0f, "six bare masts carry nothing at all: " + nothing);
         check(helper, near(apart, Math.pow(0.98, hops), 0.02), "six split sites, 2% a hop: " + apart);
-        check(helper, onOneAerial > 0.2f && onOneAerial < 0.4f,
+        check(helper, onOneAerial > 0.3f && onOneAerial < 0.5f,
                 "the same six with duplexers, spaced for masts that do not have them: " + onOneAerial);
-        check(helper, apart - onOneAerial > 0.5f, "which is not a small difference: " + (apart - onOneAerial));
+        check(helper, apart - onOneAerial > 0.4f, "which is not a small difference: " + (apart - onOneAerial));
 
         List<Antenna> closer = new ArrayList<>();
         int needed = 7;
@@ -392,10 +396,10 @@ public final class AntennaTests {
         float properly = across(closer, relay(closer));
         helper.getLevel().getServer().sendSystemMessage(net.minecraft.network.chat.Component.literal(
                 "Eight duplexed masts spaced to suit them: " + properly + " against six split sites at " + apart));
-        check(helper, near(properly, Math.pow(0.92, needed), 0.02),
-                "eight duplexed masts, 8% across seven hops: " + properly);
+        check(helper, near(properly, Math.pow(0.98, needed), 0.02),
+                "eight duplexed masts, 2% a hop like any other: " + properly);
         check(helper, properly > onOneAerial, "closer together it works far better: " + properly);
-        check(helper, apart > properly + 0.2f,
+        check(helper, apart > properly,
                 "and two fewer masts kept apart still beat it: " + apart + " against " + properly);
 
         Antenna plain = mast(0, 32, F), withFilters = mast(0, 32, F).withDuplexer();
@@ -431,9 +435,9 @@ public final class AntennaTests {
         Relay.Route route = relay.routeTo(List.of(new Vec3(0, 70, 0)), F, new Vec3(4000, 70, 0));
 
         check(helper, route.carries(), "it gets there");
-        check(helper, route.through().size() == 5, "through five aerials: " + route.through().size());
+        check(helper, route.through().size() == 6, "in and out of three sites, six aerials: " + route.through().size());
         check(helper, route.through().get(0).controller().x == 0, "starting at the near one");
-        check(helper, route.through().get(4).controller().x == 4000, "and ending at the far one");
+        check(helper, route.through().get(5).controller().x == 4000, "and ending at the far one");
         check(helper, near(route.quality(), relay.bestTo(relay.reachFrom(List.of(new Vec3(0, 70, 0)), F),
                 new Vec3(4000, 70, 0)), 0.0001), "and saying the same as the chain itself does");
 
@@ -536,7 +540,7 @@ public final class AntennaTests {
         List<Antenna> now = new java.util.ArrayList<>(was);
         for (int k : new int[]{3, 17}) {
             Antenna old = was.get(k);
-            now.set(k, Antenna.upright(old.id(), Level.OVERWORLD, old.controller().add(900, 30, 400), old.mastBlocks(),
+            now.set(k, Checks.fmMast(old.id(), Level.OVERWORLD, old.controller().add(900, 30, 400), old.mastBlocks(),
                     Set.of(F), false));
         }
         Relay partly = before.updated(now, java.util.Set.of());
@@ -574,7 +578,7 @@ public final class AntennaTests {
     }
 
     private static Antenna shifted(Antenna antenna, double east) {
-        return new Antenna(antenna.id(), antenna.dimension(), antenna.name(), antenna.mode(),
+        return new Antenna(antenna.id(), antenna.dimension(), antenna.name(), antenna.role(),
                 antenna.controller().add(east, 0, 0),
                 antenna.tip().add(east, 0, 0), antenna.mastBlocks(), antenna.frequencies(), antenna.blocked(),
                 antenna.passesEverything(), antenna.feeder(), antenna.cabled(), antenna.duplexed(), antenna.panels(),
@@ -605,16 +609,16 @@ public final class AntennaTests {
 
     @GameTest(template = "empty")
     public static void cableTakesBackSomeOfWhatHeightBought(GameTestHelper helper) {
-        Antenna thin = Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, new Vec3(0, 64, 0), 24,
+        Antenna thin = Checks.fmMast(UUID.randomUUID(), Level.OVERWORLD, new Vec3(0, 64, 0), 24,
                 Set.of(F), true, Feeder.THIN);
         check(helper, near(thin.grossGainDb(), 15.563, 0.01), "the height is worth 15.6 dB: " + thin.grossGainDb());
         check(helper, near(thin.feedlineDb(), 6.504, 0.01), "the cable costs 6.5 of it: " + thin.feedlineDb());
         check(helper, near(thin.gainDb(), 9.059, 0.01), "leaving 9.1 dB: " + thin.gainDb());
 
-        Antenna hardline = Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, new Vec3(0, 64, 0), 24,
+        Antenna hardline = Checks.fmMast(UUID.randomUUID(), Level.OVERWORLD, new Vec3(0, 64, 0), 24,
                 Set.of(F), true, Feeder.HARDLINE);
         check(helper, hardline.gainDb() > thin.gainDb(), "better cable is worth more at the same height");
-        check(helper, Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, new Vec3(0, 64, 0), 24,
+        check(helper, Checks.fmMast(UUID.randomUUID(), Level.OVERWORLD, new Vec3(0, 64, 0), 24,
                 Set.of(F), true).gainDb() > hardline.gainDb(), "and no feeder at all is worth more still");
         helper.succeed();
     }
@@ -626,9 +630,9 @@ public final class AntennaTests {
     @GameTest(template = "empty")
     public static void betterCableCarriesAPairFurther(GameTestHelper helper) {
         SignalModel signal = SignalModel.forRange(256, 12);
-        double thin = Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, Vec3.ZERO, 24, Set.of(F), true,
+        double thin = Checks.fmMast(UUID.randomUUID(), Level.OVERWORLD, Vec3.ZERO, 24, Set.of(F), true,
                 Feeder.THIN).fullQualityBlocks(signal);
-        double hardline = Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, Vec3.ZERO, 24, Set.of(F), true,
+        double hardline = Checks.fmMast(UUID.randomUUID(), Level.OVERWORLD, Vec3.ZERO, 24, Set.of(F), true,
                 Feeder.HARDLINE).fullQualityBlocks(signal);
         OpenChannel.LOGGER.info("A pair of 24-block masts holds full quality to {} blocks on thin cable and {} on "
                 + "hardline", Math.round(thin), Math.round(hardline));

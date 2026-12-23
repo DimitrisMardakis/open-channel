@@ -1,7 +1,5 @@
 package dev.openchannel.network;
 
-import dev.openchannel.radio.ControllerView;
-
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -9,7 +7,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 public final class ModNetwork {
-    private static final String PROTOCOL_VERSION = "14";
+    private static final String PROTOCOL_VERSION = "26";
 
     private ModNetwork() {}
 
@@ -18,19 +16,16 @@ public final class ModNetwork {
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> {
             java.util.UUID id = event.getEntity().getUUID();
             RadioPayloads.RATE_LIMITER.forget(id);
-            ControllerPayloads.RATE_LIMITER.forget(id);
-            TransmitterPayloads.RATE_LIMITER.forget(id);
-            dev.openchannel.radio.ControllerWindow.close(id);
+            ControlPayload.RATE_LIMITER.forget(id);
         });
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             RadioPayloads.RATE_LIMITER.clear();
-            ControllerPayloads.RATE_LIMITER.clear();
-            TransmitterPayloads.RATE_LIMITER.clear();
-            dev.openchannel.radio.ControllerWindow.clear();
+            ControlPayload.RATE_LIMITER.clear();
         });
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
+        dev.openchannel.draft.DraftPayloads.register(event.registrar(PROTOCOL_VERSION));
         event.registrar(PROTOCOL_VERSION)
                 .playToServer(RadioPayloads.SetFrequency.TYPE, RadioPayloads.SetFrequency.STREAM_CODEC,
                         RadioPayloads.SetFrequency::handle)
@@ -41,6 +36,11 @@ public final class ModNetwork {
                         RadioPayloads.NextPreset::handle)
                 .playToServer(RadioPayloads.SetPower.TYPE, RadioPayloads.SetPower.STREAM_CODEC,
                         RadioPayloads.SetPower::handle)
+                .playToServer(RadioPayloads.SetCode.TYPE, RadioPayloads.SetCode.STREAM_CODEC, RadioPayloads.SetCode::handle)
+                .playToServer(RadioPayloads.AskCode.TYPE, RadioPayloads.AskCode.STREAM_CODEC, RadioPayloads.AskCode::handle)
+                .playToClient(RadioPayloads.ShowCode.TYPE, RadioPayloads.ShowCode.STREAM_CODEC,
+                        RadioPayloads.ShowCode::handle)
+                .playToClient(WheelsPayload.TYPE, WheelsPayload.STREAM_CODEC, WheelsPayload::handle)
                 .playToClient(SignalPayload.TYPE, SignalPayload.STREAM_CODEC, SignalPayload::handle)
                 .playToServer(dev.openchannel.station.StationPayloads.Apply.TYPE,
                         dev.openchannel.station.StationPayloads.Apply.STREAM_CODEC,
@@ -68,34 +68,9 @@ public final class ModNetwork {
                 .playToClient(SignalPitchPayload.TYPE, SignalPitchPayload.STREAM_CODEC, SignalPitchPayload::handle)
                 .playToClient(SignalAudioPayload.TYPE, SignalAudioPayload.STREAM_CODEC, SignalAudioPayload::handle)
                 .playToClient(SignalFilterPayload.TYPE, SignalFilterPayload.STREAM_CODEC, SignalFilterPayload::handle)
-                .playToServer(ControllerPayloads.SetMode.TYPE, ControllerPayloads.SetMode.STREAM_CODEC,
-                        ControllerPayloads.SetMode::handle)
-                .playToServer(ControllerPayloads.Rename.TYPE, ControllerPayloads.Rename.STREAM_CODEC,
-                        ControllerPayloads.Rename::handle)
-                .playToServer(ControllerPayloads.PutFrequency.TYPE, ControllerPayloads.PutFrequency.STREAM_CODEC,
-                        ControllerPayloads.PutFrequency::handle)
-                .playToServer(ControllerPayloads.RemoveFrequency.TYPE,
-                        ControllerPayloads.RemoveFrequency.STREAM_CODEC, ControllerPayloads.RemoveFrequency::handle)
-                .playToServer(ControllerPayloads.BlockFrequency.TYPE, ControllerPayloads.BlockFrequency.STREAM_CODEC,
-                        ControllerPayloads.BlockFrequency::handle)
-                .playToServer(ControllerPayloads.SetEverything.TYPE, ControllerPayloads.SetEverything.STREAM_CODEC,
-                        ControllerPayloads.SetEverything::handle)
-                .playToServer(ControllerPayloads.SetKey.TYPE, ControllerPayloads.SetKey.STREAM_CODEC,
-                        ControllerPayloads.SetKey::handle)
-                .playToServer(ControllerPayloads.SetLocked.TYPE, ControllerPayloads.SetLocked.STREAM_CODEC,
-                        ControllerPayloads.SetLocked::handle)
-                .playToServer(ControllerPayloads.CheckStructure.TYPE, ControllerPayloads.CheckStructure.STREAM_CODEC,
-                        ControllerPayloads.CheckStructure::handle)
-                .playToServer(ControllerPayloads.CloseWindow.TYPE, ControllerPayloads.CloseWindow.STREAM_CODEC,
-                        ControllerPayloads.CloseWindow::handle)
-                .playToClient(ControllerView.TYPE, ControllerView.STREAM_CODEC, ControllerView::handle)
-                .playToServer(TransmitterPayloads.Open.TYPE, TransmitterPayloads.Open.STREAM_CODEC,
-                        TransmitterPayloads.Open::handle)
-                .playToServer(TransmitterPayloads.Bind.TYPE, TransmitterPayloads.Bind.STREAM_CODEC,
-                        TransmitterPayloads.Bind::handle)
-                .playToServer(TransmitterPayloads.Clear.TYPE, TransmitterPayloads.Clear.STREAM_CODEC,
-                        TransmitterPayloads.Clear::handle)
-                .playToClient(TransmitterPayloads.View.TYPE, TransmitterPayloads.View.STREAM_CODEC,
-                        TransmitterPayloads.View::handle);
+                .playToClient(LampPayload.TYPE, LampPayload.STREAM_CODEC, LampPayload::handle)
+                .playToServer(ControlPayload.TYPE, ControlPayload.STREAM_CODEC, ControlPayload::handle)
+                .playToClient(ReadoutPayload.TYPE, ReadoutPayload.STREAM_CODEC, ReadoutPayload::handle)
+                .playToServer(LabelPayload.TYPE, LabelPayload.STREAM_CODEC, LabelPayload::handle);
     }
 }

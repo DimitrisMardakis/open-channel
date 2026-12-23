@@ -40,6 +40,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -49,7 +50,13 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class RadioNetwork {
     public record RadioDevice(UUID id, @Nullable UUID holder, ResourceKey<Level> dimension, Vec3 position,
-                              Frequency frequency, boolean transmits, boolean receives, double gainDb, Vec3 velocity) {
+                              Frequency frequency, boolean transmits, boolean receives, double gainDb, Vec3 velocity,
+                              ScrambleCode code) {
+        public RadioDevice(UUID id, @Nullable UUID holder, ResourceKey<Level> dimension, Vec3 position,
+                           Frequency frequency, boolean transmits, boolean receives, double gainDb, Vec3 velocity) {
+            this(id, holder, dimension, position, frequency, transmits, receives, gainDb, velocity, ScrambleCode.NONE);
+        }
+
         public RadioDevice(UUID id, @Nullable UUID holder, ResourceKey<Level> dimension, Vec3 position,
                            Frequency frequency, boolean transmits, boolean receives, double gainDb) {
             this(id, holder, dimension, position, frequency, transmits, receives, gainDb, Vec3.ZERO);
@@ -61,7 +68,13 @@ public final class RadioNetwork {
         }
 
         public RadioDevice at(Vec3 position) {
-            return new RadioDevice(id, holder, dimension, position, frequency, transmits, receives, gainDb, velocity);
+            return new RadioDevice(id, holder, dimension, position, frequency, transmits, receives, gainDb, velocity,
+                    code);
+        }
+
+        public RadioDevice withCode(ScrambleCode code) {
+            return new RadioDevice(id, holder, dimension, position, frequency, transmits, receives, gainDb, velocity,
+                    code);
         }
 
         public double gainDb() {
@@ -71,13 +84,27 @@ public final class RadioNetwork {
 
     public record Listener(UUID player, ResourceKey<Level> dimension, Vec3 position) {}
 
-    public record Link(RadioDevice receiver, float quality, float pitch, List<AudioStep> audio) {
+    public record Link(RadioDevice receiver, float quality, float pitch, List<AudioStep> audio, float spareDb,
+                       ScrambleCode code) {
         public Link {
             audio = List.copyOf(audio);
         }
 
+        public Link(RadioDevice receiver, float quality, float pitch, List<AudioStep> audio, float spareDb) {
+            this(receiver, quality, pitch, audio, spareDb, ScrambleCode.NONE);
+        }
+
+        public boolean garbled() {
+            return !receiver.code().opens(code);
+        }
+
+        public static Link better(Link a, Link b) {
+            if (a.garbled() != b.garbled()) return a.garbled() ? b : a;
+            return a.quality() >= b.quality() ? a : b;
+        }
+
         public Link(RadioDevice receiver, float quality, float pitch) {
-            this(receiver, quality, pitch, List.of());
+            this(receiver, quality, pitch, List.of(), 0f);
         }
 
         public Link(RadioDevice receiver, float quality) {
@@ -88,17 +115,17 @@ public final class RadioNetwork {
     public record Snapshot(Map<UUID, RadioDevice> byId, Map<Frequency, List<RadioDevice>> byFrequency,
                            Map<UUID, List<RadioDevice>> byHolder, List<Listener> listeners, SignalModel signal,
                            LinkLosses losses, Map<ResourceKey<Level>, Relay> relays,
-                           Map<UUID, Relay.Reach> reachCache) {
+                           Map<UUID, Relay.Reach> reachCache, Map<Repeaters.Output, List<Link>> repeaterCache) {
         public static final Snapshot EMPTY = new Snapshot(Map.of(), Map.of(), Map.of(), List.of(),
                 SignalModel.forRange(0, SignalModel.DEFAULT_CLEAR_MARGIN_DB), LinkLosses.NONE, Map.of(),
-                new ConcurrentHashMap<>());
+                new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
 
         public Snapshot withRelays(Map<ResourceKey<Level>, Relay> relays) {
             return new Snapshot(byId, byFrequency, byHolder, listeners, signal, losses, Map.copyOf(relays),
-                    new ConcurrentHashMap<>());
+                    new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
         }
 
-        private Relay.Reach reachOf(RadioDevice from, Relay relay) {
+        Relay.Reach reachOf(RadioDevice from, Relay relay) {
             return reachCache.computeIfAbsent(from.id(), id -> relay.reachWithPath(List.of(from.position()),
                     from.frequency(), mast -> losses.entryLossDb(from, mast) - from.gainDb()));
         }
@@ -133,18 +160,17 @@ public final class RadioNetwork {
             byFrequency.replaceAll((frequency, list) -> List.copyOf(list));
             byHolder.replaceAll((holder, list) -> List.copyOf(list));
             return new Snapshot(Map.copyOf(byId), Map.copyOf(byFrequency), Map.copyOf(byHolder),
-                    List.copyOf(listeners), signal, losses, Map.of(), new ConcurrentHashMap<>());
+                    List.copyOf(listeners), signal, losses, Map.of(), new ConcurrentHashMap<>(),
+                    new ConcurrentHashMap<>());
         }
 
         public List<Link> linksOf(UUID speaker) {
-            record LinkQuality(float quality, float pitch, List<AudioStep> audio) {}
-
             List<RadioDevice> transmitters = byHolder.getOrDefault(speaker, List.of());
             if (transmitters.isEmpty()) return List.of();
             long now = System.currentTimeMillis();
             Map<Frequency, List<RadioDevice>> active = new HashMap<>();
 
-            Map<RadioDevice, LinkQuality> best = new HashMap<>();
+            Map<RadioDevice, Link> best = new IdentityHashMap<>();
             for (RadioDevice from : transmitters) {
                 if (!from.transmits()) continue;
                 List<RadioDevice> activeOnFrequency = signal.physical()
@@ -161,12 +187,12 @@ public final class RadioNetwork {
                     if (!to.receives()) continue;
                     if (speaker.equals(to.holder())) continue;
                     if (!to.dimension().equals(from.dimension())) continue;
-                    float quality = directQuality(from, to, activeOnFrequency);
-                    if (quality > 0f) {
+                    Direct direct = direct(from, to, activeOnFrequency);
+                    if (direct.quality() > 0f) {
                         float pitch = RadioDoppler.audioPitch(from.position(), from.velocity(), to.position(),
                                 to.velocity(), dev.openchannel.config.OpenChannelConfig.audioPitchExaggeration());
-                        best.merge(to, new LinkQuality(quality, pitch, List.of()),
-                                (a, b) -> a.quality() >= b.quality() ? a : b);
+                        best.merge(to, new Link(to, direct.quality(), pitch, List.of(), direct.spareDb(), from.code()),
+                                Link::better);
                     }
                 }
 
@@ -185,44 +211,36 @@ public final class RadioNetwork {
                             float pitch = RadioDoppler.audioPitch(from.position(), from.velocity(), to.position(),
                                     to.velocity(), dev.openchannel.config.OpenChannelConfig.audioPitchExaggeration())
                                     * sites.pitch();
-                            best.merge(to, new LinkQuality(arrival.quality(), pitch, sites.audio()),
-                                    (a, b) -> a.quality() >= b.quality() ? a : b);
+                            best.merge(to, new Link(to, arrival.quality(), pitch, sites.audio(), arrival.spareDb(),
+                                    from.code()), Link::better);
                         }
                     }
-                    for (SiteCircuits.Translator translator : relay.circuits().translators()) {
-                        if (!translator.hears().equals(from.frequency())) continue;
-                        float heard = reach.at(relay.indexOf(translator.listensOn()));
-                        if (heard <= 0f) continue;
-                        Relay.Reach onward = relay.reachFromAntennasWithPath(Set.of(translator.sendsFrom()),
-                                translator.sends(), 0.0);
-                        for (RadioDevice to : byFrequency.getOrDefault(translator.sends(), List.of())) {
-                            if (!to.receives() || speaker.equals(to.holder())) continue;
-                            if (!to.dimension().equals(from.dimension())) continue;
-                            Relay.Arrival arrival = relay.bestArrival(onward, to.position(),
-                                    mast -> losses.entryLossDb(to, mast) - to.gainDb(), translator.sends());
-                            float quality = heard * arrival.quality();
-                            if (quality <= 0f) continue;
-                            SiteCircuits.Effect sites = relay.circuits().across(arrival.hops(), translator.sends(),
-                                    signal);
-                            List<AudioStep> audio = new ArrayList<>(translator.audio());
-                            audio.addAll(sites.audio());
-                            best.merge(to, new LinkQuality(quality, sites.pitch() * translator.pitch(), audio),
-                                    (a, b) -> a.quality() >= b.quality() ? a : b);
+                    for (Repeaters.Carry<UUID> carry : Repeaters.carry(relay, List.of(new Repeaters.Start<>(speaker,
+                            from.frequency(), reach, 1f, List.of(), from.code())))) {
+                        for (Link link : Repeaters.links(this, relay, from.dimension(), carry)) {
+                            if (speaker.equals(link.receiver().holder())) continue;
+                            best.merge(link.receiver(), link, Link::better);
                         }
                     }
                 }
             }
-            List<Link> links = new ArrayList<>(best.size());
-            best.forEach((device, result) -> links.add(new Link(device, result.quality(), result.pitch(),
-                    result.audio())));
-            return links;
+            return new ArrayList<>(best.values());
         }
 
-        private float directQuality(RadioDevice from, RadioDevice to, List<RadioDevice> activeTransmitters) {
+        private record Direct(float quality, float spareDb) {
+            static final Direct NONE = new Direct(0f, 0f);
+        }
+
+        private Direct direct(float quality, double spareDb) {
+            return new Direct(quality, (float) spareDb);
+        }
+
+        private Direct direct(RadioDevice from, RadioDevice to, List<RadioDevice> activeTransmitters) {
             double loss = losses.lossDb(from, to);
             double gain = from.gainDb() + to.gainDb();
             if (!signal.physical()) {
-                return signal.quality(from.position(), to.position(), loss - gain);
+                return direct(signal.quality(from.position(), to.position(), loss - gain),
+                        signal.marginDb(from.position(), to.position(), loss - gain));
             }
             Frequency frequency = from.frequency();
             double sizeLoss = signal.radioSizeLossDb(frequency);
@@ -243,16 +261,18 @@ public final class RadioNetwork {
                 strongestOther = Math.max(strongestOther, otherPower);
                 interferencePower += Math.pow(10.0, otherPower / 10.0);
             }
-            if (!interfered) return signal.quality(from.position(), to.position(), loss, gain, frequency);
+            double alone = signal.marginDb(from.position(), to.position(), loss, gain, frequency);
+            if (!interfered) return direct(signal.quality(alone, frequency), alone);
             Modulation modulation = signal.modulation(frequency);
             double capture = modulation.captureThresholdDb();
-            if (modulation.captures() && strongestOther > desired + capture) return 0f;
+            if (modulation.captures() && strongestOther > desired + capture) return Direct.NONE;
             if (modulation.captures() && desired >= strongestOther + capture) {
-                return signal.quality(from.position(), to.position(), loss, gain, frequency);
+                return direct(signal.quality(alone, frequency), alone);
             }
             double interferenceDbm = interferencePower <= 0.0 ? Double.NEGATIVE_INFINITY
                     : 10.0 * Math.log10(interferencePower);
-            return signal.qualityWithInterference(desired, interferenceDbm, frequency);
+            double crowded = signal.marginWithInterferenceDb(desired, interferenceDbm, frequency);
+            return direct(signal.quality(crowded, frequency), crowded);
         }
 
         public Set<UUID> listeningPlayersOf(UUID speaker) {
@@ -314,7 +334,6 @@ public final class RadioNetwork {
         long now = System.currentTimeMillis();
         PATH_LOSSES.update(snapshot, worlds, materials, OpenChannelConfig.pathLossSettings(),
                 holder -> SPEAKERS.isActive(holder, now), server.getTickCount());
-        ControllerWindow.tick(server);
         if (server.getTickCount() % 100 == 0) SPEAKERS.prune(now);
         if (server.getTickCount() % 200 == 0) WorldTerrain.flush();
     }
@@ -379,6 +398,7 @@ public final class RadioNetwork {
         RELAYS.clear();
         MAST_LOSSES.clear();
         MotionTracker.clear();
+        Hearing.clear();
     }
 
     public static Snapshot build(Collection<? extends Player> players, FrequencyBand band, int rangeBlocks) {
@@ -406,6 +426,7 @@ public final class RadioNetwork {
         if (!player.isAlive() || player.isSpectator()) return List.of();
 
         List<RadioDevice> devices = new ArrayList<>();
+        MinecraftServer server = player.level().getServer();
         RadioIdentity.forEachRadio(player, stack -> {
             UUID id = stack.get(ModDataComponents.RADIO_ID.get());
             if (id == null || !HandheldRadioItem.isOn(stack)) return;
@@ -413,7 +434,9 @@ public final class RadioNetwork {
             Vec3 eye = SableSupport.project(level, player.getEyePosition());
             Vec3 velocity = MotionTracker.velocity(id, level.dimension(), eye);
             devices.add(new RadioDevice(id, player.getUUID(), level.dimension(), eye,
-                    band.clamp(HandheldRadioItem.storedFrequency(stack)), true, true, 0.0, velocity));
+                    band.clamp(HandheldRadioItem.storedFrequency(stack)), true, true, 0.0, velocity,
+                    server == null ? ScrambleCode.NONE
+                            : ScrambleSeal.of(server).open(stack.get(ModDataComponents.SCRAMBLER_CODE.get()))));
         });
         return devices;
     }

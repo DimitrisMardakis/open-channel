@@ -45,8 +45,6 @@ public final class StationStore extends SavedData {
     private static final String TAG_SITE = "site";
     private static final String TAG_LANDLINE = "landline";
     private static final String TAG_RUN = "run";
-    private static final String TAG_TRANSMITTER = "transmitter";
-    private static final String TAG_TRANSMITTER_BAY = "transmitter_bay";
 
     public static final SavedData.Factory<StationStore> FACTORY =
             new SavedData.Factory<>(StationStore::new, StationStore::load, null);
@@ -76,8 +74,7 @@ public final class StationStore extends SavedData {
                     one.getBoolean(TAG_ON), new Playback(one.getBoolean(TAG_RUNNING), one.getLong(TAG_SINCE),
                             one.getLong(TAG_HELD)), PlayMode.byName(one.getString(TAG_MODE)), one.hasUUID(TAG_SITE) ? new Antenna.Cabled(one.getUUID(TAG_SITE),
                             Feeder.byId(one.getString(TAG_LANDLINE)), one.getInt(TAG_RUN)) : null,
-                    one.contains(TAG_TRANSMITTER) ? new dev.openchannel.rack.circuit.ModuleNode.Id(
-                            BlockPos.of(one.getLong(TAG_TRANSMITTER)), one.getInt(TAG_TRANSMITTER_BAY)) : null);
+                    Station.loadTransmitters(one));
             store.byId.put(station.id(), station);
         }
         ListTag saved = tag.getList(TAG_LINKS, Tag.TAG_COMPOUND);
@@ -111,10 +108,7 @@ public final class StationStore extends SavedData {
                 one.putString(TAG_LANDLINE, station.site().cable().id());
                 one.putInt(TAG_RUN, station.site().runBlocks());
             }
-            if (station.transmitter() != null) {
-                one.putLong(TAG_TRANSMITTER, station.transmitter().rack().asLong());
-                one.putInt(TAG_TRANSMITTER_BAY, station.transmitter().bay());
-            }
+            Station.saveTransmitters(one, station.transmitters());
             list.add(one);
         });
         tag.put(TAG_STATIONS, list);

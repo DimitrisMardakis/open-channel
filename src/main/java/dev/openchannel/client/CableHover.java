@@ -39,7 +39,7 @@ public final class CableHover {
         }
     }
 
-    private static boolean holdingCable(Player player) {
+    static boolean holdingCable(Player player) {
         return player.getMainHandItem().getItem() instanceof PatchCableItem
                 || player.getOffhandItem().getItem() instanceof PatchCableItem;
     }

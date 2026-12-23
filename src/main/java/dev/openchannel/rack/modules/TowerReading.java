@@ -1,0 +1,125 @@
+package dev.openchannel.rack.modules;
+
+import dev.openchannel.block.AntennaBaseBlockEntity;
+import dev.openchannel.block.PanelAim;
+import dev.openchannel.block.PanelBlock;
+import dev.openchannel.rack.RackModuleStore;
+import dev.openchannel.rack.circuit.ModuleNode;
+import dev.openchannel.radio.AntennaStore;
+import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.AntennaRole;
+import dev.openchannel.signal.AntennaSize;
+import dev.openchannel.signal.CombinerLoss;
+import dev.openchannel.signal.FmDipole;
+import dev.openchannel.signal.TowerClash;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+public record TowerReading(@Nullable BlockPos bound, @Nullable AntennaStore.Snapshot tower, AntennaRole role,
+                           int combined, List<Integer> branchCombined, TowerClash clash, FmDipole dipole,
+                           boolean onSite, boolean leftOff, boolean powered) {
+    public static final int PAGES = 2;
+    private static final int MOST_AIMS = 4;
+    private static final String KEY = "screen.openchannel.landline_rack_";
+
+    public static TowerReading of(ServerLevel level, ModuleNode.Id id, ItemStack stack) {
+        AntennaStore store = AntennaStore.of(level);
+        RackModuleStore racks = RackModuleStore.of(level);
+        BlockPos bound = LandlineRack.bound(stack);
+        AntennaStore.Snapshot tower = bound == null ? null : store.snapshotOf(bound);
+        if (tower == null) {
+            return new TowerReading(bound, null, AntennaRole.NOTHING, 0, List.of(), TowerClash.NONE, FmDipole.WORKS,
+                    false, false, true);
+        }
+        UUID site = racks.siteOf(id.rack());
+        boolean onSite = tower.cabled() != null && tower.cabled().siteId().equals(site);
+        return new TowerReading(bound, tower, racks.roles().getOrDefault(bound, AntennaRole.NOTHING),
+                store.combinedAt(bound), store.branchesAt(bound).stream().map(Antenna.Branch::combined).toList(),
+                racks.clashes().getOrDefault(bound, TowerClash.NONE), dipoleOf(level, id, tower), onSite,
+                onSite && store.leftOffSite(level, bound), store.powered(bound));
+    }
+
+    private static FmDipole dipoleOf(ServerLevel level, ModuleNode.Id landlineRack, AntennaStore.Snapshot tower) {
+        if (tower.hasTopElement() || !RackModuleStore.of(level).usesFm(landlineRack)) return FmDipole.WORKS;
+        return level.isLoaded(tower.at()) && level.getBlockEntity(tower.at()) instanceof AntennaBaseBlockEntity antenna
+                ? antenna.dipole() : FmDipole.MISSING;
+    }
+
+    public String name() {
+        return tower == null ? "" : tower.name();
+    }
+
+    @Nullable
+    public Component warning() {
+        if (bound == null) return Component.translatable(KEY + "unbound");
+        if (tower == null) return Component.translatable(KEY + "bound_gone");
+        if (!onSite) return Component.translatable(KEY + "bound_offsite");
+        if (!powered) return Component.translatable(KEY + "no_power");
+        if (leftOff) return Component.translatable(KEY + "left_off");
+        if (dipole != FmDipole.WORKS) return Component.translatable(dipole.translationKey());
+        return clash != TowerClash.NONE ? Component.translatable(clash.translationKey()) : null;
+    }
+
+    public List<Component> lines(int page) {
+        List<Component> out = new ArrayList<>();
+        out.add(Component.literal(name()));
+        Component warning = warning();
+        if (warning != null) out.add(warning.copy().withStyle(ChatFormatting.RED));
+        if (tower == null) return out;
+        if (Math.floorMod(page, PAGES) == 0) {
+            out.add(Component.translatable(KEY + "tower", Integer.toString(tower.mastBlocks()),
+                    Component.translatable(tower.feeder().translationKey())));
+            out.add(Component.translatable(KEY + "best_am", Long.toString(AntennaSize.bestKilohertz(tower.mastBlocks()))));
+            out.add(topElement(tower));
+        } else {
+            out.add(roleLine());
+            if (tower.cabled() != null) {
+                out.add(Component.translatable(KEY + "coax",
+                        Component.translatable(tower.cabled().cable().translationKey()), Integer.toString(tower.cabled().runBlocks())));
+            }
+        }
+        return out;
+    }
+
+    private static Component topElement(AntennaStore.Snapshot tower) {
+        if (tower.panels().isEmpty()) return Component.translatable(KEY + (tower.fmDipole() ? "fm_dipole" : "fm_none"));
+        int many = tower.panels().size();
+        List<String> aims = tower.panels().stream().map(PanelAim::bearingOf).sorted().map(PanelBlock::degrees)
+                .distinct().map(bearing -> bearing + "\u00b0").toList();
+        if (aims.size() > MOST_AIMS) return Component.translatable(KEY + "fm_many_panels", Integer.toString(many));
+        return Component.translatable(KEY + (many == 1 ? "fm_panel" : "fm_panels"),
+                aims.stream().collect(Collectors.joining(", ")), Integer.toString(many));
+    }
+
+    private Component roleLine() {
+        Component doing = Component.translatable(role.translationKey());
+        if (branchCombined.size() == 2 && branchCombined.getFirst() + branchCombined.getLast() > 0) {
+            return branchLine(doing, branchCombined.getFirst(), branchCombined.getLast());
+        }
+        if (combined == 0) return doing;
+        return Component.translatable(KEY + (combined == 1 ? "combiner_one" : "combiner"), doing, Integer.toString(combined),
+                lost(combined));
+    }
+
+    private static Component branchLine(Component doing, int a, int b) {
+        if (a > 0 && b > 0) {
+            return Component.translatable(KEY + "combiner_branches", doing, lost(a), lost(b));
+        }
+        int inputs = Math.max(a, b);
+        return Component.translatable(KEY + (inputs == 1 ? "combiner_branch_one" : "combiner_branch"), doing,
+                a > 0 ? "A" : "B", Integer.toString(inputs), lost(inputs));
+    }
+
+    private static String lost(int inputs) {
+        return Long.toString(Math.round(CombinerLoss.lossDb(inputs)));
+    }
+}

@@ -1,5 +1,6 @@
 package dev.openchannel.block;
 
+import java.util.function.Predicate;
 import dev.openchannel.compat.PowerGridSupport;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.Feeder;
@@ -22,19 +23,26 @@ import java.util.Set;
 public final class Landline {
     private Landline() {}
 
+    public record Reach(BlockPos at, Feeder worst, int run) {}
+
     @Nullable
-    public static Antenna.Cabled traceFrom(LevelReader level, ResourceKey<Level> dimension, BlockPos controller) {
+    public static Antenna.Cabled traceFrom(LevelReader level, ResourceKey<Level> dimension, BlockPos from) {
+        Reach found = reach(level, from, at -> level.getBlockState(at).getBlock() instanceof MainframeBlock);
+        if (found == null) return overCable(level, dimension, from);
+        return new Antenna.Cabled(MainframeBlock.siteIdAt(dimension, found.at()), found.worst(), found.run());
+    }
+
+    @Nullable
+    public static Reach reach(LevelReader level, BlockPos from, Predicate<BlockPos> wanted) {
         for (Direction side : Direction.values()) {
-            BlockPos beside = controller.relative(side);
-            if (level.getBlockState(beside).getBlock() instanceof MainframeBlock) {
-                return new Antenna.Cabled(MainframeBlock.siteIdAt(dimension, beside), Feeder.NONE, 0);
-            }
+            BlockPos beside = from.relative(side);
+            if (wanted.test(beside)) return new Reach(beside, Feeder.NONE, 0);
         }
 
         Map<BlockPos, Step> seen = new HashMap<>();
         Deque<BlockPos> queue = new ArrayDeque<>();
         for (Direction side : Direction.values()) {
-            BlockPos beside = controller.relative(side);
+            BlockPos beside = from.relative(side);
             if (level.getBlockState(beside).getBlock() instanceof LandlineBlock cable) {
                 seen.putIfAbsent(beside, new Step(1, cable.cable()));
                 queue.add(beside);
@@ -46,9 +54,7 @@ public final class Landline {
             Step step = seen.get(at);
             for (Direction side : Direction.values()) {
                 BlockPos next = at.relative(side);
-                if (level.getBlockState(next).getBlock() instanceof MainframeBlock) {
-                    return new Antenna.Cabled(MainframeBlock.siteIdAt(dimension, next), step.worst(), step.run());
-                }
+                if (wanted.test(next)) return new Reach(next, step.worst(), step.run());
                 if (step.run() >= Antenna.Cabled.MOST_RUN_BLOCKS) continue;
                 if (!(level.getBlockState(next).getBlock() instanceof LandlineBlock cable)) continue;
                 Step onward = new Step(step.run() + 1, step.worst().orWorse(cable.cable()));
@@ -61,14 +67,14 @@ public final class Landline {
                 queue.add(next);
             }
         }
-        return overCable(level, dimension, controller);
+        return null;
     }
 
     @Nullable
-    private static Antenna.Cabled overCable(LevelReader level, ResourceKey<Level> dimension, BlockPos controller) {
+    private static Antenna.Cabled overCable(LevelReader level, ResourceKey<Level> dimension, BlockPos from) {
         if (!(level instanceof ServerLevel server) || !PowerGridSupport.isEnabled()) return null;
         BlockPos best = null;
-        for (BlockPos at : PowerGridSupport.wiredTo(server, Set.of(controller))) {
+        for (BlockPos at : PowerGridSupport.wiredTo(server, Set.of(from))) {
             BlockPos mainframe = level.getBlockState(at).getBlock() instanceof MainframeBlock ? at
                     : level.getBlockEntity(at) instanceof RackBlockEntity rack ? rack.siteMainframe()
                     : null;

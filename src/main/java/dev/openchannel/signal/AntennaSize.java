@@ -8,6 +8,7 @@ public final class AntennaSize {
     public static final double QUARTER_WAVE_HERTZ = 1_000_000.0;
     public static final double RADIO_BLOCKS = 0.5;
     public static final double LEAST_BLOCKS = 1.0;
+    public static final double WRONG_HEIGHT_DB_PER_DECADE = 60.0;
 
     private AntennaSize() {}
 
@@ -19,6 +20,10 @@ public final class AntennaSize {
     public static double resonantHertz(int mastBlocks) {
         if (mastBlocks <= 0) return 0.0;
         return QUARTER_WAVE_BLOCKS * QUARTER_WAVE_HERTZ / mastBlocks;
+    }
+
+    public static long bestKilohertz(int mastBlocks) {
+        return Math.round(resonantHertz(mastBlocks) / 10_000.0) * 10;
     }
 
     public static double lossDb(double heightBlocks, @Nullable Frequency frequency) {
@@ -33,6 +38,9 @@ public final class AntennaSize {
     }
 
     public static double mastLossDb(int mastBlocks, @Nullable Frequency frequency) {
-        return lossDb(Math.max(LEAST_BLOCKS, mastBlocks), frequency);
+        double height = Math.max(LEAST_BLOCKS, mastBlocks);
+        double quarter = quarterWaveBlocks(frequency);
+        if (!AntennaMatching.mediumWave(frequency)) return lossDb(height, frequency);
+        return WRONG_HEIGHT_DB_PER_DECADE * Math.abs(Math.log10(height / quarter));
     }
 }

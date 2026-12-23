@@ -10,11 +10,12 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-public record Antenna(UUID id, ResourceKey<Level> dimension, String name, AntennaMode mode, Vec3 controller,
+public record Antenna(UUID id, ResourceKey<Level> dimension, String name, AntennaRole role, Vec3 controller,
                       Vec3 tip, int mastBlocks, Set<Frequency> frequencies, Set<Frequency> blocked,
                       boolean passesEverything,
                       Feeder feeder, @Nullable Cabled cabled, boolean duplexed, List<Panel> panels,
-                      AntennaMatch match, boolean diplexed, boolean fmDipole) {
+                      AntennaMatch match, boolean diplexed, boolean fmDipole, List<Frequency> tuning,
+                      List<Branch> branches, int combined) {
     private static final Vec3 UP = new Vec3(0, 1, 0);
 
     public record Panel(Vec3 boresight) {
@@ -50,6 +51,23 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
             return cable.lossDb(runBlocks);
         }
     }
+
+    public record Branch(AntennaMatch match, @Nullable Frequency tuned, int combined, Set<Frequency> carries) {
+        public Branch {
+            match = match == null ? AntennaMatch.NONE : match;
+            combined = Math.max(0, combined);
+            carries = carries == null ? Set.of() : Set.copyOf(carries);
+        }
+
+        public Branch(AntennaMatch match, @Nullable Frequency tuned) {
+            this(match, tuned, 0, Set.of());
+        }
+
+        private double centerHertz() {
+            return AntennaMatching.mediumWave(tuned) ? tuned.hertz() : 0.0;
+        }
+    }
+
     public static final int BASE_MAST = 4;
     public static final double DB_PER_DOUBLING = 20 * Math.log10(2);
 
@@ -58,40 +76,92 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
         frequencies = Set.copyOf(frequencies);
         blocked = blocked == null ? Set.of() : Set.copyOf(blocked);
         name = name == null ? "" : name;
-        mode = mode == null ? AntennaMode.RELAYING : mode;
+        role = role == null ? AntennaRole.BOTH : role;
         feeder = feeder == null ? Feeder.NONE : feeder;
         panels = panels == null ? List.of() : List.copyOf(panels);
         match = match == null ? AntennaMatch.NONE : match;
+        tuning = tuning == null ? List.of() : List.copyOf(tuning);
+        branches = branches == null ? List.of() : List.copyOf(branches);
+        combined = Math.max(0, combined);
+    }
+
+    public Antenna(UUID id, ResourceKey<Level> dimension, String name, AntennaRole role, Vec3 controller, Vec3 tip,
+                   int mastBlocks, Set<Frequency> frequencies, Set<Frequency> blocked, boolean passesEverything,
+                   Feeder feeder, @Nullable Cabled cabled, boolean duplexed, List<Panel> panels, AntennaMatch match,
+                   boolean diplexed, boolean fmDipole) {
+        this(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked, passesEverything, feeder,
+                cabled, duplexed, panels, match, diplexed, fmDipole, List.of(), List.of(), 0);
+    }
+
+    public Antenna withRole(AntennaRole role) {
+        return role == this.role ? this : new Antenna(id, dimension, name, role, controller, tip, mastBlocks,
+                frequencies, blocked, passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole,
+                tuning, branches, combined);
+    }
+
+    @Nullable
+    public Frequency tuned() {
+        return tuning.isEmpty() ? null : tuning.getFirst();
+    }
+
+    public Antenna tunedTo(Frequency... frequencies) {
+        return tunedTo(List.of(frequencies));
+    }
+
+    public Antenna tunedTo(List<Frequency> tuning) {
+        return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
+                passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches,
+                combined);
     }
 
     public Antenna cabledTo(UUID siteId, Feeder cable, int runBlocks) {
-        return new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies, blocked, passesEverything,
-                feeder, new Cabled(siteId, cable, runBlocks), duplexed, panels, match, diplexed, fmDipole);
+        return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked, passesEverything,
+                feeder, new Cabled(siteId, cable, runBlocks), duplexed, panels, match, diplexed, fmDipole, tuning, branches,
+                combined);
     }
 
     public Antenna withPanels(List<Panel> panels) {
-        return new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies, blocked, passesEverything,
-                feeder, cabled, duplexed, panels, match, diplexed, fmDipole);
+        return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked, passesEverything,
+                feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches, combined);
     }
 
     public Antenna withDuplexer() {
-        return duplexed ? this : new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies, blocked,
-                passesEverything, feeder, cabled, true, panels, match, diplexed, fmDipole);
+        return duplexed ? this : new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
+                passesEverything, feeder, cabled, true, panels, match, diplexed, fmDipole, tuning, branches, combined);
     }
 
     public Antenna withMatch(AntennaMatch match) {
-        return new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies, blocked,
-                passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole);
+        return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
+                passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches,
+                combined);
     }
 
     public Antenna withDiplexer() {
-        return diplexed ? this : new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies,
-                blocked, passesEverything, feeder, cabled, duplexed, panels, match, true, fmDipole);
+        return diplexed ? this : new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies,
+                blocked, passesEverything, feeder, cabled, duplexed, panels, match, true, fmDipole, tuning, branches,
+                combined);
+    }
+
+    public Antenna withDiplexer(Branch a, Branch b) {
+        return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
+                passesEverything, feeder, cabled, duplexed, panels, match, true, fmDipole, tuning, List.of(a, b),
+                combined);
+    }
+
+    public Antenna withCombiner(int inputs) {
+        return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
+                passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches,
+                inputs);
+    }
+
+    public boolean autoTuned() {
+        return match == AntennaMatch.AUTO || branches.stream().anyMatch(branch -> branch.match() == AntennaMatch.AUTO);
     }
 
     public Antenna withFmDipole() {
-        return fmDipole ? this : new Antenna(id, dimension, name, mode, controller, tip, mastBlocks, frequencies,
-                blocked, passesEverything, feeder, cabled, duplexed, panels, match, diplexed, true);
+        return fmDipole ? this : new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies,
+                blocked, passesEverything, feeder, cabled, duplexed, panels, match, diplexed, true, tuning, branches,
+                combined);
     }
 
     public boolean sharesSiteWith(Antenna other) {
@@ -99,8 +169,9 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     }
 
     public Antenna standingAlone() {
-        return cabled == null ? this : new Antenna(id, dimension, name, mode, controller, tip, mastBlocks,
-                frequencies, blocked, passesEverything, feeder, null, duplexed, panels, match, diplexed, fmDipole);
+        return cabled == null ? this : new Antenna(id, dimension, name, role, controller, tip, mastBlocks,
+                frequencies, blocked, passesEverything, feeder, null, duplexed, panels, match, diplexed, fmDipole, tuning, branches,
+                combined);
     }
 
     public double landlineDb() {
@@ -115,17 +186,40 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     public static Antenna upright(UUID id, ResourceKey<Level> dimension, Vec3 controller, int mastBlocks,
                                   Set<Frequency> frequencies, boolean passesEverything, Feeder feeder) {
         int height = Math.max(0, mastBlocks);
-        return new Antenna(id, dimension, "", AntennaMode.RELAYING, controller, controller.add(0, height, 0), height,
+        return new Antenna(id, dimension, "", AntennaRole.BOTH, controller, controller.add(0, height, 0), height,
                 frequencies, Set.of(), passesEverything, feeder, null, false, List.of(), AntennaMatch.NONE, false,
                 false);
     }
 
     public double gainDb() {
-        return grossGainDb() - feedlineDb() - landlineDb() - (duplexed ? DUPLEXER_DB : 0.0);
+        return grossGainDb() - feedlineDb() - landlineDb() - (duplexed ? DUPLEXER_DB : 0.0)
+                - CombinerLoss.lossDb(combined);
     }
 
     public double gainDb(Vec3 toward, SignalModel signal) {
         return Math.min(gainDb() + directivityDb(toward), signal.mostGainPerEndDb());
+    }
+
+    public double gainDb(Vec3 toward, SignalModel signal, @Nullable Frequency frequency) {
+        return Math.min(gainDb() + topElementDb(toward, frequency) - branchCombinerDb(frequency),
+                signal.mostGainPerEndDb());
+    }
+
+    public double branchCombinerDb(@Nullable Frequency frequency) {
+        if (!diplexed || frequency == null) return 0.0;
+        for (Branch branch : branches) {
+            if (branch.carries().contains(frequency)) return CombinerLoss.lossDb(branch.combined());
+        }
+        return 0.0;
+    }
+
+    public double topElementDb(Vec3 toward, @Nullable Frequency frequency) {
+        if (!AntennaMatching.fmBroadcast(frequency) || !hasTopElement()) return 0.0;
+        return FM_DIPOLE_GAIN_DB + directivityDb(toward);
+    }
+
+    public boolean hasTopElement() {
+        return fmDipole || !panels.isEmpty();
     }
 
     public double directivityDb(Vec3 toward) {
@@ -184,13 +278,16 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     }
 
     public boolean passes(Frequency frequency) {
-        if (mode == AntennaMode.OFF || blocked.contains(frequency)) return false;
-        if (fmDipole && AntennaMatching.fmBroadcast(frequency)) return true;
+        if (blocked.contains(frequency)) return false;
+        if (!hasTopElement() && AntennaMatching.fmBroadcast(frequency)) return false;
+        int on = branchFor(frequency);
+        AntennaMatch own = on < 0 ? AntennaMatch.NONE : branches.get(on).match();
+        if (own != AntennaMatch.NONE) {
+            if (!AntennaMatching.within(frequency, branches.get(on).centerHertz(), own)) return false;
+            if (match == AntennaMatch.NONE) return true;
+        }
         if (match != AntennaMatch.NONE && AntennaMatching.mediumWave(frequency)) {
             if (match == AntennaMatch.AUTO) return true;
-            if (!diplexed) {
-                return AntennaMatching.within(frequency, AntennaMatching.centerHertz(mastBlocks), match);
-            }
             for (double center : matchCentersHz()) {
                 if (AntennaMatching.within(frequency, center, match)) return true;
             }
@@ -199,15 +296,19 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
         return passesEverything || frequencies.contains(frequency);
     }
 
+    public boolean refusedByTuner(@Nullable Frequency frequency) {
+        if (!AntennaMatching.mediumWave(frequency) || blocked.contains(frequency) || passes(frequency)) return false;
+        int on = branchFor(frequency);
+        return match != AntennaMatch.NONE || on >= 0 && branches.get(on).match() != AntennaMatch.NONE;
+    }
+
     public double matchLossDb(Frequency frequency) {
-        double dipole = fmDipole && AntennaMatching.fmBroadcast(frequency) ? -FM_DIPOLE_GAIN_DB : 0.0;
-        if (!AntennaMatching.mediumWave(frequency)) return dipole;
-        double diplexer = (diplexed ? DIPLEXER_DB : 0.0) + dipole;
+        if (!AntennaMatching.mediumWave(frequency)) return 0.0;
+        double diplexer = (diplexed ? DIPLEXER_DB : 0.0) + branchLossDb(frequency);
         if (match == AntennaMatch.NONE) return diplexer;
-        if (match == AntennaMatch.AUTO) return AutoTune.lossDb(id, frequency) + diplexer;
-        if (!diplexed) {
-            double center = AntennaMatching.centerHertz(mastBlocks);
-            return center > 0.0 ? AntennaMatching.lossDb(frequency, center, match) + diplexer : diplexer;
+        if (match == AntennaMatch.AUTO) {
+            boolean elsewhere = !diplexed && AntennaMatching.mediumWave(tuned()) && !frequency.equals(tuned());
+            return (elsewhere ? AntennaMatching.AUTO_CALIBRATION_LOSS_DB : AutoTune.lossDb(id, frequency)) + diplexer;
         }
         List<Double> centers = matchCentersHz();
         if (centers.isEmpty()) return diplexer;
@@ -223,16 +324,56 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
         return AntennaMatching.lossDb(frequency, nearest, match) + diplexer;
     }
 
-    private List<Double> matchCentersHz() {
-        if (!diplexed) {
-            double center = AntennaMatching.centerHertz(mastBlocks);
-            return center > 0.0 ? List.of(center) : List.of();
+    public double matchRecoveryDb(@Nullable Frequency frequency) {
+        if (!AntennaMatching.mediumWave(frequency)) return 0.0;
+        return sharedMatchOn(frequency) || branchMatchOn(frequency) ? AntennaMatching.SIZE_LOSS_RECOVERED * AntennaSize.mastLossDb(mastBlocks, frequency) : 0.0;
+    }
+
+    private boolean sharedMatchOn(Frequency frequency) {
+        if (match == AntennaMatch.NONE) return false;
+        return match == AntennaMatch.AUTO ? AutoTune.calibrated(id, frequency)
+                : matchCentersHz().stream().anyMatch(center -> AntennaMatching.within(frequency, center, match));
+    }
+
+    private boolean branchMatchOn(Frequency frequency) {
+        int on = branchFor(frequency);
+        if (on < 0 || branches.get(on).match() == AntennaMatch.NONE) return false;
+        Branch branch = branches.get(on);
+        return branch.match() == AntennaMatch.AUTO ? AutoTune.calibrated(AutoTune.branchOf(id, on), frequency)
+                : AntennaMatching.within(frequency, branch.centerHertz(), branch.match());
+    }
+
+    private double branchLossDb(Frequency frequency) {
+        int on = branchFor(frequency);
+        if (on < 0) return 0.0;
+        Branch branch = branches.get(on);
+        if (branch.match() != AntennaMatch.AUTO) {
+            return AntennaMatching.lossDb(frequency, branch.centerHertz(), branch.match());
         }
-        List<Double> centers = frequencies.stream().filter(AntennaMatching::mediumWave).sorted().limit(2)
-                .map(Frequency::hertz).toList();
-        if (!centers.isEmpty()) return centers;
-        double center = AntennaMatching.centerHertz(mastBlocks);
-        return center > 0.0 ? List.of(center) : List.of();
+        return branch.tuned() != null && !frequency.equals(branch.tuned()) ? AntennaMatching.AUTO_CALIBRATION_LOSS_DB
+                : AutoTune.lossDb(AutoTune.branchOf(id, on), frequency);
+    }
+
+    private int branchFor(Frequency frequency) {
+        if (!diplexed || branches.isEmpty() || !AntennaMatching.mediumWave(frequency)) return -1;
+        for (int i = 0; i < branches.size(); i++) if (branches.get(i).carries().contains(frequency)) return i;
+        int nearest = -1;
+        double nearestOffset = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < branches.size(); i++) {
+            double offset = AntennaMatching.offset(frequency, branches.get(i).centerHertz());
+            if (offset < nearestOffset) {
+                nearest = i;
+                nearestOffset = offset;
+            }
+        }
+        for (int i = 0; i < branches.size() && nearest < 0; i++) {
+            if (branches.get(i).match().holdsItsTuning()) nearest = i;
+        }
+        return nearest;
+    }
+
+    private List<Double> matchCentersHz() {
+        return tuning.stream().filter(AntennaMatching::mediumWave).map(Frequency::hertz).toList();
     }
 
     public double fullQualityBlocks(SignalModel signal) {

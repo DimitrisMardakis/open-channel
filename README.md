@@ -12,24 +12,31 @@ was lowkey built for the portolan modpack but we decided it was good enough to b
 
 ## Radios
 - **Handheld radios** to talk and listen on any frequency, works directly from within the inventory and heard by the holder.
+- **Private talk:** set the same four-digit scrambler code on two radios and only they understand each other. Everybody else on the frequency hears garble.
 - **Radio block** that plays whatever is on their frequency to everyone nearby as a source, based on proximity. 
 
 ## Antennas and networks
 A handheld radio can reach so far until it falls off completely. Build antennas to cover more ground and link distant places together.
-- **Masts:** the taller the tower, the longer it reaches effectively.
-- **Feed lines:** thin, shielded and hardline (tiered) cables lose different amounts of signal on the way up the mast.
-- **Antenna settings:**
-  - **Listen:** hears what goes on the network and passes it to nearby radios.
-  - **Transmit:** send a signal down the antenna chain to reach further places. Pair with an antenna set to "Listen" to create transceiver site.
-  - **Local:** acts like a local station. Picks up signals from the network and serves the radios around it and plays its own site's stations, but doesn't carry traffic over to other antennas.
-  - **Relay:** receive from other antennas and propagate the signal down the chain. Needs a **duplexer** in order to turn one antenna into both a transmitter and receiver. Cheaper than a tranceiver site but less effective.
-- **Sector panels** aim an antenna's signal in one direction with adjustable swing and tilt, boosting gains towards that direction. Lose power towards other sides in return.
-- **Frequency lists:** allow or block frequencies, either for one antenna or for a whole site.
-- **Equipment racks and a mainframe** tie each site's equipment together.
+- **Lattice towers:** build a lattice on top of an antenna base. The taller the tower, the longer it reaches effectively. On AM the height has to fit the frequency.
+- **Tower cables:** thin, shielded and hardline (tiered) cables lose different amounts of signal on the way up the tower.
+- **Landline rack:** a landline, or a thin, shielded or hardline cable plugged in at both ends, runs from the antenna base to a landline rack, a module that fills a whole equipment rack. One rack per antenna, and its panel names the tower and shows what it is doing. Everything else plugs in with patch cables of up to 16 blocks.
+- **Cable anchors:** put them on a ceiling, wall or floor and hang cables over them. Plug in one end, click the anchors on the way, then the other end. Cables on the same anchor sit side by side.
+- **What you connect decides what a tower does:**
+  - **A transmitter** makes it send, for example your own radio station.
+  - **A receiver** makes it listen. It doesn't send anything on by itself.
+  - **A receiver cabled into a transmitter** makes a repeater. Use two towers, or do both on one with a **duplexer** (the higher frequency is less than twice the lower one) or a **diplexer** (twice or more, like AM and FM). With the wrong one, or two frequencies less than 3 channels apart, the receiver hears nothing while the transmitter is on. The landline rack's display says so. Repeaters pass a signal on to each other, so a row of them covers long distances.
+  - **A combiner** puts up to four transmitters on one tower, on any frequencies. Two cost 3 dB, three or four cost 6 dB. Two transmitters on the same frequency don't work, the higher input goes off air. It can also go on a branch of a diplexer, for example three FM stations and an AM station on one tower. Then only the stations on the combiner pay for it. A splitter doesn't join transmitters.
+  - **Nothing connected**, or everything switched off, and the tower does nothing.
+- **Sector panels** aim a tower's FM signal in one direction, with adjustable swing and tilt. They are stronger ahead and much weaker behind. Hang them on the side of the top 4 blocks that count. A tower with panels doesn't need a dipole, and four panels around it are about the same as one dipole. They only work on 88 to 108 MHz.
+- **FM needs a dipole or a panel:** put an FM dipole on top of the tower for 88 to 108 MHz, or hang sector panels on it, with cable all the way down to the base. Any cable works, a better one loses less. AM and the other bands don't need one.
+- **Drafting table:** plan towers before you build them. It shows a contour map of the land that has been explored. Put down pins, pick the antenna, frequency, height and cable, and see which towers would reach each other, with how many dB to spare and what ground is in the way. It is an estimate and doesn't know about buildings.
+- **Equipment racks and a mainframe** tie each site's equipment together. The mainframe touches one rack, and every rack joined to that one by touching or by patch cable belongs to the site. The controls are on the front of a rack and the cable ports on the back, so leave room behind it.
 
 ## Radio stations
 Run your own station and broadcast music across the network.
-- **A station block** connects to a site's mainframe and plays audio over the seleced frequency.
+- **A station block** connects to a site's mainframe and goes on air through a patch cable to a transmitter, on the transmitter's frequency. Switch the transmitter off and the station goes silent.
+- **Several transmitters at once:** cable the station into a splitter's `In` and the outputs into up to 4 transmitters, for example one on FM and one on AM, on one tower or on several. An effect after the splitter only changes that output. The station's screen shows every frequency, hover over one to see where it goes and what is wrong.
+- **Scrambler:** a module between the station and the transmitter. Only radios with the same code hear the station. Behind a receiver it opens a scrambled signal again.
 - **Playlists** from audio files with audio controls (Next/Previous, Loop modes, Shuffle).
 - **Internet streams:** add links to online radio streams and audio to listen directly within the game.
   
@@ -40,14 +47,15 @@ Your location matters. Various geological features affect signals differently.
 - **Reflections and multipath:** signals will bounce off the ground and buildings, reaching places a straight line can't.
 - **Indoors vs. outdoors:** being in a building matters and how many paths of escape to open air play a role to signal quality.
 - **Static:** signals get weaker progressivelly, adding hiss and break up instead of cutting out at once.
+- **Signal meter:** a held radio shows the signal it receives as bars, or as a number in dB with `signalInDb` in the client config.
 - **Doppler:** fast-moving radio signals shift in pitch.
 - **Band plan:** AM broadcast, FM broadcast, aviation AM and marine FM, with radios and screens showing the mode and switching between kHz and MHz.
 
 ## AM and FM range
 The two broadcast bands behave differently, like real radio.
-- **FM and up** travel in straight lines. The world curves away like a small planet (configurable), so even towers on mountains lose sight of each other after a few kilometres. Two 32-block masts on shielded cable link up to about 1,500 blocks apart, so 6 to 8 of them can relay across roughly 10 km. Handhelds reach each other at about 250 blocks.
+- **FM and up** travel in straight lines. The world curves away like a small planet (configurable), so even towers on mountains lose sight of each other after a few kilometres. Two 32-block towers on shielded cable link up to about 1,500 blocks apart, so 6 to 8 of them can relay across roughly 10 km. Handhelds reach each other at about 250 blocks.
 - **AM** follows the ground instead, fading with distance, and lower frequencies carry further. An AM station can be heard from thousands of blocks away.
-- **Antenna size matters on AM.** An AM antenna works best a quarter wave tall, about 50 blocks at 1000 kHz. A handheld radio can listen to AM stations but can't send on AM.
+- **Antenna size matters on AM.** AM goes from 530 to 1700 kHz. An AM antenna works best a quarter wave tall, about 50 blocks at 1000 kHz. Too short or too tall both lose a lot of signal when sending. The landline rack shows the best frequency for your tower. A handheld radio can listen to AM stations but can't send on AM.
 
 ## Airships and moving builds
 Works with **Sable** and mods built on it, such as Aeronautics. Radios and antennas on a moving ship send from wherever the ship really is: range and height update as it flies, and panels turn with it.
@@ -67,4 +75,5 @@ The signal model is designed to stay cheap with many players and large antenna n
 ## Requirements
 - NeoForge 1.21.1
 - Simple Voice Chat, on both the server and every client
+- GeckoLib 4.9 or newer (4.x), on both the server and every client
 - Optional: Sable, for radios and antennas on airships

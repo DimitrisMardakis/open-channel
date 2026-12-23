@@ -4,6 +4,7 @@ import dev.openchannel.compat.PowerGridSupport;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.power.ACDevice;
 import dev.openchannel.power.ACPowerInput;
+import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
@@ -33,11 +34,13 @@ public class MainframeBlockEntity extends BlockEntity implements ACDevice {
     }
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, MainframeBlockEntity mainframe) {
-        if (mainframe.racks < 0 || level.getGameTime() % RECOUNT_TICKS == 0) {
+        boolean first = !mainframe.counted();
+        if (first || level.getGameTime() % RECOUNT_TICKS == 0) {
             mainframe.racks = MainframeBlock.racksAt(level, pos);
             if (level instanceof ServerLevel server) {
                 mainframe.findWiredRacks(server);
                 mainframe.countAntennas(server);
+                if (first) AntennaStore.of(server).siteChanged();
             }
         }
         if (mainframe.power.tick()) mainframe.setChanged();
@@ -55,7 +58,7 @@ public class MainframeBlockEntity extends BlockEntity implements ACDevice {
                 for (BlockPos at : PowerGridSupport.wiredTo(level, ports)) {
                     if (site.contains(at) || !(level.getBlockEntity(at) instanceof RackBlockEntity rack)) continue;
                     RackGroup group = rack.group();
-                    if (group.mainframe() != null) continue;
+                    if (group.mainframe() != null || joinedElsewhere(level, at)) continue;
                     site.addAll(group.racks());
                     if (!(level.getBlockEntity(group.lead()) instanceof RackBlockEntity lead)) continue;
                     BlockPos other = lead.servedBy();
@@ -74,10 +77,19 @@ public class MainframeBlockEntity extends BlockEntity implements ACDevice {
         }
     }
 
+    private boolean joinedElsewhere(ServerLevel level, BlockPos rack) {
+        UUID joined = RackModuleStore.of(level).joinedSiteOf(rack);
+        return joined != null && !joined.equals(MainframeBlock.siteIdAt(level.dimension(), worldPosition));
+    }
+
     private void countAntennas(ServerLevel level) {
         UUID site = MainframeBlock.siteIdAt(level.dimension(), worldPosition);
         antennas = AntennaStore.of(level).wiredTo(site);
         antennaWatts = AntennaStore.of(level).wattsWiredTo(site);
+    }
+
+    public boolean counted() {
+        return racks >= 0;
     }
 
     public int antennas() {
@@ -86,6 +98,11 @@ public class MainframeBlockEntity extends BlockEntity implements ACDevice {
 
     public int wiredRacks() {
         return wiredRacks;
+    }
+
+    public int joinedRacks() {
+        return level instanceof ServerLevel server
+                ? RackModuleStore.of(server).joinedTo(MainframeBlock.siteIdAt(server.dimension(), worldPosition)) : 0;
     }
 
     public boolean powered() {
@@ -99,7 +116,7 @@ public class MainframeBlockEntity extends BlockEntity implements ACDevice {
 
     @Override
     public double requestedWatts() {
-        return OpenChannelConfig.mainframeWatts(Math.max(0, racks) + wiredRacks) + antennaWatts;
+        return OpenChannelConfig.mainframeWatts(Math.max(0, racks) + wiredRacks + joinedRacks()) + antennaWatts;
     }
 
     @Override

@@ -1,5 +1,6 @@
 package dev.openchannel.rack;
 
+import dev.openchannel.rack.modules.Scrambler;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -19,7 +20,7 @@ public record ModuleChain(List<Step> steps) {
     public static ModuleChain of(List<ItemStack> modules) {
         List<Step> steps = new ArrayList<>();
         for (ItemStack stack : modules) {
-            if (!(stack.getItem() instanceof RackModuleItem module)) continue;
+            if (!(stack.getItem() instanceof RackModuleItem module) || Scrambler.isScrambler(stack)) continue;
             ModuleBehaviour behaviour = module.behaviour();
             steps.add(new Step(behaviour, ModuleConfig.of(stack, behaviour.defaults())));
         }

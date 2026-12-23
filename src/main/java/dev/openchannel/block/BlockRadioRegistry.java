@@ -1,6 +1,7 @@
 package dev.openchannel.block;
 
 import dev.openchannel.radio.FrequencyBand;
+import dev.openchannel.radio.ScrambleSeal;
 import dev.openchannel.world.BlockAnchor;
 import dev.openchannel.world.BlockAnchors;
 import dev.openchannel.radio.RadioNetwork.RadioDevice;
@@ -71,7 +72,8 @@ public final class BlockRadioRegistry {
             if (where == null) continue;
             Vec3 velocity = MotionTracker.velocity(radio.radioId(), level.dimension(), where);
             devices.add(new RadioDevice(radio.radioId(), null, level.dimension(), where,
-                    band.clamp(radio.storedFrequency()), false, true, 0.0, velocity));
+                    band.clamp(radio.storedFrequency()), false, true, 0.0, velocity,
+                    ScrambleSeal.of(level.getServer()).open(radio.sealedCode())));
         }
         return devices;
     }

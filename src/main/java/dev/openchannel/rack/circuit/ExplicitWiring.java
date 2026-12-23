@@ -1,11 +1,13 @@
 package dev.openchannel.rack.circuit;
 
+import dev.openchannel.signal.Feeder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -20,6 +22,8 @@ public final class ExplicitWiring implements SiteWiring {
     private static final String TAG_PORT = "port";
     private static final String TAG_ANTENNA = "antenna";
     private static final String TAG_STATION = "station";
+    private static final String TAG_COAX = "coax";
+    private static final String TAG_OVER = "over";
 
     private ExplicitWiring() {}
 
@@ -45,7 +49,9 @@ public final class ExplicitWiring implements SiteWiring {
         List<Wire> out = new ArrayList<>();
         for (Tag raw : wiring.getList(TAG_WIRES, Tag.TAG_COMPOUND)) {
             CompoundTag one = (CompoundTag) raw;
-            out.add(Wire.of(readEnd(one.getCompound(TAG_FROM)), readEnd(one.getCompound(TAG_TO))));
+            out.add(Wire.coax(readEnd(one.getCompound(TAG_FROM)), readEnd(one.getCompound(TAG_TO)),
+                    Feeder.byId(one.getString(TAG_COAX)))
+                    .over(Arrays.stream(one.getLongArray(TAG_OVER)).mapToObj(BlockPos::of).toList()));
         }
         return out;
     }
@@ -58,6 +64,8 @@ public final class ExplicitWiring implements SiteWiring {
             CompoundTag one = new CompoundTag();
             one.put(TAG_FROM, writeEnd(wire.from()));
             one.put(TAG_TO, writeEnd(wire.to()));
+            if (wire.isCoax()) one.putString(TAG_COAX, wire.coax().id());
+            if (!wire.over().isEmpty()) one.putLongArray(TAG_OVER, wire.over().stream().map(BlockPos::asLong).toList());
             list.add(one);
         }
         tag.put(TAG_WIRES, list);

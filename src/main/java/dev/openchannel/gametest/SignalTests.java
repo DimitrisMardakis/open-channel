@@ -1,5 +1,10 @@
 package dev.openchannel.gametest;
 
+import io.netty.buffer.Unpooled;
+import io.netty.buffer.ByteBuf;
+import dev.openchannel.radio.RadioNetwork;
+import dev.openchannel.radio.BandPlan;
+import dev.openchannel.network.SignalPayload;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.RadioNetwork.Listener;
@@ -180,6 +185,50 @@ public final class SignalTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty")
+    public static void theDbNumberKeepsCountingWhereTheBarsAreFull(GameTestHelper helper) {
+        SignalModel signal = SignalModel.physical(SignalModel.pathLossDb(256), 12.0, 40.0, BandPlan.DEFAULT,
+                new SignalModel.Receiver(SignalModel.DEFAULT_TRANSMIT_POWER_DBM,
+                        SignalModel.DEFAULT_NOISE_FIGURE_DB, SignalModel.DEFAULT_SENSITIVITY_DBM));
+        Frequency fm = Frequency.ofHundredths(9_800);
+        UUID talker = UUID.randomUUID(), near = UUID.randomUUID(), far = UUID.randomUUID(), edge = UUID.randomUUID();
+        List<RadioNetwork.RadioDevice> radios = List.of(held(talker, 0, fm), held(near, 10, fm), held(far, 20, fm),
+                held(edge, 200, fm));
+        AudioRouting.Plan plan = AudioRouting.plan(RadioNetwork.Snapshot.of(radios, List.of(), signal), talker, 48);
+        check(helper, plan.inEar().get(near) == 1f && plan.inEar().get(far) == 1f, "both are full bars");
+        double step = plan.inEarSpareDb().get(near) - plan.inEarSpareDb().get(far);
+        check(helper, Math.abs(step - 6.02) < 0.01, "twice as far is 6 dB less, bars or not: " + step);
+        float last = plan.inEarSpareDb().get(edge);
+        check(helper, last > 0f && last < 12f && Math.abs(signal.quality(last, fm) - plan.inEar().get(edge)) < 0.001f,
+                "the number and the bars agree near the edge: " + last);
+
+        SignalReports reports = new SignalReports();
+        UUID channel = UUID.randomUUID();
+        reports.report(near, channel, 1f, 30.04f, 0);
+        SignalReports.Update first = reports.collectUpdates(1).get(near).getFirst();
+        check(helper, first.spareDb() == 30f, "sent in tenths of a dB: " + first.spareDb());
+        reports.report(near, channel, 1f, 30.01f, 2);
+        check(helper, reports.collectUpdates(3).isEmpty(), "less than that is not sent");
+        reports.report(near, channel, 1f, 29.8f, 4);
+        check(helper, reports.collectUpdates(5).get(near).getFirst().spareTenths() == 298,
+                "a change in dB is sent though the bars stay full");
+        ByteBuf wire = Unpooled.buffer();
+        SignalPayload sent = new SignalPayload(List.of(first));
+        SignalPayload.STREAM_CODEC.encode(wire, sent);
+        check(helper, SignalPayload.STREAM_CODEC.decode(wire).equals(sent), "and it survives the trip");
+
+        check(helper, Float.isNaN(SignalStrength.spareDb(channel)), "a stream nobody told us about has no number");
+        SignalStrength.set(channel, 1f, 29.8f);
+        check(helper, SignalStrength.spareDb(channel) == 29.8f, "one we heard about has");
+        SignalStrength.clear();
+        helper.succeed();
+    }
+
+    private static RadioNetwork.RadioDevice held(UUID holder, double x, Frequency frequency) {
+        return new RadioNetwork.RadioDevice(UUID.randomUUID(), holder, Level.OVERWORLD, new Vec3(x, 64, 0), frequency,
+                true, true);
+    }
+
     private static double rms(short[] samples, int from, int to) {
         double sum = 0;
         for (int i = from; i < to; i++) sum += (double) samples[i] * samples[i];
@@ -193,7 +242,7 @@ public final class SignalTests {
 
         reports.report(listener, channel, 0.5f, 0);
         var first = reports.collectUpdates(100);
-        check(helper, first.get(listener).equals(List.of(new SignalReports.Update(channel, 50))), "a new stream is sent");
+        check(helper, first.get(listener).equals(List.of(new SignalReports.Update(channel, 50, 0))), "a new stream is sent");
 
         reports.report(listener, channel, 0.51f, 200);
         check(helper, reports.collectUpdates(300).isEmpty(), "a 1% wobble is not worth sending");

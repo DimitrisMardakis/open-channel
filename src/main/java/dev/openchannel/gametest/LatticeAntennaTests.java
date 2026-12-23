@@ -10,8 +10,9 @@ import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.AntennaMatch;
-import dev.openchannel.signal.AntennaMode;
+import dev.openchannel.signal.AntennaRole;
 import dev.openchannel.signal.Feeder;
+import dev.openchannel.signal.FmDipole;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -69,7 +70,7 @@ public final class LatticeAntennaTests {
                     "worth what six blocks on shielded cable are worth: " + antenna.gainDb());
             check(helper, near(antenna.tip().y - antenna.controller().y, 6, 0.001),
                     "the signal leaves the top of the tower: " + (antenna.tip().y - antenna.controller().y));
-            check(helper, antenna.mode() == AntennaMode.RELAYING, "a new tower is a relay");
+            check(helper, antenna.role() == AntennaRole.NOTHING, "a new tower does nothing by itself");
             check(helper, antenna.passesEverything(), "a new tower passes everything");
             check(helper, antenna.id().equals(AntennaStore.of(helper.getLevel()).idAt(helper.absolutePos(FOOT))),
                     "the base position is the antenna position");
@@ -226,5 +227,20 @@ public final class LatticeAntennaTests {
                     && antenna.feeder() == Feeder.HARDLINE, "which is what gets written down");
             helper.succeed();
         });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void aDipoleAboveTheBracedPartDoesNotCount(GameTestHelper helper) {
+        int height = dev.openchannel.config.OpenChannelConfig.latticeFreeRise() + 4;
+        BlockPos foot = ABOVE_THE_FRAME;
+        build(helper, foot, height, LatticeCable.HARDLINE);
+        helper.setBlock(foot.above(height + 1), ModBlocks.FM_DIPOLE.get());
+        AntennaBaseBlockEntity base = (AntennaBaseBlockEntity) helper.getBlockEntity(foot);
+        check(helper, base.dipole() == FmDipole.NOT_BRACED && !base.fmDipole(),
+                "the dipole sits above what the tower holds: " + base.dipole());
+        helper.setBlock(foot.above(8).east(), Blocks.STONE);
+        base.remeasure();
+        check(helper, base.dipole() == FmDipole.WORKS && base.fmDipole(), "braced halfway, it works: " + base.dipole());
+        helper.succeed();
     }
 }

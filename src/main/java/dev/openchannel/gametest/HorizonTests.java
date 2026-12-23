@@ -24,8 +24,8 @@ import static dev.openchannel.gametest.Checks.check;
 public final class HorizonTests {
     private static final BlockLoss LOSS = new BlockLoss(BlockLoss.Materials.DEFAULTS);
     private static final BlockState STONE = Blocks.STONE.defaultBlockState();
-    private static final int GROUND = 63;
-    private static final double FM_WAVELENGTH = 3.06;
+    static final int GROUND = 63;
+    static final double FM_WAVELENGTH = 3.06;
     private static final double AM_WAVELENGTH = 300.0;
 
     private static final BlockSource FLAT = new BlockSource() {
@@ -40,12 +40,12 @@ public final class HorizonTests {
         }
     };
 
-    private static PathLossCache.Settings settings() {
+    static PathLossCache.Settings settings() {
         return new PathLossCache.Settings(24, 8, FM_WAVELENGTH, 8, 3, 512, 4_000, 40, 1.0,
                 Escape.Search.DEFAULTS, 0, 0.031_25, 4.0, 400, 0.25, 3);
     }
 
-    private static float loss(double apart, double tipA, double tipB, double wavelength) {
+    static float loss(double apart, double tipA, double tipB, double wavelength) {
         Vec3 a = new Vec3(0.5, GROUND + tipA, 0.5), b = new Vec3(apart + 0.5, GROUND + tipB, 0.5);
         return PathTrace.lossDb(FLAT, LOSS, a, b, settings(), Float.POSITIVE_INFINITY,
                 new BuildingTrace.Budget(Integer.MAX_VALUE), null, null, 300_000_000.0 / wavelength / 1e6,

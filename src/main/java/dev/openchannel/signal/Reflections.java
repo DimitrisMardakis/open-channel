@@ -28,7 +28,7 @@ public final class Reflections {
                                       PathLossCache.Settings settings, BuildingTrace.Budget budget) {
         if (!(wavelengthBlocks > 0.0) || !Double.isFinite(wavelengthBlocks)) return directLossDb;
         double directDistance = a.distanceTo(b);
-        if (!(directDistance > MIN_DISTANCE) || budget.exhausted()) return directLossDb;
+        if (!(directDistance > MIN_DISTANCE)) return directLossDb;
 
         double directAmplitude = amplitude(directLossDb);
         double best = Math.max(0.0, directLossDb);
@@ -143,7 +143,6 @@ public final class Reflections {
         int samples = Math.max(1, Math.min(MAX_LEG_CHECK_SAMPLES, (int) Math.ceil(horizontal)));
         double dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
         for (int i = 1; i < samples; i++) {
-            if (budget.exhausted()) return false;
             double fraction = (double) i / samples;
             double x = from.x + dx * fraction;
             double y = from.y + dy * fraction;

@@ -1,5 +1,6 @@
 package dev.openchannel.client;
 
+import dev.openchannel.rack.modules.Transmitter;
 import dev.openchannel.radio.BandPlan;
 import dev.openchannel.station.StationPayloads;
 import dev.openchannel.station.StationView;
@@ -9,6 +10,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -19,10 +21,10 @@ import java.util.List;
 
 public class StationScreen extends Screen {
     private static final int PANEL_WIDTH = 236;
-    private static final int PANEL_HEIGHT = 266;
+    private static final int PANEL_HEIGHT = 244;
     private static final int DISPLAY_TOP = 40;
     private static final int DISPLAY_HEIGHT = 30;
-    private static final int STATUS_TOP = 198;
+    private static final int STATUS_TOP = 176;
     private static final int PEEK_TICKS = 20;
 
     private static final int COLOR_PANEL = 0xFFC6C6C6;
@@ -34,6 +36,10 @@ public class StationScreen extends Screen {
     private static final int COLOR_LABEL = 0xFF404040;
     private static final int COLOR_DIGITS = 0xFFFFFFFF;
     private static final int COLOR_NO_TRANSMITTER = 0xFF888888;
+    private static final int COLOR_WORKS = 0xFF55FF55;
+    private static final int COLOR_TROUBLE = 0xFFFF5555;
+    private static final float[] DIGIT_SCALES = {2.0f, 1.5f, 1.0f};
+    private static final int TOOLTIP_WIDTH = 200;
 
     private StationView view;
     private int left;
@@ -109,10 +115,6 @@ public class StationScreen extends Screen {
                     .bounds(left + 8 + i * (modeWidth + 2), top + 152, modeWidth, 18)
                     .tooltip(Tooltip.create(Component.translatable(mode.translationKey() + "_hint"))).build()));
         }
-        addRenderableWidget(Button.builder(Component.translatable("screen.openchannel.station_transmitter"),
-                        b -> PacketDistributor.sendToServer(new dev.openchannel.network.TransmitterPayloads.Open(
-                                dev.openchannel.network.TransmitterPayloads.Kind.STATION, view.at(), 0)))
-                .bounds(left + 8, top + 174, PANEL_WIDTH - 16, 18).build());
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
                 .bounds(left + PANEL_WIDTH / 2 - 50, top + PANEL_HEIGHT - 26, 100, 18).build());
         refresh();
@@ -208,10 +210,7 @@ public class StationScreen extends Screen {
             held = false;
             long at = (long) (value * view.lengthMillis());
             viewedAt = net.minecraft.Util.getMillis();
-            view = new StationView(view.at(), view.name(), view.frequency(), view.source(), view.on(), view.files(),
-                    view.status(), view.listeners(), view.landline(), view.route(), view.via(), view.leftOff(),
-                    view.running(), at, view.lengthMillis(), view.mode(), view.links(), view.mayAddLinks(),
-                    view.folder());
+            view = view.movedTo(at);
             control(view.running(), at);
         }
     }
@@ -259,23 +258,111 @@ public class StationScreen extends Screen {
         graphics.drawString(font, Component.translatable("screen.openchannel.station_name"), left + 8, top + 22,
                 COLOR_LABEL, false);
 
-        String digits = view.frequency() == null ? "--.--" : BandPlan.DEFAULT.display(view.frequency());
-        int colour = view.frequency() == null ? COLOR_NO_TRANSMITTER : COLOR_DIGITS;
-        float scale = 2.0f;
-        int centerX = left + PANEL_WIDTH / 2;
-        graphics.pose().pushPose();
-        graphics.pose().translate(centerX - font.width(digits) * scale / 2f + 1,
-                top + DISPLAY_TOP + (DISPLAY_HEIGHT - font.lineHeight * scale) / 2f + 1, 0);
-        graphics.pose().scale(scale, scale, 1);
-        graphics.drawString(font, digits, 0, 0, colour, true);
-        graphics.pose().popPose();
-        Component hint = Component.translatable(view.frequency() == null
-                ? "screen.openchannel.station_no_transmitter_frequency"
-                : "screen.openchannel.station_frequency_from_transmitter");
-        graphics.drawString(font, hint, centerX - font.width(hint) / 2, top + DISPLAY_TOP + DISPLAY_HEIGHT + 2,
-                COLOR_LABEL, false);
+        List<StationView.Outlet> outlets = view.outlets();
+        if (outlets.isEmpty()) {
+            digits(graphics, "--.--", COLOR_NO_TRANSMITTER, DIGIT_SCALES[0], cell(0));
+        }
+        float scale = digitScale();
+        for (int i = 0; i < outlets.size(); i++) {
+            digits(graphics, BandPlan.DEFAULT.display(outlets.get(i).frequency()), colourOf(outlets.get(i)), scale, cell(i));
+        }
+        Component hint = view.leftOut() > 0
+                ? Component.translatable("screen.openchannel.station_left_out", outlets.size())
+                : Component.translatable(outlets.isEmpty() ? "screen.openchannel.station_no_transmitter_frequency"
+                        : outlets.size() == 1 ? "screen.openchannel.station_frequency_from_transmitter"
+                        : "screen.openchannel.station_frequency_from_transmitters");
+        graphics.drawString(font, hint, left + PANEL_WIDTH / 2 - font.width(hint) / 2,
+                top + DISPLAY_TOP + DISPLAY_HEIGHT + 2, COLOR_LABEL, false);
 
-        Component status = switch (view.status()) {
+        List<net.minecraft.util.FormattedCharSequence> lines = new java.util.ArrayList<>();
+        for (Component line : statusLines()) lines.addAll(font.split(line, PANEL_WIDTH - 28));
+        int shown = Math.min(3, lines.size());
+        int y = top + STATUS_TOP + (34 - shown * 10) / 2 + 1;
+        for (int i = 0; i < shown; i++) {
+            graphics.drawString(font, lines.get(i), left + 14, y + i * 10, 0xFFFFFFFF, false);
+        }
+        for (int i = 0; i < outlets.size(); i++) {
+            if (!cell(i).containsPoint(mouseX, mouseY)) continue;
+            graphics.renderTooltip(font, tooltip(outlets.get(i)), mouseX, mouseY);
+        }
+    }
+
+    private ScreenRectangle cell(int index) {
+        int count = view.outlets().size(), width = PANEL_WIDTH - 16;
+        int rows = Math.max(1, (count + 1) / 2), height = DISPLAY_HEIGHT / rows;
+        boolean alone = count < 2 || index == count - 1 && count % 2 == 1;
+        return new ScreenRectangle(left + 8 + (alone ? 0 : index % 2 * width / 2),
+                top + DISPLAY_TOP + index / 2 * height, alone ? width : width / 2, height);
+    }
+
+    private float digitScale() {
+        for (float scale : DIGIT_SCALES) {
+            boolean fits = true;
+            for (int i = 0; i < view.outlets().size(); i++) {
+                ScreenRectangle cell = cell(i);
+                String text = BandPlan.DEFAULT.display(view.outlets().get(i).frequency());
+                fits &= font.width(text) * scale <= cell.width() - 6 && font.lineHeight * scale <= cell.height();
+            }
+            if (fits) return scale;
+        }
+        return DIGIT_SCALES[DIGIT_SCALES.length - 1];
+    }
+
+    private void digits(GuiGraphics graphics, String text, int colour, float scale, ScreenRectangle cell) {
+        graphics.pose().pushPose();
+        graphics.pose().translate(cell.left() + cell.width() / 2 - font.width(text) * scale / 2f + 1,
+                cell.top() + (cell.height() - font.lineHeight * scale) / 2f + 1, 0);
+        graphics.pose().scale(scale, scale, 1);
+        graphics.drawString(font, text, 0, 0, colour, true);
+        graphics.pose().popPose();
+    }
+
+    private int colourOf(StationView.Outlet outlet) {
+        if (view.outlets().size() == 1 || !view.on()) return COLOR_DIGITS;
+        if (outlet.route() == Transmitter.Status.SWITCHED_OFF) return COLOR_NO_TRANSMITTER;
+        return outlet.works() ? COLOR_WORKS : COLOR_TROUBLE;
+    }
+
+    private List<net.minecraft.util.FormattedCharSequence> tooltip(StationView.Outlet outlet) {
+        List<net.minecraft.util.FormattedCharSequence> lines = new java.util.ArrayList<>();
+        lines.add(Component.literal(BandPlan.DEFAULT.display(outlet.frequency())).getVisualOrderText());
+        lines.addAll(font.split(route(outlet), TOOLTIP_WIDTH));
+        if (outlet.problem() != null) lines.addAll(font.split(status(outlet.problem()), TOOLTIP_WIDTH));
+        return lines;
+    }
+
+    private List<Component> statusLines() {
+        Component status = status(view.status());
+        if (view.landline() == StationView.NOT_CONNECTED) {
+            return List.of(Component.translatable("screen.openchannel.station_not_wired").withStyle(ChatFormatting.RED),
+                    status);
+        }
+        List<StationView.Outlet> outlets = view.outlets();
+        if (outlets.isEmpty()) {
+            return List.of(Component.translatable("screen.openchannel.station_route_no_transmitter")
+                    .withStyle(ChatFormatting.GOLD), status);
+        }
+        if (outlets.size() == 1) return List.of(route(outlets.getFirst()), status);
+        List<Component> lines = new java.util.ArrayList<>();
+        StationView.Outlet trouble = outlets.stream().filter(outlet -> !outlet.works()).findFirst().orElse(null);
+        if (trouble == null) {
+            lines.add(Component.translatable("screen.openchannel.station_outlets", outlets.size())
+                    .withStyle(ChatFormatting.GREEN));
+        } else {
+            Component why = trouble.problem() == null ? route(trouble) : status(trouble.problem());
+            lines.add(Component.translatable("screen.openchannel.station_outlet_trouble",
+                    BandPlan.DEFAULT.display(trouble.frequency()), why).withStyle(why.getStyle()));
+        }
+        boolean wholeStation = switch (view.status()) {
+            case OFF, NO_SOURCE, MISSING, NOT_CONNECTED -> true;
+            default -> false;
+        };
+        if (wholeStation || view.anyWorks()) lines.add(status);
+        return lines;
+    }
+
+    private Component status(StationView.Status status) {
+        return switch (status) {
             case OFF -> Component.translatable("screen.openchannel.station_status_off").withStyle(ChatFormatting.GRAY);
             case NO_SOURCE -> Component.translatable("screen.openchannel.station_status_no_source")
                     .withStyle(ChatFormatting.GOLD);
@@ -285,34 +372,37 @@ public class StationScreen extends Screen {
                     .withStyle(ChatFormatting.RED);
             case LEFT_OFF -> Component.translatable("screen.openchannel.station_status_left_off")
                     .withStyle(ChatFormatting.GOLD);
-            case QUIET -> Component.translatable("screen.openchannel.station_status_quiet",
-                    view.frequency() == null ? "--.--" : BandPlan.DEFAULT.display(view.frequency()))
+            case QUIET -> (view.outlets().size() > 1
+                    ? Component.translatable("screen.openchannel.station_status_quiet_all")
+                    : Component.translatable("screen.openchannel.station_status_quiet", view.outlets().isEmpty() ? "--.--"
+                            : BandPlan.DEFAULT.display(view.outlets().getFirst().frequency())))
                     .withStyle(ChatFormatting.YELLOW);
             case ON_AIR -> Component.translatable("screen.openchannel.station_status_on_air", view.listeners())
                     .withStyle(ChatFormatting.GREEN);
             case NO_POWER -> Component.translatable("screen.openchannel.station_status_no_power")
                     .withStyle(ChatFormatting.RED);
+            case NO_DIPOLE -> Component.translatable("screen.openchannel.station_status_no_dipole")
+                    .withStyle(ChatFormatting.RED);
+            case OFF_TUNE -> Component.translatable("screen.openchannel.station_status_off_tune")
+                    .withStyle(ChatFormatting.RED);
         };
-        Component wired = view.landline() == StationView.NOT_CONNECTED
-                ? Component.translatable("screen.openchannel.station_not_wired").withStyle(ChatFormatting.RED)
-                : switch (view.route()) {
-                    case NO_TRANSMITTER -> Component.translatable("screen.openchannel.station_route_no_transmitter")
-                            .withStyle(ChatFormatting.GOLD);
-                    case NOT_WIRED -> Component.translatable("screen.openchannel.station_route_not_wired")
-                            .withStyle(ChatFormatting.GOLD);
-                    case NO_BASE -> Component.translatable("screen.openchannel.station_route_no_base")
-                            .withStyle(ChatFormatting.GOLD);
-                    case ON_AIR -> Component.translatable("screen.openchannel.station_route_on_air", view.via())
-                            .withStyle(ChatFormatting.GREEN);
-                };
-        List<net.minecraft.util.FormattedCharSequence> lines = new java.util.ArrayList<>(
-                font.split(wired, PANEL_WIDTH - 28));
-        lines.addAll(font.split(status, PANEL_WIDTH - 28));
-        int shown = Math.min(3, lines.size());
-        int y = top + STATUS_TOP + (34 - shown * 10) / 2 + 1;
-        for (int i = 0; i < shown; i++) {
-            graphics.drawString(font, lines.get(i), left + 14, y + i * 10, 0xFFFFFFFF, false);
-        }
+    }
+
+    private Component route(StationView.Outlet outlet) {
+        return switch (outlet.route()) {
+            case NO_TRANSMITTER -> Component.translatable("screen.openchannel.station_route_no_transmitter")
+                    .withStyle(ChatFormatting.GOLD);
+            case SWITCHED_OFF -> Component.translatable("screen.openchannel.station_route_switched_off")
+                    .withStyle(ChatFormatting.GOLD);
+            case NOT_WIRED -> Component.translatable("screen.openchannel.station_route_not_wired")
+                    .withStyle(ChatFormatting.GOLD);
+            case NO_BASE -> Component.translatable("screen.openchannel.station_route_no_base")
+                    .withStyle(ChatFormatting.GOLD);
+            case TOO_CLOSE -> Component.translatable("screen.openchannel.station_route_too_close")
+                    .withStyle(ChatFormatting.GOLD);
+            case ON_AIR -> Component.translatable("screen.openchannel.station_route_on_air", outlet.via())
+                    .withStyle(ChatFormatting.GREEN);
+        };
     }
 
     @Override

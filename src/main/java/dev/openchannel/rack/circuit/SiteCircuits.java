@@ -1,6 +1,7 @@
 package dev.openchannel.rack.circuit;
 
 import dev.openchannel.radio.Frequency;
+import dev.openchannel.radio.ScrambleCode;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.SignalModel;
 import net.minecraft.core.BlockPos;
@@ -17,9 +18,16 @@ public record SiteCircuits(Map<UUID, SiteCircuit> bySite, Map<UUID, BlockPos> ba
 
     public record Translator(UUID site, ModuleNode.Id receiver, Frequency hears, UUID listensOn,
                              ModuleNode.Id transmitter, Frequency sends, UUID sendsFrom, float pitch,
-                             List<AudioStep> audio) {
+                             List<AudioStep> audio, List<ScrambleCode> unlocks) {
         public Translator {
             audio = List.copyOf(audio);
+            unlocks = List.copyOf(unlocks);
+        }
+
+        public Translator(UUID site, ModuleNode.Id receiver, Frequency hears, UUID listensOn,
+                          ModuleNode.Id transmitter, Frequency sends, UUID sendsFrom, float pitch,
+                          List<AudioStep> audio) {
+            this(site, receiver, hears, listensOn, transmitter, sends, sendsFrom, pitch, audio, List.of());
         }
 
         public Translator(UUID site, ModuleNode.Id receiver, Frequency hears, UUID listensOn,

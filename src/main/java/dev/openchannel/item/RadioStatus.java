@@ -8,6 +8,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
+import java.util.Locale;
 
 public final class RadioStatus {
     private RadioStatus() {}
@@ -15,6 +16,10 @@ public final class RadioStatus {
     public static final int SIGNAL_BARS = 4;
 
     public static List<Component> lines(ItemStack radio, boolean transmitting, boolean receiving, float signal) {
+        return lines(radio, transmitting, receiving, signalBars(signal));
+    }
+
+    public static List<Component> lines(ItemStack radio, boolean transmitting, boolean receiving, Component signal) {
         Frequency frequency = HandheldRadioItem.frequency(radio);
         boolean on = HandheldRadioItem.isOn(radio);
         int preset = HandheldRadioItem.presets(radio).indexOf(frequency);
@@ -33,13 +38,19 @@ public final class RadioStatus {
         }
         if (on && receiving) {
             second.append(Component.literal("  ")).append(Component.translatable("hud.openchannel.rx").withStyle(ChatFormatting.AQUA))
-                    .append(Component.literal(" ")).append(signalBars(signal));
+                    .append(Component.literal(" ")).append(signal);
         }
         return List.of(first, second);
     }
 
     public static int litBars(float signal) {
         return Math.clamp((int) Math.ceil(signal * SIGNAL_BARS), 1, SIGNAL_BARS);
+    }
+
+    public static Component signalDb(float spareDb) {
+        if (Float.isNaN(spareDb)) return Component.empty();
+        return Component.translatable("hud.openchannel.signal_db", String.format(Locale.ROOT, "%.1f", spareDb))
+                .withStyle(ChatFormatting.AQUA);
     }
 
     public static Component signalBars(float signal) {

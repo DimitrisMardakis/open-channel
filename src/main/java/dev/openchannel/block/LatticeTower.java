@@ -3,6 +3,7 @@ package dev.openchannel.block;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.signal.Feeder;
+import dev.openchannel.signal.FmDipole;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.LevelAccessor;
@@ -20,7 +21,30 @@ public final class LatticeTower {
         }
     }
 
+    public enum PanelPlace {
+        COUNTS, NO_BASE, NOT_CABLED, NOT_BRACED, TOO_LOW;
+
+        public String translationKey() {
+            return "message.openchannel.panel_" + name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
     private LatticeTower() {}
+
+    public static PanelPlace panelPlace(LevelReader level, BlockPos lattice) {
+        BlockPos base = baseBelow(level, lattice);
+        if (base == null) return PanelPlace.NO_BASE;
+        int counted = measure(level, base).counted(), height = lattice.getY() - base.getY();
+        if (height <= counted) {
+            return height > counted - AntennaMast.PANEL_HEAD_BLOCKS ? PanelPlace.COUNTS : PanelPlace.TOO_LOW;
+        }
+        for (int i = 1; i <= height; i++) {
+            BlockState state = level.getBlockState(base.above(i));
+            if (!(state.getBlock() instanceof TestLatticeBlock)
+                    || state.getValue(TestLatticeBlock.CABLE) == LatticeCable.NONE) return PanelPlace.NOT_CABLED;
+        }
+        return PanelPlace.NOT_BRACED;
+    }
 
     public static Measure measure(LevelReader level, BlockPos base) {
         int standing = 0, counted = 0, sinceStay = 0;
@@ -46,6 +70,20 @@ public final class LatticeTower {
             at.move(0, 1, 0);
         }
         return new Measure(standing, counted, counted == 0 ? Feeder.NONE : feeder);
+    }
+
+    public static FmDipole dipoleOn(LevelReader level, BlockPos base, int counted) {
+        if (FmDipoleBlock.sitsOn(level, base, counted)) return FmDipole.WORKS;
+        BlockPos.MutableBlockPos at = base.mutable().move(0, 1, 0);
+        boolean cabled = true;
+        for (int i = 0; i < AntennaMast.MOST_BLOCKS; i++) {
+            BlockState state = level.getBlockState(at);
+            if (!(state.getBlock() instanceof TestLatticeBlock)) break;
+            if (state.getValue(TestLatticeBlock.CABLE) == LatticeCable.NONE) cabled = false;
+            at.move(0, 1, 0);
+        }
+        if (!(level.getBlockState(at).getBlock() instanceof FmDipoleBlock)) return FmDipole.MISSING;
+        return cabled ? FmDipole.NOT_BRACED : FmDipole.NOT_CABLED;
     }
 
     private static boolean stayedAt(LevelReader level, BlockPos lattice) {

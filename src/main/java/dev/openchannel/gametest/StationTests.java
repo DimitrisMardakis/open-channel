@@ -35,7 +35,7 @@ public final class StationTests {
     public static void aStationIsHeardOnlyThroughItsMainframesAntennas(GameTestHelper helper) {
         dev.openchannel.signal.SignalModel model = dev.openchannel.signal.SignalModel.forRange(256, 12);
         UUID site = UUID.randomUUID();
-        dev.openchannel.signal.Antenna tower = dev.openchannel.signal.Antenna.upright(UUID.randomUUID(),
+        dev.openchannel.signal.Antenna tower = Checks.fmMast(UUID.randomUUID(),
                 Level.OVERWORLD, new Vec3(0, 64, 0), 32, java.util.Set.of(F), false,
                 dev.openchannel.signal.Feeder.HARDLINE).cabledTo(site, dev.openchannel.signal.Feeder.HARDLINE, 4);
         dev.openchannel.signal.Relay relay = new dev.openchannel.signal.Relay(List.of(tower), Level.OVERWORLD, model,
@@ -81,7 +81,7 @@ public final class StationTests {
     }
 
     @GameTest(template = "empty")
-    public static void aLocalAntennaPlaysItsOwnStationButPassesNothingOn(GameTestHelper helper) {
+    public static void aStationOnlyGoesOutFromATowerThatTransmits(GameTestHelper helper) {
         dev.openchannel.signal.SignalModel model = dev.openchannel.signal.SignalModel.forRange(256, 12);
         UUID site = UUID.randomUUID();
         dev.openchannel.signal.Antenna.Cabled wire = new dev.openchannel.signal.Antenna.Cabled(site,
@@ -94,27 +94,25 @@ public final class StationTests {
                         true, true));
         Station jazz = new Station(UUID.randomUUID(), Level.OVERWORLD, new BlockPos(0, 64, 0), "Jazz", F, "jazz.mp3",
                 true, wire);
-        for (dev.openchannel.signal.AntennaMode mode : dev.openchannel.signal.AntennaMode.values()) {
-            dev.openchannel.signal.Antenna tower = moded(dev.openchannel.signal.Antenna.upright(UUID.randomUUID(),
+        for (dev.openchannel.signal.AntennaRole role : dev.openchannel.signal.AntennaRole.values()) {
+            dev.openchannel.signal.Antenna tower = Checks.fmMast(UUID.randomUUID(),
                     Level.OVERWORLD, new Vec3(0, 64, 0), 32, java.util.Set.of(F), true,
-                    dev.openchannel.signal.Feeder.HARDLINE).cabledTo(site, dev.openchannel.signal.Feeder.HARDLINE, 4),
-                    mode);
-            dev.openchannel.signal.Antenna onward = moded(dev.openchannel.signal.Antenna.upright(UUID.randomUUID(),
+                    dev.openchannel.signal.Feeder.HARDLINE).cabledTo(site, dev.openchannel.signal.Feeder.HARDLINE, 4)
+                    .withRole(role);
+            dev.openchannel.signal.Antenna onward = Checks.fmMast(UUID.randomUUID(),
                     Level.OVERWORLD, new Vec3(1600, 64, 0), 32, java.util.Set.of(F), true,
-                    dev.openchannel.signal.Feeder.HARDLINE), dev.openchannel.signal.AntennaMode.RELAYING);
+                    dev.openchannel.signal.Feeder.HARDLINE);
             dev.openchannel.signal.Relay relay = new dev.openchannel.signal.Relay(List.of(tower, onward),
                     Level.OVERWORLD, model, dev.openchannel.signal.PathLosses.NONE,
                     dev.openchannel.signal.Relay.Settings.DEFAULTS);
             RadioNetwork.Snapshot snapshot = RadioNetwork.Snapshot.of(radios, List.of(), model)
                     .withRelays(java.util.Map.of(Level.OVERWORLD, relay));
             java.util.Set<UUID> hearing = StationRouting.whoHears(snapshot, jazz, fedBy(tower), 24).inEar().keySet();
-            java.util.Set<UUID> expected = switch (mode) {
-                case OFF -> java.util.Set.of();
-                case LISTENING, ENDPOINT -> java.util.Set.of(nearTower);
-                case TRANSMITTING -> java.util.Set.of(nearRelay);
-                case RELAYING -> java.util.Set.of(nearTower, nearRelay);
+            java.util.Set<UUID> expected = switch (role) {
+                case NOTHING, RECEIVES -> java.util.Set.of();
+                case TRANSMITS, BOTH -> java.util.Set.of(nearTower, nearRelay);
             };
-            check(helper, hearing.equals(expected), mode + " on the station's mainframe reaches " + hearing
+            check(helper, hearing.equals(expected), role + " on the station's mainframe reaches " + hearing
                     + ", expected " + expected);
         }
         helper.succeed();
@@ -122,14 +120,6 @@ public final class StationTests {
 
     private static StationRouting.Feed fedBy(dev.openchannel.signal.Antenna base) {
         return new StationRouting.Feed(java.util.Set.of(base.id()), dev.openchannel.rack.ModuleChain.EMPTY, List.of());
-    }
-
-    private static dev.openchannel.signal.Antenna moded(dev.openchannel.signal.Antenna antenna,
-                                                        dev.openchannel.signal.AntennaMode mode) {
-        return new dev.openchannel.signal.Antenna(antenna.id(), antenna.dimension(), antenna.name(), mode,
-                antenna.controller(), antenna.tip(), antenna.mastBlocks(), antenna.frequencies(), antenna.blocked(),
-                antenna.passesEverything(), antenna.feeder(), antenna.cabled(), antenna.duplexed(), antenna.panels(),
-                antenna.match(), antenna.diplexed(), antenna.fmDipole());
     }
 
     @GameTest(template = "empty", timeoutTicks = 60)

@@ -2,11 +2,13 @@ package dev.openchannel.gametest;
 
 import dev.openchannel.OpenChannel;
 import dev.openchannel.radio.Frequency;
+import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.signal.BlockLoss;
 import dev.openchannel.signal.BlockSource;
 import dev.openchannel.signal.BuildingTrace;
 import dev.openchannel.signal.Escape;
 import dev.openchannel.signal.PathLossCache;
+import dev.openchannel.signal.PathTrace;
 import dev.openchannel.signal.RadioDoppler;
 import dev.openchannel.signal.Reflections;
 import dev.openchannel.voice.RadioStatic;
@@ -106,6 +108,65 @@ public final class PhysicsTests {
                 Frequency.ofHundredths(10_000).wavelengthBlocks(), direct, settings(true, false), budget);
         check(helper, off == direct, "with the switch off the loss is untouched");
         check(helper, on > 0.1f && on < 20f, "flat ground produces a two-ray fade: " + on);
+        helper.succeed();
+    }
+
+    private static final int ROOF_Y = 51;
+
+    private static BlockSource tower(boolean roofed) {
+        BlockState lattice = ModBlocks.TEST_LATTICE.get().defaultBlockState();
+        return new BlockSource() {
+            private boolean underRoof(int x, int z) {
+                return roofed && Math.abs(x) <= 2 && Math.abs(z) <= 2;
+            }
+
+            @Override
+            public BlockState get(int x, int y, int z) {
+                if (y < 0) return STONE;
+                if (y == ROOF_Y && underRoof(x, z)) return Blocks.OAK_PLANKS.defaultBlockState();
+                return x == 0 && z == 0 && y < 50 ? lattice : AIR;
+            }
+
+            @Override
+            public int surface(int x, int z) {
+                if (underRoof(x, z)) return ROOF_Y + 1;
+                return x == 0 && z == 0 ? 50 : 0;
+            }
+        };
+    }
+
+    private static float towerLoss(BlockSource blocks, double distance, BuildingTrace.Budget budget) {
+        Vec3 radio = new Vec3(0.5, 1.62, distance), tip = new Vec3(0.5, 49.5, 0.5);
+        PathLossCache.Settings on = settings(true, true);
+        double wavelength = Frequency.ofHundredths(10_000).wavelengthBlocks();
+        float direct = PathTrace.lossDb(blocks, LOSS, radio, tip, on, 41f, budget, null, null, 100.0, wavelength);
+        return Reflections.effectiveLoss(blocks, LOSS, radio, tip, 100.0, wavelength, direct, on, budget);
+    }
+
+    @GameTest(template = "empty")
+    public static void aRoofOverTheTowerKeepsTheGroundLoss(GameTestHelper helper) {
+        for (double distance : new double[]{300, 500, 700, 1000}) {
+            float open = towerLoss(tower(false), distance, new BuildingTrace.Budget(Integer.MAX_VALUE));
+            BuildingTrace.Budget budget = new BuildingTrace.Budget(PathLossCache.Settings.DEFAULTS.readBudget());
+            float roofed = towerLoss(tower(true), distance, budget);
+            check(helper, open > 0.5f, "the ground costs something at " + distance + ": " + open);
+            check(helper, budget.exhausted(), "the roof uses up the budget: " + budget.reads());
+            check(helper, near(roofed, open, 0.01),
+                    "a roof does not make the signal stronger at " + distance + ": " + roofed + " / " + open);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void theGroundLossIsCheapWithoutABudget(GameTestHelper helper) {
+        for (double distance : new double[]{100, 1000, 5000}) {
+            BuildingTrace.Budget spent = new BuildingTrace.Budget(0);
+            Vec3 radio = new Vec3(0.5, 1.62, distance), tip = new Vec3(0.5, 49.5, 0.5);
+            Reflections.effectiveLoss(tower(false), LOSS, radio, tip, 100.0,
+                    Frequency.ofHundredths(10_000).wavelengthBlocks(), 5f, settings(true, true), spent);
+            check(helper, spent.reads() > 0 && spent.reads() <= PathLossCache.Settings.DEFAULTS.readBudget() / 20,
+                    "the ground goes over the budget by little: " + spent.reads());
+        }
         helper.succeed();
     }
 

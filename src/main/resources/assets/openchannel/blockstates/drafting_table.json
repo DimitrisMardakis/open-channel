@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "openchannel:block/drafting_table"
+    },
+    "facing=east": {
+      "model": "openchannel:block/drafting_table",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "openchannel:block/drafting_table",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "openchannel:block/drafting_table",
+      "y": 270
+    }
+  }
+}

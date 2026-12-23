@@ -6,12 +6,14 @@ import de.maxhenkel.voicechat.api.VoicechatServerApi;
 import de.maxhenkel.voicechat.api.audiochannel.AudioChannel;
 import de.maxhenkel.voicechat.api.audiochannel.LocationalAudioChannel;
 import dev.openchannel.OpenChannel;
+import dev.openchannel.rack.RackModuleStore;
+import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.modules.Transmitter;
-import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Modulation;
 import dev.openchannel.radio.RadioNetwork;
 import dev.openchannel.signal.SignalSync;
 import dev.openchannel.voice.AudioRouting;
+import dev.openchannel.voice.Garble;
 import dev.openchannel.voice.OpenChannelVoicePlugin;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -37,9 +39,10 @@ public final class StationBroadcaster {
     private static final int TICKS_BETWEEN_CLEANUPS = 20 * 30;
 
     private record Ear(UUID player, UUID channel, VoicechatConnection connection,
-                       de.maxhenkel.voicechat.api.ServerLevel level) {}
+                       de.maxhenkel.voicechat.api.ServerLevel level, boolean garbled) {}
 
-    private record Speaker(UUID channel, de.maxhenkel.voicechat.api.ServerLevel level, Position position) {}
+    private record Speaker(UUID channel, de.maxhenkel.voicechat.api.ServerLevel level, Position position,
+                           boolean garbled) {}
 
     private record Key(UUID channel, @Nullable UUID listener) {}
 
@@ -61,6 +64,7 @@ public final class StationBroadcaster {
     private static final long KEEP_CHANNEL_FRAMES = 60_000 / FRAME_MILLIS;
     private static volatile List<OnAir> onAir = List.of();
     private static volatile Map<UUID, Integer> receiving = Map.of();
+    private static volatile List<StationRouting.Airing> sending = List.of();
     private static final Map<Key, Held> CHANNELS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final long EPOCH = System.currentTimeMillis();
     @Nullable private static ScheduledExecutorService clock;
@@ -81,6 +85,10 @@ public final class StationBroadcaster {
         return receiving.getOrDefault(station, 0);
     }
 
+    public static List<StationRouting.Airing> airings() {
+        return sending;
+    }
+
     public static long frameNow() {
         return (System.currentTimeMillis() - EPOCH) / FRAME_MILLIS;
     }
@@ -89,6 +97,7 @@ public final class StationBroadcaster {
         VoicechatServerApi api = OpenChannelVoicePlugin.serverApi();
         if (api == null) {
             onAir = List.of();
+            sending = List.of();
             return;
         }
         if (++ticks % TICKS_BETWEEN_CLEANUPS == 0) {
@@ -101,21 +110,24 @@ public final class StationBroadcaster {
         long now = System.currentTimeMillis();
         List<OnAir> next = new ArrayList<>();
         Map<UUID, Integer> counted = new HashMap<>();
+        List<Station> playing = new ArrayList<>();
+        List<StationRouting.Airing> airings = new ArrayList<>();
         for (Station station : stations.all()) {
-            if (station.transmitter() != null && transmitterGone(server, station)) continue;
+            if (transmittersChanged(server, station)) continue;
             if (!station.playing()) continue;
             if (!stations.knows(station.source())) continue;
             if (moveOn(server, api, stations, station, now)) continue;
             ServerLevel home = server.getLevel(station.dimension());
             if (home == null || dev.openchannel.radio.AntennaStore.of(home).stationLeftOff(station.id())) continue;
-            Station airing = Transmitter.onAir(home, station);
-            List<RadioNetwork.Link> links = StationRouting.receivers(snapshot, airing,
-                    Transmitter.feedOf(home, airing));
-            counted.put(station.id(), links.size());
-            air(server, api, stations, snapshot, hearing, now, airing, links, next);
+            playing.add(station);
+            airings.addAll(Transmitter.airings(home, station));
         }
-        rebroadcast(server, api, stations, snapshot, hearing, now, next);
+        for (StationRouting.Programme one : StationRouting.programmes(snapshot, playing, airings)) {
+            counted.put(one.station().id(), one.links().size());
+            air(server, api, stations, snapshot, hearing, now, one.station(), one.links(), next);
+        }
         onAir = List.copyOf(next);
+        sending = List.copyOf(airings);
         receiving = Map.copyOf(counted);
         if (!next.isEmpty()) start();
     }
@@ -130,7 +142,6 @@ public final class StationBroadcaster {
         if (clip == null && stream == null) return;
         AudioRouting.Plan plan = AudioRouting.fromLinks(snapshot, links, station.id(), hearing);
         if (plan.isEmpty()) return;
-        Modulation modulation = BandPlan.DEFAULT.band(station.frequency()).modulation();
         UUID inEar = OpenChannelVoicePlugin.radioChannelOf(station.id());
         List<Ear> ears = new ArrayList<>();
         for (Map.Entry<UUID, Float> heard : plan.inEar().entrySet()) {
@@ -140,11 +151,14 @@ public final class StationBroadcaster {
             if (online == null || connection == null || !connection.isConnected() || connection.isDisabled()) {
                 continue;
             }
-            ears.add(new Ear(player, inEar, connection, api.fromServerLevel(online.serverLevel())));
-            SignalSync.REPORTS.report(player, inEar, heard.getValue(), now);
+            ears.add(new Ear(player, inEar, connection, api.fromServerLevel(online.serverLevel()),
+                    plan.inEarGarbled().contains(player)));
+            SignalSync.REPORTS.report(player, inEar, heard.getValue(),
+                    plan.inEarSpareDb().getOrDefault(player, 0f), now);
             SignalSync.REPORTS.reportPitch(player, inEar, plan.inEarPitch().getOrDefault(player, 1f), now);
             SignalSync.REPORTS.reportAudio(player, inEar, plan.inEarAudio().getOrDefault(player, List.of()), now);
-            SignalSync.REPORTS.reportFilter(player, inEar, modulation, now);
+            SignalSync.REPORTS.reportFilter(player, inEar,
+                    plan.inEarModulation().getOrDefault(player, Modulation.FM), now);
         }
         List<Speaker> speakers = new ArrayList<>();
         for (AudioRouting.SpeakerOutput speaker : plan.speakers()) {
@@ -152,12 +166,13 @@ public final class StationBroadcaster {
             if (level == null) continue;
             Vec3 at = speaker.position();
             UUID channel = OpenChannelVoicePlugin.speakerChannelOf(station.id(), speaker.radioId());
-            speakers.add(new Speaker(channel, api.fromServerLevel(level), api.createPosition(at.x, at.y, at.z)));
+            speakers.add(new Speaker(channel, api.fromServerLevel(level), api.createPosition(at.x, at.y, at.z),
+                    speaker.garbled()));
             for (UUID listener : speaker.listeners()) {
                 SignalSync.REPORTS.report(listener, channel, speaker.quality(), now);
                 SignalSync.REPORTS.reportPitch(listener, channel, speaker.pitch(), now);
                 SignalSync.REPORTS.reportAudio(listener, channel, speaker.audio(), now);
-                SignalSync.REPORTS.reportFilter(listener, channel, modulation, now);
+                SignalSync.REPORTS.reportFilter(listener, channel, speaker.modulation(), now);
             }
         }
         if (!ears.isEmpty() || !speakers.isEmpty()) {
@@ -166,65 +181,18 @@ public final class StationBroadcaster {
         }
     }
 
-    private static void rebroadcast(MinecraftServer server, VoicechatServerApi api, StationStore stations,
-                                    RadioNetwork.Snapshot snapshot, double hearing, long now, List<OnAir> next) {
-        for (Map.Entry<net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>,
-                dev.openchannel.signal.Relay> each : snapshot.relays().entrySet()) {
-            dev.openchannel.signal.Relay relay = each.getValue();
-            ServerLevel home = server.getLevel(each.getKey());
-            if (home == null) continue;
-            for (dev.openchannel.rack.circuit.SiteCircuits.Translator translator : relay.circuits().translators()) {
-                int listening = relay.indexOf(translator.listensOn());
-                if (listening < 0) continue;
-                Station heardStation = null;
-                float heard = 0f;
-                for (Station listed : stations.all()) {
-                    if (!listed.dimension().equals(each.getKey()) || listed.site() == null) continue;
-                    Station station = Transmitter.onAir(home, listed);
-                    if (!station.frequency().equals(translator.hears())) continue;
-                    if (!station.playing() || !station.sounding() || !stations.knows(station.source())) continue;
-                    StationRouting.Feed feed = Transmitter.feedOf(home, station);
-                    if (feed.antennas().isEmpty()) continue;
-                    float quality = relay.reachFromAntennasWithPath(feed.antennas(), station.frequency(),
-                            station.site().lossDb()).at(listening);
-                    if (quality > heard) {
-                        heard = quality;
-                        heardStation = station;
-                    }
-                }
-                if (heardStation == null) continue;
-                Station relayed = relayedAs(heardStation, translator);
-                float strength = heard;
-                List<RadioNetwork.Link> links = new ArrayList<>();
-                for (RadioNetwork.Link link : StationRouting.receivers(snapshot, relayed,
-                        Transmitter.feedOf(home, relayed))) {
-                    float quality = link.quality() * strength;
-                    if (quality <= 0f) continue;
-                    List<dev.openchannel.rack.circuit.AudioStep> audio = new ArrayList<>(translator.audio());
-                    audio.addAll(link.audio());
-                    links.add(new RadioNetwork.Link(link.receiver(), quality, link.pitch() * translator.pitch(), audio));
-                }
-                air(server, api, stations, snapshot, hearing, now, relayed, links, next);
-            }
-        }
-    }
-
-    public static Station relayedAs(Station heard, dev.openchannel.rack.circuit.SiteCircuits.Translator translator) {
-        UUID id = UUID.nameUUIDFromBytes(("relayed:" + translator.receiver().rack().asLong() + ":"
-                + translator.receiver().bay()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        return new Station(id, heard.dimension(), translator.receiver().rack(), heard.name(), translator.sends(),
-                heard.source(), true, heard.playback(), heard.mode(),
-                new dev.openchannel.signal.Antenna.Cabled(translator.site(), dev.openchannel.signal.Feeder.NONE, 0),
-                translator.transmitter());
-    }
-
-    private static boolean transmitterGone(MinecraftServer server, Station station) {
+    public static boolean transmittersChanged(MinecraftServer server, Station station) {
         ServerLevel home = server.getLevel(station.dimension());
         if (home == null) return false;
-        Transmitter.Route route =
-                dev.openchannel.rack.RackModuleStore.of(home).routeOf(station.transmitter());
-        if (route.status() != Transmitter.Status.NO_TRANSMITTER) return false;
-        StationBlockEntity.feedTransmitter(server, station, null);
+        RackModuleStore racks = RackModuleStore.of(home);
+        List<ModuleNode.Id> now = station.site() == null ? List.of()
+                : racks.transmittersOf(station.site().siteId(), station.at());
+        if (now.isEmpty()) {
+            now = station.transmitters().stream()
+                    .filter(id -> racks.routeOf(id).status() != Transmitter.Status.NO_TRANSMITTER).toList();
+        }
+        if (now.equals(station.transmitters())) return false;
+        StationBlockEntity.feedTransmitters(server, station, now);
         return true;
     }
 
@@ -295,6 +263,7 @@ public final class StationBroadcaster {
         clock = null;
         onAir = List.of();
         receiving = Map.of();
+        sending = List.of();
         CHANNELS.clear();
         StationClips.clear();
         LiveStreams.clear();
@@ -332,7 +301,10 @@ public final class StationBroadcaster {
                 if (!station.wraps() && (index < 0 || index >= station.clip().length())) continue;
                 opus = station.clip().frame(index);
             }
+            byte[] garble = Garble.inPlaceOf(opus);
             for (Ear ear : station.ears()) {
+                byte[] sound = ear.garbled() ? garble : opus;
+                if (sound == null) continue;
                 Key id = new Key(ear.channel(), ear.player());
                 Held held = CHANNELS.get(id);
                 if (held == null || held.channel.isClosed()) {
@@ -343,9 +315,11 @@ public final class StationBroadcaster {
                     CHANNELS.put(id, held);
                 }
                 held.lastFrame = frame;
-                held.channel.send(opus);
+                held.channel.send(sound);
             }
             for (Speaker speaker : station.speakers()) {
+                byte[] sound = speaker.garbled() ? garble : opus;
+                if (sound == null) continue;
                 Key id = new Key(speaker.channel(), null);
                 Held held = CHANNELS.get(id);
                 LocationalAudioChannel located = held != null && held.channel instanceof LocationalAudioChannel known
@@ -362,7 +336,7 @@ public final class StationBroadcaster {
                     located.updateLocation(speaker.position());
                 }
                 held.lastFrame = frame;
-                located.send(opus);
+                located.send(sound);
             }
         }
     }

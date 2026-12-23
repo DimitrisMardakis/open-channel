@@ -52,8 +52,14 @@ public final class AutoTune {
         }
     }
 
+    public static UUID branchOf(UUID id, int branch) {
+        return new UUID(id.getMostSignificantBits(), id.getLeastSignificantBits() ^ (branch + 1L));
+    }
+
     public static void forget(UUID id) {
-        if (STATES.remove(id) != null) GENERATION.incrementAndGet();
+        boolean known = STATES.remove(id) != null;
+        for (int branch = 0; branch < 2; branch++) known |= STATES.remove(branchOf(id, branch)) != null;
+        if (known) GENERATION.incrementAndGet();
     }
 
     public static long generation() {

@@ -66,8 +66,9 @@ public final class BuildingTests {
         check(helper, LOSS.lossPerBlock(Blocks.WATER.defaultBlockState()) == 10f, "water");
         check(helper, LOSS.lossPerBlock(Blocks.SHORT_GRASS.defaultBlockState()) == 0f, "grass you walk through is free");
         check(helper, LOSS.lossPerBlock(ModBlocks.RADIO.get().defaultBlockState()) == 0f, "radios never block radios");
-        check(helper, LOSS.lossPerBlock(ModBlocks.SECTOR_PANEL.get().defaultBlockState()) > 0f,
-                "a sector panel is a solid plate");
+        check(helper, LOSS.lossPerBlock(ModBlocks.SECTOR_PANEL.get().defaultBlockState()) == 0f,
+                "a sector panel does not block the tower it hangs on");
+        check(helper, LOSS.lossPerBlock(ModBlocks.FM_DIPOLE.get().defaultBlockState()) == 0f, "and neither does a dipole");
 
         BlockState slab = Blocks.STONE_SLAB.defaultBlockState();
         check(helper, LOSS.lossPerBlock(slab) == 8f, "a slab is stone where the line passes through it");
@@ -227,7 +228,7 @@ public final class BuildingTests {
         };
         RadioDevice inside = new RadioDevice(UUID.randomUUID(), UUID.randomUUID(), Level.OVERWORLD,
                 new Vec3(0.5, 65.5, 0.5), Frequency.ofHundredths(5000), true, true);
-        dev.openchannel.signal.Antenna mast = dev.openchannel.signal.Antenna.upright(UUID.randomUUID(),
+        dev.openchannel.signal.Antenna mast = Checks.fmMast(UUID.randomUUID(),
                 Level.OVERWORLD, new Vec3(200, 64, 0), 10, Set.of(Frequency.ofHundredths(5000)), false);
         dev.openchannel.signal.Relay relay = new dev.openchannel.signal.Relay(List.of(mast), Level.OVERWORLD, MODEL,
                 dev.openchannel.signal.PathLosses.NONE, dev.openchannel.signal.Relay.Settings.DEFAULTS);
@@ -237,6 +238,8 @@ public final class BuildingTests {
         PathLossCache.Settings settings = PathLossCache.Settings.DEFAULTS;
         cache.update(snapshot, d -> world, LOSS, settings, id -> false, 0);
         check(helper, cache.coverLossDb(inside) == 0f, "in the open, no cover: " + cache.coverLossDb(inside));
+        check(helper, cache.entryLossDb(inside, mast) == 0f, "and nothing between it and the tower: "
+                + cache.entryLossDb(inside, mast));
 
         for (int x = -2; x <= 2; x++) {
             for (int y = 63; y <= 68; y++) {
@@ -249,12 +252,58 @@ public final class BuildingTests {
         cache.update(snapshot, d -> world, LOSS, settings, id -> false, 1);
         check(helper, cache.coverLossDb(inside) >= 30f, "sealed in iron, felt on the very next tick: "
                 + cache.coverLossDb(inside));
+        check(helper, cache.entryLossDb(inside, mast) >= 25f, "and so does the link to the tower, which is what is heard: "
+                + cache.entryLossDb(inside, mast));
+        float sealed = cache.entryLossDb(inside, mast);
 
         walls.remove(new BlockPos(2, 65, 0));
         cache.blockChanged(2, 65, 0, settings);
         cache.update(snapshot, d -> world, LOSS, settings, id -> false, 2);
         check(helper, cache.coverLossDb(inside) < 30f, "and a block knocked out is felt as quickly: "
                 + cache.coverLossDb(inside));
+        check(helper, cache.entryLossDb(inside, mast) < sealed, "on the link to the tower too: "
+                + cache.entryLossDb(inside, mast) + " against " + sealed);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void walkingIntoASealedRoomIsFeltAtOnceHoweverFarTheTower(GameTestHelper helper) {
+        BlockSource world = new BlockSource() {
+            private boolean room(int x, int y, int z) {
+                if (Math.abs(x) > 2 || Math.abs(z) > 2 || y < 63 || y > 68) return false;
+                return Math.abs(x) == 2 || Math.abs(z) == 2 || y == 63 || y == 68;
+            }
+
+            @Override
+            public BlockState get(int x, int y, int z) {
+                return room(x, y, z) ? Blocks.IRON_BLOCK.defaultBlockState() : AIR;
+            }
+
+            @Override
+            public int surface(int x, int z) {
+                return room(x, 68, z) ? 69 : NO_SURFACE;
+            }
+        };
+        Vec3 out = new Vec3(0.5, 65.5, 3.5), in = new Vec3(0.5, 65.5, 0.5);
+        for (int away : new int[]{30, 100, 200, 320, 1000, 2000}) {
+            dev.openchannel.signal.Antenna mast = Checks.fmMast(UUID.randomUUID(),
+                    Level.OVERWORLD, new Vec3(away, 64, 0), 48, Set.of(F), false);
+            dev.openchannel.signal.Relay relay = new dev.openchannel.signal.Relay(List.of(mast), Level.OVERWORLD, MODEL,
+                    dev.openchannel.signal.PathLosses.NONE, dev.openchannel.signal.Relay.Settings.DEFAULTS);
+            UUID id = UUID.randomUUID(), holder = UUID.randomUUID();
+            PathLossCache cache = new PathLossCache();
+            float[] heard = new float[3];
+            for (int tick = 0; tick < 3; tick++) {
+                RadioDevice radio = new RadioDevice(id, holder, Level.OVERWORLD, tick == 1 ? in : out, F, true, true);
+                cache.update(Snapshot.of(List.of(radio), List.of(), MODEL)
+                                .withRelays(java.util.Map.of(Level.OVERWORLD, relay)), d -> world, LOSS,
+                        PathLossCache.Settings.DEFAULTS, one -> false, tick);
+                heard[tick] = cache.entryLossDb(radio, mast);
+            }
+            check(helper, heard[1] >= heard[0] + 25f, away + " blocks away, walking in is felt at once: "
+                    + heard[0] + " then " + heard[1]);
+            check(helper, heard[2] <= heard[0] + 1f, away + " blocks away, and so is walking out: " + heard[2]);
+        }
         helper.succeed();
     }
 

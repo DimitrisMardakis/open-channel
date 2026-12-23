@@ -17,12 +17,9 @@ public final class AntennaUpkeep {
             int x = chunk.getPos().x, z = chunk.getPos().z;
             if (!store.hasAnythingIn(x, z)) return;
             store.checkAgain(x, z, pos -> {
-                if (level.getBlockEntity(pos) instanceof AntennaBaseBlockEntity) {
-                    LatticeTower.Measure tower = LatticeTower.measure(level, pos);
-                    if (tower.counted() == 0) return null;
-                    return new AntennaStore.Standing(tower.counted(), tower.feeder());
-                }
-                return null;
+                if (!(chunk.getBlockEntity(pos) instanceof AntennaBaseBlockEntity base)) return null;
+                return base.height() == 0 ? null : new AntennaStore.Standing(base.height(), base.feeder(),
+                        store.panelsAt(pos));
             });
         });
     }

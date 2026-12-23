@@ -63,8 +63,9 @@ public record SignalModel(double transmitPowerDb, double clearMarginDb, double o
     }
 
     public double mastSizeLossDb(Antenna antenna, @Nullable Frequency frequency) {
-        return physical() ? AntennaSize.mastLossDb(antenna.mastBlocks(), frequency)
-                + antenna.matchLossDb(frequency) : 0.0;
+        if (!physical()) return 0.0;
+        double match = antenna.matchLossDb(frequency);
+        return AntennaSize.mastLossDb(antenna.mastBlocks(), frequency) + match - antenna.matchRecoveryDb(frequency);
     }
 
     public BandPlan.Band band(Frequency frequency) {
@@ -172,13 +173,17 @@ public record SignalModel(double transmitPowerDb, double clearMarginDb, double o
     }
 
     public float qualityWithInterference(double receivedPowerDbm, double interferencePowerDbm, Frequency frequency) {
-        if (!physical() || frequency == null) return quality(receivedPowerDbm);
+        return quality(marginWithInterferenceDb(receivedPowerDbm, interferencePowerDbm, frequency), frequency);
+    }
+
+    public double marginWithInterferenceDb(double receivedPowerDbm, double interferencePowerDbm, Frequency frequency) {
+        if (!physical() || frequency == null) return receivedPowerDbm;
         double interference = interferencePowerDbm <= -300.0 ? 0.0 : Math.pow(10.0, interferencePowerDbm / 10.0);
         double total = Math.pow(10.0, noiseFloorDbm(frequency) / 10.0) + interference;
         double combinedDbm = 10.0 * Math.log10(total);
         double noiseMargin = receivedPowerDbm - combinedDbm - modulation(frequency).minimumSnrDb();
         double sensitivityMargin = receivedPowerDbm - receiver.sensitivityDbm();
-        return modulation(frequency).quality(Math.min(noiseMargin, sensitivityMargin), clearMarginDb);
+        return Math.min(noiseMargin, sensitivityMargin);
     }
 
     public double marginDbOf(float quality, @Nullable Frequency frequency) {

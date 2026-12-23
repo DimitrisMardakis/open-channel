@@ -4,7 +4,7 @@ import dev.openchannel.OpenChannel;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.AntennaMatch;
-import dev.openchannel.signal.AntennaMode;
+import dev.openchannel.signal.AntennaRole;
 import dev.openchannel.signal.Feeder;
 import dev.openchannel.signal.PathLosses;
 import dev.openchannel.signal.Relay;
@@ -43,7 +43,7 @@ public final class SiteTests {
     }
 
     private static Antenna mast(Vec3 at, int height) {
-        return Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, at, height, Set.of(F), true, Feeder.HARDLINE);
+        return Checks.fmMast(UUID.randomUUID(), Level.OVERWORLD, at, height, Set.of(F), true, Feeder.HARDLINE);
     }
 
     private static float between(Relay relay, Antenna a, Antenna b) {
@@ -154,10 +154,10 @@ public final class SiteTests {
         if (!ok) helper.fail(what);
     }
 
-    private static Antenna playtestMast(double x, AntennaMode mode, @Nullable UUID site) {
-        Antenna mast = new Antenna(UUID.randomUUID(), Level.OVERWORLD, "", mode, new Vec3(x, 64, 0),
+    private static Antenna playtestMast(double x, AntennaRole role, @Nullable UUID site) {
+        Antenna mast = new Antenna(UUID.randomUUID(), Level.OVERWORLD, "", role, new Vec3(x, 64, 0),
                 new Vec3(x, 86, 0), 22, Set.of(F), Set.of(), true, Feeder.SHIELDED, null, false, List.of(),
-                AntennaMatch.NONE, false, false);
+                AntennaMatch.NONE, false, true);
         return site == null ? mast : mast.cabledTo(site, Feeder.SHIELDED, 2);
     }
 
@@ -177,36 +177,36 @@ public final class SiteTests {
     public static void twoSplitSitesCarryAVoiceBothWays(GameTestHelper helper) {
         UUID one = UUID.randomUUID(), two = UUID.randomUUID();
         List<Antenna> masts = List.of(
-                playtestMast(0, AntennaMode.LISTENING, one), playtestMast(2, AntennaMode.TRANSMITTING, one),
-                playtestMast(1130, AntennaMode.LISTENING, two), playtestMast(1132, AntennaMode.TRANSMITTING, two));
+                playtestMast(0, AntennaRole.RECEIVES, one), playtestMast(2, AntennaRole.TRANSMITS, one),
+                playtestMast(1130, AntennaRole.RECEIVES, two), playtestMast(1132, AntennaRole.TRANSMITS, two));
         float there = heard(masts, 0, 1130), back = heard(masts, 1130, 0);
         check(helper, there > 0.5f, "dev1 to dev2 through two split sites: " + there);
         check(helper, back > 0.5f, "and dev2 to dev1: " + back);
 
         List<Antenna> unwired = List.of(
-                playtestMast(0, AntennaMode.LISTENING, null), playtestMast(2, AntennaMode.TRANSMITTING, null),
-                playtestMast(1130, AntennaMode.LISTENING, null), playtestMast(1132, AntennaMode.TRANSMITTING, null));
+                playtestMast(0, AntennaRole.RECEIVES, null), playtestMast(2, AntennaRole.TRANSMITS, null),
+                playtestMast(1130, AntennaRole.RECEIVES, null), playtestMast(1132, AntennaRole.TRANSMITS, null));
         check(helper, heard(unwired, 0, 1130) == 0f, "with no mainframe the pairs are four lone aerials, and carry nothing");
         helper.succeed();
     }
 
     @GameTest(template = "empty")
     public static void aLoneBareMastPassesNothingOnAndADuplexedOneDoes(GameTestHelper helper) {
-        List<Antenna> bare = List.of(playtestMast(0, AntennaMode.RELAYING, null),
-                playtestMast(1130, AntennaMode.RELAYING, null));
-        check(helper, heard(bare, 0, 1130) == 0f, "one bare aerial cannot hear and talk at once");
-        List<Antenna> duplexed = List.of(playtestMast(0, AntennaMode.RELAYING, null).withDuplexer(),
-                playtestMast(1130, AntennaMode.ENDPOINT, null));
-        check(helper, heard(duplexed, 0, 1130) > 0f, "with a duplexer it can: " + heard(duplexed, 0, 1130));
+        List<Antenna> bare = List.of(playtestMast(0, AntennaRole.BOTH, null),
+                playtestMast(1600, AntennaRole.BOTH, null));
+        check(helper, heard(bare, 0, 1600) == 0f, "one bare aerial cannot hear and talk at once");
+        List<Antenna> duplexed = List.of(playtestMast(0, AntennaRole.BOTH, null).withDuplexer(),
+                playtestMast(1600, AntennaRole.BOTH, null));
+        check(helper, heard(duplexed, 0, 1600) > 0f, "with a duplexer it can: " + heard(duplexed, 0, 1600));
         helper.succeed();
     }
 
     @GameTest(template = "empty")
-    public static void theWindowListsEveryAntennaInReachWhateverItsMode(GameTestHelper helper) {
-        Antenna listening = playtestMast(0, AntennaMode.LISTENING, null);
-        Antenna transmitting = playtestMast(1130, AntennaMode.TRANSMITTING, null);
-        Antenna off = playtestMast(1140, AntennaMode.OFF, null);
-        Antenna faraway = playtestMast(40_000, AntennaMode.RELAYING, null);
+    public static void theWindowListsEveryAntennaInReachWhateverItsRole(GameTestHelper helper) {
+        Antenna listening = playtestMast(0, AntennaRole.RECEIVES, null);
+        Antenna transmitting = playtestMast(1130, AntennaRole.TRANSMITS, null);
+        Antenna off = playtestMast(1140, AntennaRole.NOTHING, null);
+        Antenna faraway = playtestMast(40_000, AntennaRole.BOTH, null);
         Relay relay = new Relay(List.of(listening, transmitting, off, faraway), Level.OVERWORLD, MODEL,
                 PathLosses.NONE, Relay.Settings.DEFAULTS);
         List<Relay.Neighbour> seen = relay.inReach(listening.id());
@@ -220,32 +220,28 @@ public final class SiteTests {
     }
 
     @GameTest(template = "empty")
-    public static void aListenAntennaHandsOnlyToRadiosBesideItWhateverItsPanel(GameTestHelper helper) {
+    public static void aListeningTowerGivesNothingToTheRadiosBesideIt(GameTestHelper helper) {
         UUID a = UUID.randomUUID(), b = UUID.randomUUID();
-        Antenna ar = playtestMast(0, AntennaMode.LISTENING, a)
+        Antenna ar = playtestMast(0, AntennaRole.RECEIVES, a)
                 .withPanels(List.of(Antenna.Panel.upright(90, 0)));
-        Antenna at = playtestMast(2, AntennaMode.TRANSMITTING, null);
-        List<Antenna> masts = List.of(ar, at,
-                playtestMast(1130, AntennaMode.LISTENING, b), playtestMast(1132, AntennaMode.TRANSMITTING, b));
-        check(helper, heard(masts, 0, 1130) == 0f,
-                "with site A's transmit aerial left off, A reaches nobody at B, panel or not: " + heard(masts, 0, 1130));
-        check(helper, heard(masts, 1130, 0) > 0.5f, "while B still reaches A: " + heard(masts, 1130, 0));
-        check(helper, heard(masts, 1130, 200) > 0f, "and a radio a couple of hundred blocks from A hears it too");
+        Antenna br = playtestMast(1600, AntennaRole.RECEIVES, b), bt = playtestMast(1602, AntennaRole.TRANSMITS, b);
+        check(helper, heard(List.of(ar, br, bt), 0, 1600) == 0f, "with nothing sending at A, A reaches nobody at B");
+        for (double listener : new double[]{0, 200}) {
+            check(helper, heard(List.of(ar, br, bt), 1600, listener) == heard(List.of(br, bt), 1600, listener),
+                    "and A's listening tower adds nothing for a radio at " + listener);
+        }
         helper.succeed();
     }
 
     @GameTest(template = "empty")
     public static void anAerialThatCannotTalkServesOnlyTheRadiosBesideIt(GameTestHelper helper) {
-        for (AntennaMode mode : List.of(AntennaMode.ENDPOINT, AntennaMode.RELAYING)) {
-            List<Antenna> bare = List.of(playtestMast(0, AntennaMode.RELAYING, null).withDuplexer(),
-                    playtestMast(1130, mode, null));
-            check(helper, heard(bare, 0, 1130) > 0f, mode + ": beside a bare aerial, the radio hears what it hears");
-            check(helper, heard(bare, 0, 1700) == 0f,
-                    mode + ": but 570 blocks past it, nothing, since a bare aerial cannot talk after it has listened");
-            List<Antenna> duplexed = List.of(playtestMast(0, AntennaMode.RELAYING, null).withDuplexer(),
-                    playtestMast(1130, mode, null).withDuplexer());
-            check(helper, heard(duplexed, 0, 1700) > 0f, mode + ": with a duplexer it can: " + heard(duplexed, 0, 1700));
-        }
+        Antenna first = playtestMast(0, AntennaRole.BOTH, null).withDuplexer();
+        Antenna last = playtestMast(1130, AntennaRole.BOTH, null);
+        List<Antenna> bare = List.of(first, last), duplexed = List.of(first, last.withDuplexer());
+        check(helper, heard(bare, 0, 1130) > 0f, "beside a bare aerial, the radio hears what it hears");
+        check(helper, heard(bare, 0, 1700) == 0f,
+                "but 570 blocks past it, nothing, since a bare aerial cannot talk after it has listened");
+        check(helper, heard(duplexed, 0, 1700) > 0f, "with a duplexer it can: " + heard(duplexed, 0, 1700));
         helper.succeed();
     }
 }

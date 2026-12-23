@@ -18,7 +18,7 @@ public final class SignalReports {
 
     private record Key(UUID listener, UUID channel) {}
 
-    private record Report(float quality, long millis) {}
+    private record Report(float quality, float spareDb, long millis) {}
 
     private record PitchReport(float pitch, long millis) {}
 
@@ -26,7 +26,11 @@ public final class SignalReports {
 
     private record AudioReport(List<AudioStep> steps, long millis) {}
 
-    public record Update(UUID channel, int percent) {}
+    public record Update(UUID channel, int percent, int spareTenths) {
+        public float spareDb() {
+            return spareTenths / 10f;
+        }
+    }
 
     public record PitchUpdate(UUID channel, int permille) {}
 
@@ -39,7 +43,7 @@ public final class SignalReports {
     }
 
     private final Map<Key, Report> latest = new ConcurrentHashMap<>();
-    private final Map<Key, Integer> sent = new HashMap<>();
+    private final Map<Key, Update> sent = new HashMap<>();
     private final Map<Key, PitchReport> latestPitch = new ConcurrentHashMap<>();
     private final Map<Key, Integer> sentPitch = new HashMap<>();
     private final Map<Key, FilterReport> latestFilter = new ConcurrentHashMap<>();
@@ -48,7 +52,11 @@ public final class SignalReports {
     private final Map<Key, List<AudioStep>> sentAudio = new HashMap<>();
 
     public void report(UUID listener, UUID channel, float quality, long nowMillis) {
-        latest.put(new Key(listener, channel), new Report(quality, nowMillis));
+        report(listener, channel, quality, 0f, nowMillis);
+    }
+
+    public void report(UUID listener, UUID channel, float quality, float spareDb, long nowMillis) {
+        latest.put(new Key(listener, channel), new Report(quality, spareDb, nowMillis));
     }
 
     public void reportPitch(UUID listener, UUID channel, float pitch, long nowMillis) {
@@ -83,11 +91,12 @@ public final class SignalReports {
                 sent.remove(key);
                 continue;
             }
-            int percent = percent(report.quality());
-            Integer last = sent.get(key);
-            if (last != null && Math.abs(last - percent) < MIN_CHANGE_PERCENT) continue;
-            sent.put(key, percent);
-            updates.computeIfAbsent(key.listener(), l -> new ArrayList<>()).add(new Update(key.channel(), percent));
+            Update now = new Update(key.channel(), percent(report.quality()), Math.round(report.spareDb() * 10f));
+            Update last = sent.get(key);
+            if (last != null && last.spareTenths() == now.spareTenths()
+                    && Math.abs(last.percent() - now.percent()) < MIN_CHANGE_PERCENT) continue;
+            sent.put(key, now);
+            updates.computeIfAbsent(key.listener(), l -> new ArrayList<>()).add(now);
         }
         sent.keySet().retainAll(latest.keySet());
         return updates;

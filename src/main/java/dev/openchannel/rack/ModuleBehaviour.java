@@ -1,18 +1,29 @@
 package dev.openchannel.rack;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.DoubleFunction;
+import java.util.function.UnaryOperator;
 
-public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, @Nullable PortFunction signal,
-                              @Nullable AudioFunction audio, CompoundTag defaults, boolean chained) {
+public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, List<Control> controls,
+                              List<Lamp> lamps, List<Display> displays, List<Gauge> gauges,
+                              @Nullable ModulePanel panel,
+                              @Nullable PortFunction signal, @Nullable AudioFunction audio, CompoundTag defaults,
+                              boolean chained) {
     public static final ModuleBehaviour NONE = builder().build();
 
     public ModuleBehaviour {
         ports = List.copyOf(ports);
+        controls = List.copyOf(controls);
+        lamps = List.copyOf(lamps);
+        displays = List.copyOf(displays);
+        gauges = List.copyOf(gauges);
+        if (controls.size() > Controls.MOST) throw new IllegalArgumentException("Too many controls: " + controls.size());
         int in = 0, out = 0;
         for (Port port : ports) {
             if (port.takesIn()) in = Math.max(in, port.in() + 1);
@@ -51,6 +62,20 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, @Nullab
     }
 
     @Nullable
+    public Control controlAt(float u, float v) {
+        Control best = null;
+        float nearest = Float.MAX_VALUE;
+        for (Control control : controls) {
+            float distance = control.distanceTo(u, v);
+            if (distance <= control.kind().reach() && distance < nearest) {
+                nearest = distance;
+                best = control;
+            }
+        }
+        return best;
+    }
+
+    @Nullable
     public Port input(int index) {
         for (Port port : ports) {
             if (port.takesIn() && port.in() == index) return port;
@@ -80,12 +105,18 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, @Nullab
     }
 
     public static final class Builder {
-        private static final float DEFAULT_V = 1.5f;
+        private static final float DEFAULT_V = 2f;
         private static final float SPACING = 2f;
 
         private int inputs = 1;
         private int outputs = 1;
         private final List<Port> placed = new ArrayList<>();
+        private final List<Control> controls = new ArrayList<>();
+        private final List<Lamp> lamps = new ArrayList<>();
+        private final List<Display> displays = new ArrayList<>();
+        private final List<Gauge> gauges = new ArrayList<>();
+        @Nullable
+        private ModulePanel panel;
         private int nextIn;
         private int nextOut;
         @Nullable
@@ -129,6 +160,83 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, @Nullab
             placed.add(new Port(Port.Type.JACK, in, out, u, v, name));
             nextIn = Math.max(nextIn, in + 1);
             nextOut = Math.max(nextOut, out + 1);
+            return this;
+        }
+
+        public Builder button(String name, float u, float v, ControlAction action) {
+            controls.add(Control.button(name, u, v, action));
+            return this;
+        }
+
+        public Builder button(String name, float u, float v, ControlLink link) {
+            controls.add(Control.linked(Control.Kind.BUTTON, name, u, v, link));
+            return this;
+        }
+
+        public Builder toggle(String name, float u, float v, ControlLink link) {
+            controls.add(Control.linked(Control.Kind.SWITCH, name, u, v, link));
+            return this;
+        }
+
+        public Builder knob(String name, float u, float v, ControlLink link) {
+            controls.add(Control.linked(Control.Kind.KNOB, name, u, v, link));
+            return this;
+        }
+
+        public Builder wheel(String name, float u, float v, WheelLink link) {
+            controls.add(Control.linked(Control.Kind.WHEEL, name, u, v, link));
+            return this;
+        }
+
+        public Builder lamp(String name, Lamp.Color color, float u, float v, Lamp.Lit lit) {
+            return lamp(name, u, v, (stack, status) -> lit.lit(stack, status) ? color : null);
+        }
+
+        public Builder lamp(String name, float u, float v, Lamp.Glow glow) {
+            lamps.add(new Lamp(name, u, v, glow));
+            return this;
+        }
+
+        public Builder gauge(String name, float u, float v, Gauge.Reading reading) {
+            gauges.add(new Gauge(name, u, v, reading));
+            return this;
+        }
+
+        public Builder display(float u, float v, java.util.function.Function<net.minecraft.world.item.ItemStack, String> text) {
+            displays.add(new Display(Display.Size.SMALL, u, v,
+                    (stack, readout) -> List.of(Component.literal(text.apply(stack)))));
+            return this;
+        }
+
+        public Builder monitor(float u, float v, UnaryOperator<List<Component>> lines) {
+            displays.add(new Display(Display.Size.LARGE, u, v, (stack, readout) -> lines.apply(readout)));
+            return this;
+        }
+
+        public Builder label(String name, float u, float v, LabelLink link) {
+            controls.add(Control.linked(Control.Kind.LABEL, name, u, v, link));
+            return this;
+        }
+
+        public Builder status(ModuleStatus status) {
+            return panel((level, id, stack, page) -> new ModulePanel.Shown(status.of(level, id, stack), List.of()));
+        }
+
+        public Builder panel(ModulePanel panel) {
+            this.panel = panel;
+            return this;
+        }
+
+        public Builder toggle(String key, String name, float u, float v, boolean start) {
+            controls.add(Control.toggle(key, name, u, v, start));
+            defaults.putBoolean(key, start);
+            return this;
+        }
+
+        public Builder knob(String key, String name, float u, float v, double min, double max, double step,
+                            double start, DoubleFunction<String> label) {
+            controls.add(Control.knob(key, name, u, v, min, max, step, start, label));
+            defaults.putDouble(key, start);
             return this;
         }
 
@@ -178,7 +286,8 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, @Nullab
                     if (passed != null) out.emit(port >= 0 && port < count ? port : 0, passed);
                 };
             }
-            return new ModuleBehaviour(inputs, outputs, ports, routed, audio, defaults, chained);
+            return new ModuleBehaviour(inputs, outputs, ports, controls, lamps, displays, gauges, panel, routed, audio,
+                    defaults, chained);
         }
     }
 }

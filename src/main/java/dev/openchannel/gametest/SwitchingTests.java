@@ -155,6 +155,9 @@ public final class SwitchingTests {
         check(helper, RadioStatus.litBars(1f) == 4 && RadioStatus.litBars(0.3f) == 2 && RadioStatus.litBars(0.01f) == 1,
                 "bars follow the signal, and anything received lights one");
         check(helper, RadioStatus.lines(c.radio(), false, false, 1f).get(1).getString().equals("ON"), "quiet shows just ON");
+        String number = RadioStatus.lines(c.radio(), false, true, RadioStatus.signalDb(23.46f)).get(1).getString();
+        check(helper, number.equals("ON  RX 23.5 dB"), "the signal can be a number instead of bars: " + number);
+        check(helper, RadioStatus.signalDb(Float.NaN).getString().isEmpty(), "and nothing until it is known");
 
         c.radio().set(ModDataComponents.FREQUENCY.get(), f(1234));
         check(helper, RadioStatus.lines(c.radio(), false, false, 1f).get(0).getString().equals("FM 12.34 MHz"),

@@ -2,6 +2,9 @@ package dev.openchannel.radio;
 
 import dev.openchannel.registry.ModDataComponents;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.UUID;
 
 public interface RadioState {
     Frequency storedFrequency();
@@ -15,6 +18,13 @@ public interface RadioState {
     boolean isOn();
 
     void setOn(boolean on);
+
+    @Nullable
+    default UUID sealedCode() {
+        return null;
+    }
+
+    default void setSealedCode(@Nullable UUID sealed) {}
 
     static RadioState of(ItemStack stack) {
         return new RadioState() {
@@ -46,6 +56,16 @@ public interface RadioState {
             @Override
             public void setOn(boolean on) {
                 stack.set(ModDataComponents.RADIO_ON.get(), on);
+            }
+
+            @Override
+            public UUID sealedCode() {
+                return stack.get(ModDataComponents.SCRAMBLER_CODE.get());
+            }
+
+            @Override
+            public void setSealedCode(@Nullable UUID sealed) {
+                stack.set(ModDataComponents.SCRAMBLER_CODE.get(), sealed);
             }
         };
     }

@@ -7,6 +7,7 @@ import de.maxhenkel.voicechat.api.VoicechatServerApi;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.network.SignalFilterPayload;
 import dev.openchannel.radio.RadioNetwork;
+import dev.openchannel.radio.Repeaters;
 import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.Modulation;
@@ -19,15 +20,18 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.coordinates.ColumnPosArgument;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -138,7 +142,7 @@ public final class SignalCommands {
         if (inEar != null) {
             say(source, "Radio route: " + target.getName().getString() + " hears you in-ear, "
                     + percent(inEar) + ", " + modeName(plan.inEarModulation().get(targetId))
-                    + ", pitch " + pitch(plan.inEarPitch().get(targetId)));
+                    + ", pitch " + pitch(plan.inEarPitch().get(targetId)) + garbled(plan.inEarGarbled().contains(targetId)));
             return 1;
         }
         boolean routed = false;
@@ -149,12 +153,16 @@ public final class SignalCommands {
             say(source, "Radio route: " + target.getName().getString() + " hears a placed radio at "
                     + Mth.floor(at.x) + " " + Mth.floor(at.y) + " " + Mth.floor(at.z) + ", "
                     + percent(speaker.quality()) + ", " + modeName(speaker.modulation())
-                    + ", pitch " + pitch(speaker.pitch()));
+                    + ", pitch " + pitch(speaker.pitch()) + garbled(speaker.garbled()));
         }
         if (!routed) {
             say(source, "Radio route: " + target.getName().getString() + " is not in your current radio route");
         }
         return 1;
+    }
+
+    private static String garbled(boolean garbled) {
+        return garbled ? ", only as garble (another scrambler code)" : "";
     }
 
     private static int playTone(CommandSourceStack source, ServerPlayer target, Modulation mode) {
@@ -252,6 +260,7 @@ public final class SignalCommands {
         float direct = signal.quality(a, b, best);
         say(source, "  heard at " + percent(direct) + " (" + budget.reads() + " blocks read)");
         reportMasts(source, level, me, a, b, direct);
+        reportRepeaters(source, level, me, other);
         return 1;
     }
 
@@ -291,12 +300,61 @@ public final class SignalCommands {
             String name = one.name().isBlank() ? "unnamed" : one.name();
             say(source, "    " + name + " at " + Mth.floor(one.controller().x) + " "
                     + Mth.floor(one.controller().y) + " " + Mth.floor(one.controller().z) + ", mast "
-                    + one.mastBlocks() + ", " + one.mode().name().toLowerCase(java.util.Locale.ROOT));
+                    + one.mastBlocks() + ", " + one.role().name().toLowerCase(java.util.Locale.ROOT));
         }
         String verdict = route.quality() > direct + 0.005f ? "better than talking directly"
                 : route.quality() < direct - 0.005f ? "worse than talking directly, so the radios use the straight line"
                 : "no better than talking directly";
         say(source, "    " + verdict);
+    }
+
+    private static void reportRepeaters(CommandSourceStack source, ServerLevel level, ServerPlayer me,
+                                        ServerPlayer other) {
+        RadioNetwork.Snapshot snapshot = RadioNetwork.snapshot();
+        Relay relay = snapshot.relays().get(level.dimension());
+        RadioNetwork.RadioDevice mine = tunedTo(me);
+        if (relay == null || relay.circuits().translators().isEmpty() || mine == null) return;
+        VoicechatServerApi api = OpenChannelVoicePlugin.serverApi();
+        double hearing = api == null ? 48.0 : api.getVoiceChatDistance();
+        Relay.Reach reach = relay.reachWithPath(List.of(mine.position()), mine.frequency(),
+                mast -> snapshot.losses().entryLossDb(mine, mast) - mine.gainDb());
+        List<Repeaters.Carry<UUID>> carried = Repeaters.carry(relay, List.of(
+                new Repeaters.Start<>(me.getUUID(), mine.frequency(), reach, 1f, List.of())));
+        List<String> lines = describeRepeaters(snapshot, relay, level.dimension(), carried, radio ->
+                other.getUUID().equals(radio.holder()) && !me.getUUID().equals(radio.holder())
+                        || radio.holder() == null
+                        && radio.position().distanceToSqr(other.position()) <= hearing * hearing);
+        say(source, "  repeaters from " + BandPlan.DEFAULT.display(mine.frequency()) + ":");
+        for (String line : lines) say(source, "    " + line);
+    }
+
+    public static List<String> describeRepeaters(RadioNetwork.Snapshot snapshot, Relay relay,
+                                                 ResourceKey<Level> dimension, List<Repeaters.Carry<UUID>> carried,
+                                                 java.util.function.Predicate<RadioNetwork.RadioDevice> wanted) {
+        if (carried.isEmpty()) return List.of("none of them hear you");
+        Repeaters.Carry<UUID> last = null;
+        RadioNetwork.Link best = null;
+        for (Repeaters.Carry<UUID> carry : carried) {
+            for (RadioNetwork.Link link : Repeaters.links(snapshot, relay, dimension, carry)) {
+                if (!wanted.test(link.receiver())) continue;
+                if (best != null && link.quality() <= best.quality()) continue;
+                best = link;
+                last = carry;
+            }
+        }
+        List<String> lines = new ArrayList<>();
+        if (last == null) lines.add("no radio there hears them, but these carry you:");
+        for (Repeaters.Carry<UUID> step : last == null ? carried : last.way()) {
+            var at = step.repeater().receiver().rack();
+            lines.add(BandPlan.DEFAULT.display(step.repeater().hears()) + " to "
+                    + BandPlan.DEFAULT.display(step.repeater().sends()) + " at " + at.getX() + " " + at.getY() + " "
+                    + at.getZ() + ", hears you at " + percent(step.heard()));
+        }
+        if (best != null) {
+            lines.add("then the radio on " + BandPlan.DEFAULT.display(best.receiver().frequency()) + " at "
+                    + percent(best.quality()));
+        }
+        return lines;
     }
 
     @Nullable

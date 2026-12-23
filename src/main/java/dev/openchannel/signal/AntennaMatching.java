@@ -6,12 +6,13 @@ import org.jetbrains.annotations.Nullable;
 public final class AntennaMatching {
     public static final double WIDE_BANDWIDTH = 0.10;
     public static final double HIGH_Q_BANDWIDTH = 0.02;
-    public static final double WIDE_CENTER_LOSS_DB = 2.0;
+    public static final double WIDE_CENTER_LOSS_DB = 3.0;
     public static final double WIDE_EDGE_LOSS_DB = 6.0;
     public static final double HIGH_Q_CENTER_LOSS_DB = 0.5;
     public static final double HIGH_Q_EDGE_LOSS_DB = 4.0;
     public static final double AUTO_CENTER_LOSS_DB = HIGH_Q_CENTER_LOSS_DB;
     public static final double AUTO_CALIBRATION_LOSS_DB = 10.0;
+    public static final double SIZE_LOSS_RECOVERED = 0.5;
 
     private AntennaMatching() {}
 

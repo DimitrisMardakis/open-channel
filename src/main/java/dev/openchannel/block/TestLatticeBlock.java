@@ -1,7 +1,6 @@
 package dev.openchannel.block;
 
 import dev.openchannel.item.TestCableItem;
-import dev.openchannel.registry.ModItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -70,12 +69,7 @@ public class TestLatticeBlock extends Block {
     }
 
     private static void giveBack(Player player, LatticeCable cable) {
-        ItemStack back = switch (cable) {
-            case NONE -> ItemStack.EMPTY;
-            case THIN -> new ItemStack(ModItems.TEST_CABLE_THIN.get());
-            case SHIELDED -> new ItemStack(ModItems.TEST_CABLE_SHIELDED.get());
-            case HARDLINE -> new ItemStack(ModItems.TEST_CABLE_HARDLINE.get());
-        };
+        ItemStack back = TestCableItem.of(cable.feeder());
         if (back.isEmpty()) return;
         if (!player.getInventory().add(back)) player.drop(back, false);
     }

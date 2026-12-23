@@ -541,7 +541,7 @@ public final class TerrainTests {
     @GameTest(template = "empty")
     public static void aWallBetweenARadioAndItsMastCosts(GameTestHelper helper) {
         Frequency f = Frequency.ofHundredths(9835);
-        Antenna mast = Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, new Vec3(200.5, 64, 0.5), 32,
+        Antenna mast = Checks.fmMast(UUID.randomUUID(), Level.OVERWORLD, new Vec3(200.5, 64, 0.5), 32,
                 Set.of(f), true);
         SignalModel model = SignalModel.forRange(256, 12);
         Relay relay = new Relay(List.of(mast), Level.OVERWORLD, model, PathLosses.NONE, Relay.Settings.DEFAULTS);
@@ -611,7 +611,7 @@ public final class TerrainTests {
         Frequency f = Frequency.ofHundredths(9835);
         List<Antenna> masts = new ArrayList<>();
         for (int i = 0; i < 8; i++) {
-            masts.add(Antenna.upright(UUID.randomUUID(), Level.OVERWORLD,
+            masts.add(Checks.fmMast(UUID.randomUUID(), Level.OVERWORLD,
                     new Vec3(i * 300 - 1000, 12, 0), 32, Set.of(f), true));
         }
         Relay relay = new Relay(masts, Level.OVERWORLD, SignalModel.forRange(256, 12), PathLosses.NONE,

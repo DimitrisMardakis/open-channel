@@ -8,6 +8,10 @@ public enum AntennaMatch {
     HIGH_Q,
     AUTO;
 
+    public boolean holdsItsTuning() {
+        return this == WIDE || this == HIGH_Q;
+    }
+
     public String id() {
         return name().toLowerCase(Locale.ROOT);
     }

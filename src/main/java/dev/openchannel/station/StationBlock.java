@@ -73,6 +73,9 @@ public class StationBlock extends BaseEntityBlock {
             station.erase();
         }
         super.onRemove(state, level, pos, now, moved);
+        if (!state.is(now.getBlock()) && level instanceof net.minecraft.server.level.ServerLevel server) {
+            dev.openchannel.rack.RackModuleStore.of(server).dropWires(pos, wire -> wire.fromStation(pos));
+        }
     }
 
     @Nullable

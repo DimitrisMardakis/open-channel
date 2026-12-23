@@ -24,7 +24,6 @@ public final class ModCreativeTabs {
                         output.accept(ModBlocks.ANTENNA_BASE_ITEM.get());
                         output.accept(ModBlocks.MAINFRAME_ITEM.get());
                         output.accept(ModBlocks.EQUIPMENT_RACK_ITEM.get());
-                        output.accept(ModBlocks.DUPLEXER_ITEM.get());
                         output.accept(ModBlocks.SURGE_PROTECTOR_ITEM.get());
                         output.accept(ModBlocks.FM_DIPOLE_ITEM.get());
                         output.accept(ModBlocks.SECTOR_PANEL_ITEM.get());
@@ -37,6 +36,8 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.TEST_CABLE_SHIELDED.get());
                         output.accept(ModItems.TEST_CABLE_HARDLINE.get());
                         output.accept(ModItems.PATCH_CABLE.get());
+                        output.accept(ModBlocks.CABLE_ANCHOR_ITEM.get());
+                        output.accept(ModBlocks.DRAFTING_TABLE_ITEM.get());
                         ModItems.RACK_MODULES.forEach(module -> output.accept(module.get()));
                     })
                     .build());

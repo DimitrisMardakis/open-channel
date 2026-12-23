@@ -25,12 +25,15 @@ public class RadioBlockEntity extends BlockEntity implements RadioState {
     private static final String TAG_FREQUENCY = "frequency";
     private static final String TAG_PRESETS = "presets";
     private static final String TAG_ON = "on";
+    private static final String TAG_CODE = "sealed_code";
 
     @Nullable
     private UUID radioId;
     private Frequency frequency = Frequency.ofHundredths(0);
     private RadioPresets presets = RadioPresets.EMPTY;
     private boolean on;
+    @Nullable
+    private UUID sealedCode;
 
     public RadioBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlocks.RADIO_BLOCK_ENTITY.get(), pos, state);
@@ -82,6 +85,18 @@ public class RadioBlockEntity extends BlockEntity implements RadioState {
         changed();
     }
 
+    @Override
+    @Nullable
+    public UUID sealedCode() {
+        return sealedCode;
+    }
+
+    @Override
+    public void setSealedCode(@Nullable UUID sealed) {
+        sealedCode = sealed;
+        changed();
+    }
+
     private void changed() {
         setChanged();
         if (level != null && !level.isClientSide) {
@@ -114,6 +129,7 @@ public class RadioBlockEntity extends BlockEntity implements RadioState {
         tag.putInt(TAG_FREQUENCY, frequency.hundredths());
         RadioPresets.CODEC.encodeStart(NbtOps.INSTANCE, presets).ifSuccess(value -> tag.put(TAG_PRESETS, value));
         tag.putBoolean(TAG_ON, on);
+        if (sealedCode != null) tag.putUUID(TAG_CODE, sealedCode);
     }
 
     @Override
@@ -125,6 +141,7 @@ public class RadioBlockEntity extends BlockEntity implements RadioState {
                 ? RadioPresets.CODEC.parse(NbtOps.INSTANCE, tag.get(TAG_PRESETS)).result().orElse(RadioPresets.EMPTY)
                 : RadioPresets.EMPTY;
         on = tag.getBoolean(TAG_ON);
+        sealedCode = tag.hasUUID(TAG_CODE) ? tag.getUUID(TAG_CODE) : null;
     }
 
     @Override
@@ -137,6 +154,7 @@ public class RadioBlockEntity extends BlockEntity implements RadioState {
         RadioPresets storedPresets = input.get(ModDataComponents.PRESETS.get());
         if (storedPresets != null) presets = storedPresets;
         on = Boolean.TRUE.equals(input.get(ModDataComponents.RADIO_ON.get()));
+        sealedCode = input.get(ModDataComponents.SCRAMBLER_CODE.get());
     }
 
     @Override
@@ -146,6 +164,7 @@ public class RadioBlockEntity extends BlockEntity implements RadioState {
         components.set(ModDataComponents.FREQUENCY.get(), frequency);
         components.set(ModDataComponents.PRESETS.get(), presets);
         components.set(ModDataComponents.RADIO_ON.get(), on);
+        if (sealedCode != null) components.set(ModDataComponents.SCRAMBLER_CODE.get(), sealedCode);
     }
 
     @Override
@@ -154,6 +173,7 @@ public class RadioBlockEntity extends BlockEntity implements RadioState {
         tag.remove(TAG_FREQUENCY);
         tag.remove(TAG_PRESETS);
         tag.remove(TAG_ON);
+        tag.remove(TAG_CODE);
     }
 
     @Override

@@ -74,6 +74,9 @@ public class HandheldRadioItem extends Item {
             tooltip.add(Component.translatable("tooltip.openchannel.presets", String.join("  ", names))
                     .withStyle(ChatFormatting.GRAY));
         }
+        if (stack.has(ModDataComponents.SCRAMBLER_CODE.get())) {
+            tooltip.add(Component.translatable("tooltip.openchannel.scrambler").withStyle(ChatFormatting.GRAY));
+        }
         tooltip.add(isOn(stack)
                 ? Component.translatable("tooltip.openchannel.on").withStyle(ChatFormatting.GREEN)
                 : Component.translatable("tooltip.openchannel.off").withStyle(ChatFormatting.DARK_GRAY));

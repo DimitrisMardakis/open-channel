@@ -9,8 +9,10 @@ import dev.openchannel.radio.FrequencyBand;
 import dev.openchannel.radio.RadioCommands;
 import dev.openchannel.radio.RadioCommands.Result;
 import dev.openchannel.radio.RadioTarget;
+import dev.openchannel.radio.ScrambleCode;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -19,6 +21,8 @@ import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 import java.util.Optional;
+import java.util.UUID;
+import java.util.function.BiConsumer;
 
 public final class RadioPayloads {
     static final CommandRateLimiter RATE_LIMITER = new CommandRateLimiter(20, 1.0);
@@ -132,6 +136,55 @@ public final class RadioPayloads {
             } else {
                 report(player, result, OpenChannelConfig.band());
             }
+        }
+    }
+
+    public record SetCode(RadioTarget target, ScrambleCode code) implements CustomPacketPayload {
+        public static final Type<SetCode> TYPE = new Type<>(OpenChannel.id("set_scrambler_code"));
+        public static final StreamCodec<ByteBuf, SetCode> STREAM_CODEC = StreamCodec.composite(
+                RadioTarget.STREAM_CODEC, SetCode::target,
+                ScrambleCode.STREAM_CODEC, SetCode::code,
+                SetCode::new);
+
+        @Override
+        public Type<SetCode> type() { return TYPE; }
+
+        static void handle(SetCode payload, IPayloadContext context) {
+            Player player = context.player();
+            if (!allowed(player)) return;
+            report(player, RadioCommands.setCode(player, payload.target(), payload.code()), OpenChannelConfig.band());
+        }
+    }
+
+    public record AskCode(RadioTarget target) implements CustomPacketPayload {
+        public static final Type<AskCode> TYPE = new Type<>(OpenChannel.id("ask_scrambler_code"));
+        public static final StreamCodec<ByteBuf, AskCode> STREAM_CODEC =
+                RadioTarget.STREAM_CODEC.map(AskCode::new, AskCode::target);
+
+        @Override
+        public Type<AskCode> type() { return TYPE; }
+
+        static void handle(AskCode payload, IPayloadContext context) {
+            Player player = context.player();
+            if (!allowed(player)) return;
+            RadioCommands.codeOf(player, payload.target()).ifPresent(code ->
+                    context.reply(new ShowCode(payload.target().radioId(), code)));
+        }
+    }
+
+    public record ShowCode(UUID radioId, ScrambleCode code) implements CustomPacketPayload {
+        public static BiConsumer<UUID, ScrambleCode> shown = (radioId, code) -> {};
+        public static final Type<ShowCode> TYPE = new Type<>(OpenChannel.id("show_scrambler_code"));
+        public static final StreamCodec<ByteBuf, ShowCode> STREAM_CODEC = StreamCodec.composite(
+                UUIDUtil.STREAM_CODEC, ShowCode::radioId,
+                ScrambleCode.STREAM_CODEC, ShowCode::code,
+                ShowCode::new);
+
+        @Override
+        public Type<ShowCode> type() { return TYPE; }
+
+        static void handle(ShowCode payload, IPayloadContext context) {
+            shown.accept(payload.radioId(), payload.code());
         }
     }
 

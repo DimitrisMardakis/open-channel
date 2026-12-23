@@ -2,6 +2,9 @@
   "values": [
     "openchannel:radio",
     "openchannel:antenna_base",
-    "openchannel:test_lattice"
+    "openchannel:cable_anchor",
+    "openchannel:test_lattice",
+    "openchannel:fm_dipole",
+    "openchannel:sector_panel"
   ]
 }

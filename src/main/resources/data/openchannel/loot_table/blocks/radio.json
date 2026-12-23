@@ -11,7 +11,7 @@
             {
               "function": "minecraft:copy_components",
               "source": "block_entity",
-              "include": ["openchannel:radio_id", "openchannel:frequency", "openchannel:presets", "openchannel:radio_on"]
+              "include": ["openchannel:radio_id", "openchannel:frequency", "openchannel:presets", "openchannel:radio_on", "openchannel:scrambler_code"]
             }
           ]
         }

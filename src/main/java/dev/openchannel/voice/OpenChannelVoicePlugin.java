@@ -14,6 +14,7 @@ import de.maxhenkel.voicechat.api.events.PlayerDisconnectedEvent;
 import de.maxhenkel.voicechat.api.events.VoicechatServerStartedEvent;
 import de.maxhenkel.voicechat.api.events.VoicechatServerStoppedEvent;
 import de.maxhenkel.voicechat.api.packets.LocationalSoundPacket;
+import de.maxhenkel.voicechat.api.packets.MicrophonePacket;
 import de.maxhenkel.voicechat.api.packets.StaticSoundPacket;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.radio.Modulation;
@@ -56,6 +57,7 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
         registration.registerEvent(VoicechatServerStartedEvent.class, this::onServerStarted);
         registration.registerEvent(VoicechatServerStoppedEvent.class, event -> {
             serverApi = null;
+            Garble.clear();
             RADIO_CHANNELS.clear();
         });
         registration.registerEvent(MicrophonePacketEvent.class, this::onMicrophonePacket);
@@ -66,7 +68,7 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
             if (!isRadioChannel(event.getId())) return;
             SignalStrength.Frame quality = SignalStrength.nextFrame(event.getId());
             SignalPitch.Frame pitch = SignalPitch.nextFrame(event.getId());
-            RadioActivity.received(quality.end());
+            RadioActivity.received(quality.end(), SignalStrength.spareDb(event.getId()));
             applyStatic(event, quality, pitch);
         });
         registration.registerEvent(ClientReceiveSoundEvent.LocationalSound.class, event -> {
@@ -96,6 +98,7 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                 .setDescription("Voices coming through Open Channel radios")
                 .build();
         api.registerVolumeCategory(category);
+        Garble.prepare(api);
         serverApi = api;
         OpenChannel.LOGGER.info("Voice chat server started; radios are available");
     }
@@ -109,19 +112,27 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
         VoicechatServerApi api = event.getVoicechat();
         AudioRouting.Plan plan = AudioRouting.planFor(RadioNetwork.snapshot(), senderId, api.getVoiceChatDistance());
         if (plan.isEmpty()) return;
+        passOn(api, event.getPacket(), senderId, plan, Garble.inPlaceOf(event.getPacket().getOpusEncodedData()));
+    }
+
+    public static void passOn(VoicechatServerApi api, MicrophonePacket microphone, UUID senderId, AudioRouting.Plan plan,
+                              @Nullable byte[] garble) {
         long now = System.currentTimeMillis();
+        byte[] voice = microphone.getOpusEncodedData();
 
         if (!plan.inEar().isEmpty()) {
             UUID channel = radioChannelOf(senderId);
-            StaticSoundPacket packet = event.getPacket().staticSoundPacketBuilder()
-                    .channelId(channel)
-                    .category(RADIO_CATEGORY)
-                    .build();
+            StaticSoundPacket clear = plan.inEarGarbled().size() == plan.inEar().size() ? null
+                    : inEarPacket(microphone, channel, voice);
+            StaticSoundPacket scrambled = plan.inEarGarbled().isEmpty() || garble == null ? null
+                    : inEarPacket(microphone, channel, garble);
             for (Map.Entry<UUID, Float> receiver : plan.inEar().entrySet()) {
+                StaticSoundPacket packet = plan.inEarGarbled().contains(receiver.getKey()) ? scrambled : clear;
                 VoicechatConnection connection = usableConnection(api, receiver.getKey());
-                if (connection == null) continue;
+                if (connection == null || packet == null) continue;
                 api.sendStaticSoundPacketTo(connection, packet);
-                SignalSync.REPORTS.report(receiver.getKey(), channel, receiver.getValue(), now);
+                SignalSync.REPORTS.report(receiver.getKey(), channel, receiver.getValue(),
+                        plan.inEarSpareDb().getOrDefault(receiver.getKey(), 0f), now);
                 SignalSync.REPORTS.reportPitch(receiver.getKey(), channel,
                         plan.inEarPitch().getOrDefault(receiver.getKey(), 1f), now);
                 SignalSync.REPORTS.reportAudio(receiver.getKey(), channel,
@@ -132,10 +143,13 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
         }
 
         for (AudioRouting.SpeakerOutput speaker : plan.speakers()) {
+            byte[] sound = speaker.garbled() ? garble : voice;
+            if (sound == null) continue;
             Vec3 at = speaker.position();
             UUID channel = speakerChannelOf(senderId, speaker.radioId());
-            LocationalSoundPacket packet = event.getPacket().locationalSoundPacketBuilder()
+            LocationalSoundPacket packet = microphone.locationalSoundPacketBuilder()
                     .channelId(channel)
+                    .opusEncodedData(sound)
                     .position(api.createPosition(at.x, at.y, at.z))
                     .distance((float) api.getVoiceChatDistance())
                     .category(RADIO_CATEGORY)
@@ -150,6 +164,14 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                 SignalSync.REPORTS.reportFilter(listener, channel, speaker.modulation(), now);
             }
         }
+    }
+
+    private static StaticSoundPacket inEarPacket(MicrophonePacket microphone, UUID channel, byte[] sound) {
+        return microphone.staticSoundPacketBuilder()
+                .channelId(channel)
+                .opusEncodedData(sound)
+                .category(RADIO_CATEGORY)
+                .build();
     }
 
     @Nullable

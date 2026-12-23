@@ -3,6 +3,7 @@ package dev.openchannel.rack;
 import dev.openchannel.rack.circuit.ModuleNode;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.UUID;
 
 public interface AudioSource {
@@ -17,9 +18,13 @@ public interface AudioSource {
     UUID siteId();
 
     @Nullable
-    ModuleNode.Id transmitter();
+    default ModuleNode.Id transmitter() {
+        return transmitters().isEmpty() ? null : transmitters().getFirst();
+    }
 
-    void feedTransmitter(@Nullable ModuleNode.Id transmitter);
+    List<ModuleNode.Id> transmitters();
+
+    void feedTransmitters(List<ModuleNode.Id> transmitters);
 
     @Nullable
     Frames audio();

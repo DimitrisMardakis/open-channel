@@ -2,9 +2,11 @@ package dev.openchannel.gametest;
 
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.AntennaMast;
+import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.AntennaMatch;
 import dev.openchannel.signal.AntennaSize;
 import dev.openchannel.signal.Feeder;
 import dev.openchannel.signal.GroundWave;
@@ -30,8 +32,6 @@ public final class GroundWaveTests {
                         SignalModel.DEFAULT_NOISE_FIGURE_DB, SignalModel.DEFAULT_SENSITIVITY_DBM));
     }
 
-    private static final int PROTECTED_AM_BOTTOM = 53;
-
     private static double bestEndDb(Frequency frequency, boolean sends) {
         double best = Double.NEGATIVE_INFINITY;
         for (Feeder feeder : Feeder.values()) {
@@ -40,6 +40,9 @@ public final class GroundWaveTests {
                 Antenna antenna = Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, Vec3.ZERO, mast,
                         Set.of(frequency), true, feeder);
                 best = Math.max(best, antenna.gainDb() - (sends ? AntennaSize.mastLossDb(mast, frequency) : 0.0));
+                Antenna tuned = antenna.withMatch(AntennaMatch.HIGH_Q).tunedTo(frequency);
+                best = Math.max(best, antenna.gainDb() - (sends ? model().mastSizeLossDb(tuned, frequency)
+                        : tuned.matchLossDb(frequency)));
             }
         }
         return best;
@@ -65,7 +68,7 @@ public final class GroundWaveTests {
         Vec3 across = new Vec3(SignalModel.MOST_A_HOP_MAY_REACH, 0, 0);
         double worst = Double.NEGATIVE_INFINITY;
         Frequency worstAt = null;
-        for (int hundredths = Math.max(PROTECTED_AM_BOTTOM, BandPlan.AM_BROADCAST.minimum().hundredths());
+        for (int hundredths = OpenChannelConfig.DEFAULT_BAND.minimum().hundredths();
              hundredths <= BandPlan.AM_BROADCAST.maximum().hundredths(); hundredths++) {
             Frequency frequency = Frequency.ofHundredths(hundredths);
             double spare = signal.marginDb(Vec3.ZERO, across, 0.0,

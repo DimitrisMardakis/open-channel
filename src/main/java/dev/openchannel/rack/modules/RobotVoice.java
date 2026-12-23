@@ -14,10 +14,8 @@ public final class RobotVoice {
 
     public static ModuleBehaviour behaviour() {
         return ModuleBehaviour.builder()
-                .defaults(tag -> {
-                    tag.putDouble(HZ, 60.0);
-                    tag.putDouble(MIX, 1.0);
-                })
+                .knob(HZ, "Pitch", 5f, 2f, 20, 200, 5, 60, hz -> Math.round(hz) + " Hz")
+                .knob(MIX, "Mix", 11f, 2f, 0, 1, 0.05, 1, mix -> Math.round(mix * 100) + "%")
                 .audio(RobotVoice::apply)
                 .build();
     }

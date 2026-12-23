@@ -2,17 +2,15 @@ package dev.openchannel.block;
 
 import com.mojang.serialization.MapCodec;
 import dev.openchannel.rack.BayState;
+import dev.openchannel.rack.Controls;
 import dev.openchannel.rack.RackBays;
-import dev.openchannel.rack.modules.AntennaController;
+import dev.openchannel.rack.modules.LandlineRack;
 import dev.openchannel.rack.RackModuleItem;
 import dev.openchannel.rack.RackModuleStore;
-import dev.openchannel.rack.modules.Transmitter;
-import dev.openchannel.radio.ControllerWindow;
 import dev.openchannel.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.Containers;
@@ -43,7 +41,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public class RackBlock extends BaseEntityBlock {
-    public static java.util.function.BiConsumer<BlockPos, Integer> frequencyOpener = (pos, bay) -> {};
+    public static java.util.function.BiConsumer<Controls.Place, Boolean> controlPresser = (place, sneaking) -> {};
+    public static java.util.function.Consumer<Controls.Place> controlPressed = place -> {};
     public static final MapCodec<RackBlock> CODEC = simpleCodec(RackBlock::new);
     public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
     public static final EnumProperty<BayState> BAY_0 = EnumProperty.create("bay_0", BayState.class);
@@ -100,7 +99,9 @@ public class RackBlock extends BaseEntityBlock {
         int bay = bayAt(pos, hit);
         if (!rack.fits(bay, held)) return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         if (!level.isClientSide) {
-            rack.insert(bay, held.copyWithCount(1));
+            ItemStack fitted = held.copyWithCount(1);
+            LandlineRack.placedBy(fitted, player.getUUID());
+            rack.insert(bay, fitted);
             if (!player.getAbilities().instabuild) held.shrink(1);
             level.playSound(null, pos, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, 0.6f, 1.4f);
         }
@@ -114,19 +115,13 @@ public class RackBlock extends BaseEntityBlock {
                 || !(level.getBlockEntity(pos) instanceof RackBlockEntity rack)) {
             return InteractionResult.PASS;
         }
-        int bay = bayAt(pos, hit);
-        if (!player.isShiftKeyDown()) {
-            int start = rack.moduleCovering(bay);
-            if (start < 0) return InteractionResult.PASS;
-            if (dev.openchannel.rack.modules.ModuleRadio.tunable(rack.moduleAt(start))) {
-                if (level.isClientSide) frequencyOpener.accept(pos, start);
-                return InteractionResult.sidedSuccess(level.isClientSide);
-            }
-            if (!AntennaController.isController(rack.moduleAt(start))) return InteractionResult.PASS;
-            if (player instanceof ServerPlayer server) ControllerWindow.open(server, rack, start);
+        Controls.Place control = Controls.at(level, pos, hit.getDirection(), hit.getLocation());
+        if (control != null) {
+            if (level.isClientSide) controlPresser.accept(control, player.isShiftKeyDown());
             return InteractionResult.sidedSuccess(level.isClientSide);
         }
-        if (rack.moduleCovering(bay) < 0) return InteractionResult.PASS;
+        int bay = bayAt(pos, hit);
+        if (!player.isShiftKeyDown() || rack.moduleCovering(bay) < 0) return InteractionResult.PASS;
         if (!level.isClientSide) {
             ItemStack taken = rack.removeAt(bay);
             if (!player.getAbilities().instabuild && !player.getInventory().add(taken)) player.drop(taken, false);

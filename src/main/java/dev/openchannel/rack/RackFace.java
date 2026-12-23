@@ -9,6 +9,10 @@ public final class RackFace {
 
     private RackFace() {}
 
+    public static Direction socketSide(Direction facing) {
+        return facing.getOpposite();
+    }
+
     public static Vec3 point(BlockPos rack, Direction facing, double u, double fromTop, double out) {
         Vec3 center = Vec3.atCenterOf(rack);
         Direction left = facing.getClockWise();

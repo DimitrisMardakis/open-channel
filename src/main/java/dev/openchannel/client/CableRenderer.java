@@ -1,253 +1,384 @@
 package dev.openchannel.client;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.openchannel.OpenChannel;
+import dev.openchannel.block.CableAnchorBlock;
 import dev.openchannel.block.RackBlock;
 import dev.openchannel.block.RackBlockEntity;
+import dev.openchannel.cable.AnchorRows;
+import dev.openchannel.cable.CableCrowd;
+import dev.openchannel.cable.CableRoute;
+import dev.openchannel.cable.CableSocket;
+import dev.openchannel.cable.CableEnds;
 import dev.openchannel.cable.CablePath;
+import dev.openchannel.cable.CableSpace;
 import dev.openchannel.rack.Port;
-import dev.openchannel.rack.RackBays;
 import dev.openchannel.rack.RackFace;
 import dev.openchannel.rack.RackModuleItem;
 import dev.openchannel.rack.circuit.Wire;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.texture.OverlayTexture;
+import dev.openchannel.signal.Feeder;
+import dev.openchannel.station.StationBlockEntity;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.ItemStack;
+import net.minecraft.util.thread.ProcessorMailbox;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.AddSectionGeometryEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Quaternionf;
-import org.joml.Vector3f;
 
-import java.util.List;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
-import java.util.WeakHashMap;
+import java.util.Queue;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 public final class CableRenderer {
-    private static final double CLEARANCE = 0.5;
-    private static final float RADIUS = 2.0f / 16.0f / 2.0f;
-    private static final int SIDES = 8;
-    private static final ResourceLocation TEXTURE = OpenChannel.id("textures/block/cable_black.png");
-    private static final Map<Level, Map<PathKey, CachedPath>> PATHS = new WeakHashMap<>();
-    private static final int PATH_CHECK_TICKS = 20;
+    private static final double MOST_BLOCKS = 64;
+    private static final int LOOKS_PER_TICK = 4;
+    private static final int LOOK_AGAIN_TICKS = 10;
 
-    public record Endpoint(Vec3 position, Vec3 normal) {}
-    private record PathKey(Endpoint start, Endpoint end) {}
-    private static final class CachedPath {
-        private final List<Vec3> points;
-        private long checkedAt;
+    private enum Look {
+        PATCH("block/cable_black", Feeder.NONE),
+        THIN("block/test_cable_thin", Feeder.THIN),
+        SHIELDED("block/test_cable_shielded", Feeder.SHIELDED),
+        HARDLINE("block/test_cable_hardline", Feeder.HARDLINE);
 
-        private CachedPath(List<Vec3> points, long checkedAt) {
-            this.points = points;
-            this.checkedAt = checkedAt;
+        private final ResourceLocation texture;
+        private final double half;
+
+        Look(String texture, Feeder coax) {
+            this.texture = OpenChannel.id(texture);
+            this.half = AnchorRows.pixels(coax) / 32.0;
+        }
+
+        private static Look of(Feeder coax) {
+            return switch (coax) {
+                case NONE -> PATCH;
+                case THIN -> THIN;
+                case SHIELDED -> SHIELDED;
+                case HARDLINE -> HARDLINE;
+            };
         }
     }
+
+    private static final class Cable {
+        private final Wire wire;
+        private final Look look;
+        @Nullable
+        private CableRoute route;
+        private long fingerprint;
+        private long job;
+        private boolean crowded;
+        private boolean drawing;
+        private long lookedAt = -LOOK_AGAIN_TICKS;
+        @Nullable
+        private SectionPos lowest;
+        @Nullable
+        private SectionPos highest;
+        private List<Vec3> path = List.of();
+        private Map<Long, CableMesh.Piece> pieces = Map.of();
+
+        private Cable(Wire wire) {
+            this.wire = wire;
+            this.look = Look.of(wire.coax());
+        }
+
+        private boolean passes(SectionPos at) {
+            return lowest != null && highest != null
+                    && at.x() >= lowest.x() && at.y() >= lowest.y() && at.z() >= lowest.z()
+                    && at.x() <= highest.x() && at.y() <= highest.y() && at.z() <= highest.z();
+        }
+    }
+
+    private record Drawn(Cable cable, CableRoute route, List<Vec3> path, Map<Long, CableMesh.Piece> pieces) {}
+
+    private record Laid(List<Vec3> path, double half, AABB around) {}
+
+    private static final double NEAR = 0.75;
+
+    private static final Set<BlockEntity> ENDS = new HashSet<>();
+    private static final Map<Wire, Cable> CABLES = new HashMap<>();
+    private static final Set<Cable> STALE = new TreeSet<>(Comparator.comparing(cable -> cable.wire, Wire.ORDER));
+    private static final Map<BlockPos, Map<Wire, AnchorRows.Spot>> ANCHORS = new HashMap<>();
+    private static final Map<Wire, Laid> LAID = new TreeMap<>(Wire.ORDER);
+    private static final ProcessorMailbox<Runnable> LAYING =
+            ProcessorMailbox.create(Util.backgroundExecutor(), "openchannel-cables");
+    private static final Map<Long, List<Cable>> BY_SECTION = new HashMap<>();
+    private static final Queue<Drawn> DRAWN = new ConcurrentLinkedQueue<>();
+    @Nullable
+    private static ClientLevel shown;
+    private static boolean endsChanged;
+    private static long ticks;
+    private static long jobs;
 
     private CableRenderer() {}
 
-    @Nullable
-    public static Endpoint rackAnchor(Level level, BlockPos pos, int bay) {
-        return level.getBlockEntity(pos) instanceof RackBlockEntity rack ? rackAnchor(rack, bay) : null;
+    public static void register() {
+        CableEnds.listener = CableRenderer::endChanged;
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, event -> tick());
+        NeoForge.EVENT_BUS.addListener(AddSectionGeometryEvent.class, CableRenderer::addTo);
+    }
+
+    private static void endChanged(BlockEntity end) {
+        if (end.isRemoved()) ENDS.remove(end);
+        else ENDS.add(end);
+        endsChanged = true;
+    }
+
+    private static void tick() {
+        ClientLevel level = Minecraft.getInstance().level;
+        ticks++;
+        if (level != shown) {
+            CABLES.clear();
+            STALE.clear();
+            BY_SECTION.clear();
+            DRAWN.clear();
+            ANCHORS.clear();
+            LAYING.tell(LAID::clear);
+            ENDS.removeIf(end -> end.getLevel() != level);
+            shown = level;
+            endsChanged = true;
+        }
+        if (level == null) return;
+        if (endsChanged) {
+            endsChanged = false;
+            gather(level);
+        }
+        for (Drawn drawn = DRAWN.poll(); drawn != null; drawn = DRAWN.poll()) show(drawn);
+        if (!STALE.isEmpty()) lookAtStale(level);
+    }
+
+    private static void gather(ClientLevel level) {
+        Set<Wire> wires = new HashSet<>();
+        Set<BlockPos> wiredStations = new HashSet<>();
+        for (BlockEntity end : ENDS) {
+            if (!(end instanceof RackBlockEntity rack)) continue;
+            for (Wire wire : rack.clientWires()) {
+                if (!keptBy(rack, wire)) continue;
+                wires.add(wire);
+                if (wire.from().isStation()) wiredStations.add(wire.from().station());
+            }
+        }
+        for (BlockEntity end : ENDS) {
+            if (end instanceof StationBlockEntity station && station.transmitter() != null
+                    && !wiredStations.contains(station.getBlockPos())) {
+                wires.add(Wire.of(Wire.End.stationAt(station.getBlockPos()), Wire.End.of(station.transmitter(), 0)));
+            }
+        }
+        for (Wire gone : List.copyOf(CABLES.keySet())) if (!wires.contains(gone)) drop(CABLES.remove(gone));
+        Map<BlockPos, List<Wire>> over = new HashMap<>();
+        for (Wire wire : wires) for (BlockPos at : wire.over()) over.computeIfAbsent(at, one -> new ArrayList<>()).add(wire);
+        ANCHORS.clear();
+        over.forEach((at, there) -> ANCHORS.put(at, AnchorRows.spots(there)));
+        for (Wire wire : wires) {
+            Cable cable = CABLES.computeIfAbsent(wire, Cable::new);
+            CableRoute route = route(level, wire);
+            if (route == null) {
+                lift(cable);
+                cable.route = null;
+            } else if (!route.equals(cable.route)) {
+                STALE.add(cable);
+            }
+        }
     }
 
     @Nullable
-    public static Endpoint rackAnchor(RackBlockEntity rack, int bay) {
-        return rackAnchorOnSide(rack, bay, rack.getBlockState().getValue(RackBlock.FACING));
+    private static CableRoute route(ClientLevel level, Wire wire) {
+        CableSocket start = socket(level, wire, true), end = socket(level, wire, false);
+        if (start == null || end == null) return null;
+        List<Vec3> holds = new ArrayList<>();
+        for (BlockPos at : wire.over()) {
+            BlockState anchor = level.getBlockState(at);
+            Map<Wire, AnchorRows.Spot> spots = ANCHORS.getOrDefault(at, Map.of());
+            AnchorRows.Spot spot = spots.get(wire);
+            if (spot == null || !(anchor.getBlock() instanceof CableAnchorBlock)) continue;
+            holds.add(AnchorRows.hold(at, anchor.getValue(CableAnchorBlock.FACING), spots.keySet(), spot));
+        }
+        return new CableRoute(start, holds, end);
+    }
+
+    private static boolean keptBy(RackBlockEntity rack, Wire wire) {
+        BlockPos here = rack.getBlockPos();
+        if (wire.isLandline()) return false;
+        if (wire.from().module()) {
+            return wire.from().node().rack().equals(here) && (wire.to().module() || wire.to().isAntenna());
+        }
+        return wire.from().isStation() && wire.to().module() && wire.to().node().rack().equals(here);
+    }
+
+    private static void lookAtStale(ClientLevel level) {
+        int looks = 0;
+        List<Cable> done = new ArrayList<>();
+        for (Cable cable : STALE) {
+            if (looks >= LOOKS_PER_TICK) break;
+            if (cable.drawing || ticks - cable.lookedAt < LOOK_AGAIN_TICKS) continue;
+            done.add(cable);
+            looks++;
+            cable.lookedAt = ticks;
+            lookAt(level, cable);
+        }
+        done.forEach(STALE::remove);
+    }
+
+    private static void lookAt(ClientLevel level, Cable cable) {
+        CableRoute route = route(level, cable.wire);
+        if (route == null || !route.start().at().closerThan(route.end().at(), MOST_BLOCKS)) return;
+        CableSpace space = CableSpace.around(level, route.stops());
+        if (route.equals(cable.route) && space.fingerprint() == cable.fingerprint && !cable.crowded) return;
+        cable.route = route;
+        cable.crowded = false;
+        cable.job = ++jobs;
+        cable.fingerprint = space.fingerprint();
+        cable.lowest = SectionPos.of(space.lowest());
+        cable.highest = SectionPos.of(space.highest());
+        cable.drawing = true;
+        double half = cable.look.half;
+        AABB around = AABB.encapsulatingFullBlocks(space.lowest(), space.highest());
+        LAYING.tell(() -> {
+            List<Vec3> path = List.of();
+            Map<Long, CableMesh.Piece> pieces = Map.of();
+            try {
+                CableCrowd crowd = new CableCrowd(route.stops());
+                LAID.forEach((wire, laid) -> {
+                    if (Wire.ORDER.compare(wire, cable.wire) < 0 && laid.around.intersects(around)) {
+                        crowd.add(laid.path, laid.half);
+                    }
+                });
+                path = CablePath.build(space, route, half, crowd);
+                LAID.put(cable.wire, new Laid(path, half, around(path)));
+                pieces = CableMesh.of(path, half);
+            } catch (RuntimeException failed) {
+                OpenChannel.LOGGER.error("Could not draw the cable from {} to {}", route.start().at(), route.end().at(), failed);
+            }
+            DRAWN.add(new Drawn(cable, route, path, pieces));
+        });
+    }
+
+    private static void show(Drawn drawn) {
+        Cable cable = drawn.cable();
+        cable.drawing = false;
+        if (CABLES.get(cable.wire) != cable) return;
+        if (!drawn.route().equals(cable.route)) return;
+        if (drawn.path().equals(cable.path)) return;
+        makeRoom(cable, cable.path);
+        makeRoom(cable, drawn.path());
+        hide(cable);
+        cable.path = drawn.path();
+        cable.pieces = drawn.pieces();
+        for (long section : cable.pieces.keySet()) {
+            BY_SECTION.computeIfAbsent(section, at -> new ArrayList<>()).add(cable);
+            redraw(section);
+        }
+    }
+
+    private static AABB around(List<Vec3> path) {
+        AABB all = AABB.ofSize(path.getFirst(), 0, 0, 0);
+        for (Vec3 at : path) all = all.minmax(AABB.ofSize(at, 0, 0, 0));
+        return all.inflate(NEAR);
+    }
+
+    private static void makeRoom(Cable moved, List<Vec3> path) {
+        if (path.isEmpty()) return;
+        AABB around = around(path);
+        for (Cable cable : CABLES.values()) {
+            if (cable.job >= moved.job || cable.path.isEmpty() || Wire.ORDER.compare(cable.wire, moved.wire) <= 0) continue;
+            if (!around.intersects(around(cable.path))) continue;
+            cable.crowded = true;
+            STALE.add(cable);
+        }
+    }
+
+    private static void lift(Cable cable) {
+        cable.job = ++jobs;
+        LAYING.tell(() -> LAID.remove(cable.wire));
+        makeRoom(cable, cable.path);
+        hide(cable);
+    }
+
+    private static void hide(Cable cable) {
+        for (long section : cable.pieces.keySet()) {
+            List<Cable> here = BY_SECTION.get(section);
+            if (here != null && here.remove(cable) && here.isEmpty()) BY_SECTION.remove(section);
+            redraw(section);
+        }
+        cable.pieces = Map.of();
+        cable.path = List.of();
+    }
+
+    private static void drop(Cable cable) {
+        STALE.remove(cable);
+        lift(cable);
+    }
+
+    private static void redraw(long section) {
+        Minecraft.getInstance().levelRenderer.setSectionDirty(SectionPos.x(section), SectionPos.y(section),
+                SectionPos.z(section));
+    }
+
+    private static void addTo(AddSectionGeometryEvent event) {
+        if (CABLES.isEmpty() || event.getLevel() != shown) return;
+        SectionPos at = SectionPos.of(event.getSectionOrigin());
+        for (Cable cable : CABLES.values()) if (cable.passes(at)) STALE.add(cable);
+        long section = at.asLong();
+        List<Cable> here = BY_SECTION.get(section);
+        if (here == null) return;
+        for (Cable cable : here) {
+            CableMesh.Piece piece = cable.pieces.get(section);
+            TextureAtlasSprite sprite = Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
+                    .apply(cable.look.texture);
+            event.addRenderer(context -> piece.draw(context, sprite));
+        }
     }
 
     @Nullable
-    public static Endpoint rackAnchorOnSide(RackBlockEntity rack, int bay, Direction side) {
-        int start = rack.moduleCovering(bay);
-        if (start < 0) return null;
-        ItemStack stack = rack.moduleAt(start);
-        if (!(stack.getItem() instanceof RackModuleItem module)) return null;
-        int lowest = RackBays.lowest(start, module.size());
-        double y = (RackBays.COUNT - 1 - lowest) * 0.25 + module.size().bays() * 0.125;
-        Vec3 center = Vec3.atCenterOf(rack.getBlockPos());
-        return new Endpoint(new Vec3(center.x + side.getStepX() * CLEARANCE,
-                rack.getBlockPos().getY() + y, center.z + side.getStepZ() * CLEARANCE),
-                Vec3.atLowerCornerOf(side.getNormal()));
+    private static CableSocket socket(Level level, Wire wire, boolean leaving) {
+        Wire.End end = leaving ? wire.from() : wire.to(), other = leaving ? wire.to() : wire.from();
+        if (end.module()) return portAnchor(level, end, leaving);
+        BlockPos at = end.isStation() ? end.station() : end.antenna();
+        BlockPos toward = other.module() ? other.node().rack() : null;
+        if (toward != null && !wire.over().isEmpty()) toward = leaving ? wire.over().getFirst() : wire.over().getLast();
+        return at == null || toward == null ? null : socketAnchor(at, socketSide(level, at, toward));
     }
 
     @Nullable
-    public static Endpoint portAnchor(Level level, Wire.End end, boolean leaving) {
-        if (!end.module() || !(level.getBlockEntity(end.node().rack()) instanceof RackBlockEntity rack)) return null;
-        ItemStack stack = rack.moduleAt(end.node().bay());
-        if (!(stack.getItem() instanceof RackModuleItem module)) return null;
+    private static CableSocket portAnchor(Level level, Wire.End end, boolean leaving) {
+        if (!(level.getBlockEntity(end.node().rack()) instanceof RackBlockEntity rack)) return null;
+        if (!(rack.moduleAt(end.node().bay()).getItem() instanceof RackModuleItem module)) return null;
         Port port = leaving ? module.behaviour().output(end.port()) : module.behaviour().input(end.port());
-        if (port == null) return rackAnchor(rack, end.node().bay());
-        Direction facing = rack.getBlockState().getValue(RackBlock.FACING);
-        return new Endpoint(RackFace.portPoint(rack.getBlockPos(), facing, end.node().bay(), port, 0.02),
-                Vec3.atLowerCornerOf(facing.getNormal()));
+        if (port == null) return null;
+        Direction side = RackFace.socketSide(rack.getBlockState().getValue(RackBlock.FACING));
+        return new CableSocket(RackFace.portPoint(rack.getBlockPos(), side, end.node().bay(), port, 0), side);
     }
 
-    public static Endpoint baseAnchorFacing(Level level, BlockPos base, BlockPos toward) {
-        return baseAnchorOnSide(base, baseSocketSide(level, base, toward));
+    private static CableSocket socketAnchor(BlockPos at, Direction side) {
+        return new CableSocket(new Vec3(at.getX() + 0.5 + side.getStepX() * 0.5, at.getY() + 0.375,
+                at.getZ() + 0.5 + side.getStepZ() * 0.5), side);
     }
 
-    public static Endpoint baseAnchor(BlockPos base, Vec3 toward) {
-        double dx = toward.x - (base.getX() + 0.5);
-        double dz = toward.z - (base.getZ() + 0.5);
-        Direction side = Math.abs(dx) >= Math.abs(dz)
-                ? (dx >= 0.0 ? Direction.EAST : Direction.WEST)
-                : (dz >= 0.0 ? Direction.SOUTH : Direction.NORTH);
-        return baseAnchorOnSide(base, side);
-    }
-
-    public static Endpoint baseAnchorOnSide(BlockPos base, Direction side) {
-        return new Endpoint(new Vec3(base.getX() + 0.5 + side.getStepX() * CLEARANCE,
-                base.getY() + 0.375, base.getZ() + 0.5 + side.getStepZ() * CLEARANCE),
-                Vec3.atLowerCornerOf(side.getNormal()));
-    }
-
-    public static Direction baseSocketSide(Level level, BlockPos base, BlockPos rack) {
-        Direction first = rack.getZ() < base.getZ() ? Direction.NORTH
-                : rack.getZ() > base.getZ() ? Direction.SOUTH : Direction.NORTH;
-        Direction second = first.getOpposite();
-        if (!sideBlocked(level, base, first)) return first;
-        if (!sideBlocked(level, base, second)) return second;
-        Direction eastWest = rack.getX() < base.getX() ? Direction.WEST : Direction.EAST;
-        if (!sideBlocked(level, base, eastWest)) return eastWest;
-        Direction other = eastWest.getOpposite();
-        if (!sideBlocked(level, base, other)) return other;
+    private static Direction socketSide(Level level, BlockPos at, BlockPos toward) {
+        Direction first = toward.getZ() > at.getZ() ? Direction.SOUTH : Direction.NORTH;
+        Direction third = toward.getX() < at.getX() ? Direction.WEST : Direction.EAST;
+        for (Direction side : List.of(first, first.getOpposite(), third, third.getOpposite())) {
+            BlockPos beside = at.relative(side);
+            if (!level.getBlockState(beside).isSolidRender(level, beside)) return side;
+        }
         return first;
-    }
-
-    private static boolean sideBlocked(Level level, BlockPos pos, Direction side) {
-        BlockPos at = pos.relative(side);
-        if (!level.isLoaded(at)) return false;
-        return level.getBlockState(at).isSolidRender(level, at);
-    }
-
-    public static void render(PoseStack pose, MultiBufferSource buffers, Level level, BlockPos origin,
-                              Endpoint start, Endpoint end) {
-        List<Vec3> points = path(level, start, end);
-        if (points.size() < 2) return;
-        VertexConsumer buffer = buffers.getBuffer(RenderType.entityCutoutNoCull(TEXTURE));
-        PoseStack.Pose poseLast = pose.last();
-        Vec3[] tangents = tangents(points);
-        Vec3 normal = perpendicular(tangents[0]);
-        Ring previous = null;
-        double previousLength = 0.0;
-        double length = 0.0;
-        for (int i = 0; i < points.size(); i++) {
-            Vec3 tangent = tangents[i];
-            if (i > 0) {
-                Quaternionf rotation = new Quaternionf().rotationTo(vector(tangents[i - 1]), vector(tangent));
-                Vector3f carried = new Vector3f((float) normal.x, (float) normal.y, (float) normal.z).rotate(rotation);
-                normal = new Vec3(carried.x, carried.y, carried.z);
-                normal = normal.subtract(tangent.scale(normal.dot(tangent)));
-                if (normal.lengthSqr() < 1.0e-6) normal = perpendicular(tangent);
-                normal = normal.normalize();
-            }
-            Vec3 binormal = tangent.cross(normal).normalize();
-            Vec3 point = points.get(i);
-            if (i > 0) length += point.distanceTo(points.get(i - 1));
-            Ring ring = new Ring(point, normal, binormal, level);
-            if (previous != null) {
-                emit(buffer, poseLast, origin, previous, ring, previousLength, length);
-            }
-            previous = ring;
-            previousLength = length;
-        }
-    }
-
-    private static List<Vec3> path(Level level, Endpoint start, Endpoint end) {
-        PathKey key = new PathKey(start, end);
-        long now = level.getGameTime();
-        synchronized (PATHS) {
-            Map<PathKey, CachedPath> paths = PATHS.computeIfAbsent(level, ignored -> new HashMap<>());
-            CachedPath cached = paths.get(key);
-            if (cached != null && now - cached.checkedAt < PATH_CHECK_TICKS) return cached.points;
-            if (cached != null && CablePath.pathClear(level, cached.points, 0.12)) {
-                cached.checkedAt = now;
-                return cached.points;
-            }
-            List<Vec3> points = CablePath.build(level, start.position(), start.normal(),
-                    end.position(), end.normal(), 0.12);
-            paths.put(key, new CachedPath(points, now));
-            return points;
-        }
-    }
-
-    private static void emit(VertexConsumer buffer, PoseStack.Pose pose, BlockPos origin,
-                             Ring previous, Ring current, double previousLength, double length) {
-        for (int side = 0; side < SIDES; side++) {
-            int next = side + 1;
-            vertex(buffer, pose, origin, previous, side, previousLength, side);
-            vertex(buffer, pose, origin, previous, next, previousLength, next);
-            vertex(buffer, pose, origin, current, next, length, next);
-            vertex(buffer, pose, origin, current, side, length, side);
-        }
-    }
-
-    private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, BlockPos origin,
-                               Ring ring, int index, double length, int side) {
-        Vec3 point = ring.positions[index];
-        Vec3 normal = ring.normals[index];
-        int light = LevelRenderer.getLightColor(ring.level,
-                BlockPos.containing(point.x, point.y, point.z));
-        buffer.addVertex(pose, (float) (point.x - origin.getX()), (float) (point.y - origin.getY()),
-                        (float) (point.z - origin.getZ()))
-                .setColor(1f, 1f, 1f, 1f)
-                .setUv(side / (float) SIDES, (float) length * 0.5f)
-                .setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(light)
-                .setNormal(pose, (float) normal.x, (float) normal.y, (float) normal.z);
-    }
-
-    private static Vec3[] tangents(List<Vec3> points) {
-        Vec3[] tangents = new Vec3[points.size()];
-        for (int i = 0; i < tangents.length; i++) {
-            Vec3 tangent;
-            if (i == 0) tangent = points.get(1).subtract(points.get(0));
-            else if (i == tangents.length - 1) tangent = points.get(i).subtract(points.get(i - 1));
-            else tangent = points.get(i + 1).subtract(points.get(i - 1));
-            tangents[i] = tangent.lengthSqr() > 1.0e-8 ? tangent.normalize() : new Vec3(0.0, 1.0, 0.0);
-        }
-        return tangents;
-    }
-
-    private static Vec3 perpendicular(Vec3 tangent) {
-        Vec3 reference = Math.abs(tangent.y) > 0.9 ? new Vec3(0.0, 0.0, 1.0) : new Vec3(0.0, 1.0, 0.0);
-        Vec3 normal = tangent.cross(reference);
-        if (normal.lengthSqr() < 1.0e-6) normal = tangent.cross(new Vec3(1.0, 0.0, 0.0));
-        return normal.normalize();
-    }
-
-    private static Vector3f vector(Vec3 vector) {
-        return new Vector3f((float) vector.x, (float) vector.y, (float) vector.z);
-    }
-
-    private record Ring(Vec3 center, Vec3[] positions, Vec3[] normals, Level level) {
-        private Ring(Vec3 center, Vec3 normal, Vec3 binormal, Level level) {
-            this(center, positions(center, normal, binormal), normals(normal, binormal), level);
-        }
-
-        private static Vec3[] positions(Vec3 center, Vec3 normal, Vec3 binormal) {
-            Vec3[] positions = new Vec3[SIDES + 1];
-            for (int side = 0; side <= SIDES; side++) {
-                double angle = Math.PI * 2.0 * side / SIDES;
-                positions[side] = center.add(normal.scale(Math.cos(angle) * RADIUS))
-                        .add(binormal.scale(Math.sin(angle) * RADIUS));
-            }
-            return positions;
-        }
-
-        private static Vec3[] normals(Vec3 normal, Vec3 binormal) {
-            Vec3[] normals = new Vec3[SIDES + 1];
-            for (int side = 0; side <= SIDES; side++) {
-                double angle = Math.PI * 2.0 * side / SIDES;
-                normals[side] = normal.scale(Math.cos(angle)).add(binormal.scale(Math.sin(angle))).normalize();
-            }
-            return normals;
-        }
     }
 }

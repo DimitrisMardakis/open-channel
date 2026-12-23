@@ -31,12 +31,14 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 public final class TerrainMemory {
     public static final int TILE_CHUNKS = 32;
-    private static final int TILE_BLOCKS = TILE_CHUNKS * 16;
+    public static final int TILE_BLOCKS = TILE_CHUNKS * 16;
+    public static final short UNEXPLORED = Short.MIN_VALUE;
     private static final int FORMAT = 3;
     private static final short NO_HEIGHT = Short.MIN_VALUE;
     private static final int MAX_RESIDENT_TILES = 1024;
@@ -155,6 +157,46 @@ public final class TerrainMemory {
             }
         }
         submit(() -> store(baseX, baseZ, perChunk, cells));
+    }
+
+    public void survey(int firstTileX, int firstTileZ, int tilesAcross, int cellsAcross, Consumer<short[]> then) {
+        submit(() -> then.accept(closed ? new short[0] : surveyed(firstTileX, firstTileZ, tilesAcross, cellsAcross)));
+    }
+
+    private short[] surveyed(int firstTileX, int firstTileZ, int tilesAcross, int cellsAcross) {
+        int outBlocks = tilesAcross * TILE_BLOCKS / cellsAcross;
+        int fill = Math.max(1, cellBlocks / outBlocks);
+        boolean highest = tilesAcross == 1;
+        int[] sum = new int[cellsAcross * cellsAcross], count = new int[sum.length];
+        boolean any = false;
+        for (int tx = 0; tx < tilesAcross; tx++) {
+            for (int tz = 0; tz < tilesAcross; tz++) {
+                long key = tileKey((firstTileX + tx) * TILE_BLOCKS, (firstTileZ + tz) * TILE_BLOCKS);
+                Tile tile = tiles.get(key);
+                if (tile == null) tile = read(key);
+                if (tile == null) continue;
+                for (int index = 0; index < tile.height.length; index++) {
+                    if (!tile.isRemembered(index)) continue;
+                    any = true;
+                    int height = tile.height[index];
+                    int outX = (tx * TILE_BLOCKS + index / cellsPerSide * cellBlocks) / outBlocks;
+                    int outZ = (tz * TILE_BLOCKS + index % cellsPerSide * cellBlocks) / outBlocks;
+                    for (int fx = 0; fx < fill; fx++) {
+                        for (int fz = 0; fz < fill; fz++) {
+                            int at = (outX + fx) * cellsAcross + outZ + fz;
+                            sum[at] = !highest ? sum[at] + height : count[at] == 0 ? height : Math.max(sum[at], height);
+                            count[at] = highest ? 1 : count[at] + 1;
+                        }
+                    }
+                }
+            }
+        }
+        if (!any) return new short[0];
+        short[] out = new short[sum.length];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = count[i] == 0 ? UNEXPLORED : (short) Math.round((float) sum[i] / count[i]);
+        }
+        return out;
     }
 
     private void store(int baseX, int baseZ, int perChunk, short[] cells) {

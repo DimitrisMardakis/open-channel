@@ -2,12 +2,11 @@ package dev.openchannel.gametest;
 
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.LatticeCable;
-import dev.openchannel.block.MainframeBlock;
 import dev.openchannel.block.RackBlock;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.block.TestLatticeBlock;
 import dev.openchannel.item.PatchCableItem;
-import dev.openchannel.rack.modules.AntennaController;
+import dev.openchannel.rack.modules.LandlineRack;
 import dev.openchannel.rack.modules.AntennaTunerModule;
 import dev.openchannel.signal.AntennaMatch;
 import dev.openchannel.rack.Cabling;
@@ -63,6 +62,7 @@ public final class PatchCableTests {
     private static final BlockPos FOOT = new BlockPos(0, 1, 0);
     private static final BlockPos CABINET = new BlockPos(1, 1, 0);
     private static final BlockPos RACK = new BlockPos(1, 2, 0);
+    private static final BlockPos LINE = new BlockPos(0, 1, 1);
 
     private PatchCableTests() {}
 
@@ -99,6 +99,8 @@ public final class PatchCableTests {
         for (int i = 1; i <= 4; i++) helper.setBlock(FOOT.above(i), lattice());
         Checks.mainframe(helper, CABINET);
         helper.setBlock(RACK, ModBlocks.EQUIPMENT_RACK.get());
+        helper.setBlock(new BlockPos(1, 1, 1), ModBlocks.EQUIPMENT_RACK.get());
+        Checks.landlineRack(helper, LINE);
     }
 
     private static Cabling.ModulePort port(GameTestHelper helper, int bay, ModuleBehaviour behaviour, String name) {
@@ -110,13 +112,13 @@ public final class PatchCableTests {
         ModuleBehaviour plain = ModuleBehaviour.NONE;
         check(helper, plain.ports().size() == 2 && plain.ports().stream().allMatch(p -> p.type() == Port.Type.JACK),
                 "a plain module has two jacks, A and B: " + plain.ports());
-        ModuleBehaviour controller = AntennaController.behaviour();
-        Port jack = controller.ports().get(portIndex(controller, "Antenna"));
-        check(helper, jack.type() == Port.Type.JACK && jack.in() == AntennaController.JACK_IN
-                && jack.out() == AntennaController.JACK_OUT, "the controller's antenna port is a jack: " + jack);
-        check(helper, controller.inputs() == 2 && controller.outputs() == 2, "so it has two of each");
-        check(helper, controller.portAt(13.3f, 3.2f) == jack, "a click near the jack finds it");
-        check(helper, controller.portAt(8f, 6.5f) == null, "and one far from any port finds nothing");
+        ModuleBehaviour landlineRack = LandlineRack.behaviour();
+        Port jack = landlineRack.ports().get(portIndex(landlineRack, "Coax"));
+        check(helper, jack.type() == Port.Type.JACK && jack.in() == LandlineRack.COAX_IN
+                && jack.out() == LandlineRack.COAX_OUT, "the landline rack's coax port is a jack: " + jack);
+        check(helper, landlineRack.inputs() == 3 && landlineRack.outputs() == 3, "with RF and Test it has three of each");
+        check(helper, landlineRack.portAt(jack.u() + 0.3f, jack.v() - 0.3f) == jack, "a click near the jack finds it");
+        check(helper, landlineRack.portAt(8f, 2.5f) == null, "and one far from any port finds nothing");
         helper.succeed();
     }
 
@@ -124,10 +126,10 @@ public final class PatchCableTests {
     public static void aPortsPlaceOnTheFaceRoundTripsForEveryFacing(GameTestHelper helper) {
         BlockPos at = new BlockPos(10, 64, -3);
         for (Direction facing : Direction.Plane.HORIZONTAL) {
-            for (Port port : AntennaController.behaviour().ports()) {
-                Vec3 point = RackFace.portPoint(at, facing, 2, port, 0);
+            for (Port port : LandlineRack.behaviour().ports()) {
+                Vec3 point = RackFace.portPoint(at, facing, 0, port, 0);
                 double u = RackFace.u(at, facing, point), top = RackFace.fromTop(at, point);
-                check(helper, Math.abs(u - port.u()) < 1e-6 && Math.abs(top - (8 + port.v())) < 1e-6,
+                check(helper, Math.abs(u - port.u()) < 1e-6 && Math.abs(top - port.v()) < 1e-6,
                         facing + " " + port.name() + " came back as " + u + ", " + top);
             }
         }
@@ -138,16 +140,21 @@ public final class PatchCableTests {
     public static void clickingAPortOnTheRackFindsThatPort(GameTestHelper helper) {
         helper.setBlock(RACK, ModBlocks.EQUIPMENT_RACK.get());
         RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
-        rack.insert(2, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
+        rack.insert(0, new ItemStack(ModItems.LANDLINE_RACK.get()));
         BlockPos at = helper.absolutePos(RACK);
         Direction facing = rack.getBlockState().getValue(RackBlock.FACING);
-        ModuleBehaviour controller = AntennaController.behaviour();
-        Port jack = controller.ports().get(portIndex(controller, "Antenna"));
-        Cabling.Plug found = Cabling.plugAt(helper.getLevel(), at, facing, RackFace.portPoint(at, facing, 2, jack, 0));
-        check(helper, new Cabling.ModulePort(new ModuleNode.Id(at, 2), portIndex(controller, "Antenna")).equals(found),
+        Direction back = facing.getOpposite();
+        ModuleBehaviour landlineRack = LandlineRack.behaviour();
+        Port jack = landlineRack.ports().get(portIndex(landlineRack, "Coax"));
+        Cabling.Plug found = Cabling.plugAt(helper.getLevel(), at, back, RackFace.portPoint(at, back, 0, jack, 0));
+        check(helper, new Cabling.ModulePort(new ModuleNode.Id(at, 0), portIndex(landlineRack, "Coax")).equals(found),
                 "the jack under the click: " + found);
-        check(helper, Cabling.plugAt(helper.getLevel(), at, facing.getOpposite(),
-                RackFace.portPoint(at, facing, 2, jack, 0)) == null, "but not from behind the rack");
+        for (Direction side : Direction.values()) {
+            if (side == back) continue;
+            check(helper, Cabling.plugAt(helper.getLevel(), at, side, RackFace.portPoint(at, back, 0, jack, 0)) == null
+                    && (side.getAxis().isVertical() || Cabling.plugAt(helper.getLevel(), at, side,
+                    RackFace.portPoint(at, side, 0, jack, 0)) == null), "only from behind the rack, not from " + side);
+        }
         helper.succeed();
     }
 
@@ -156,56 +163,46 @@ public final class PatchCableTests {
         site(helper);
         RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
         rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
-        rack.insert(2, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
+        rack.insert(2, new ItemStack(ModItems.TRANSMITTER.get()));
         helper.runAfterDelay(10, () -> {
-            ModuleBehaviour transmitter = Transmitter.behaviour(), controller = AntennaController.behaviour();
-            Cabling.ModulePort out = port(helper, 0, transmitter, "RF");
-            Cabling.ModulePort rf = port(helper, 2, controller, "RF");
-            Cabling.ModulePort aerial = port(helper, 2, controller, "Antenna");
-            Cabling.ModulePort txIn = port(helper, 0, transmitter, "Audio");
+            ModuleBehaviour transmitter = Transmitter.behaviour();
+            Cabling.ModulePort out = port(helper, 0, transmitter, "RF"), rf = line(helper, "RF");
             check(helper, Cabling.connect(helper.getLevel(), rf, out) == Cabling.Result.DONE,
                     "two RF jacks join, whichever end goes first");
             ModuleNode.Id tx = new ModuleNode.Id(helper.absolutePos(RACK), 0);
-            ModuleNode.Id ctrl = new ModuleNode.Id(helper.absolutePos(RACK), 2);
-            check(helper, ctrl.equals(Transmitter.controllerOf(helper.getLevel(), tx)),
-                    "and the transmitter now feeds the controller");
-            check(helper, Cabling.connect(helper.getLevel(), aerial, rf) == Cabling.Result.SAME_MODULE,
-                    "a module can't be cabled to itself");
-            check(helper, Cabling.connect(helper.getLevel(), txIn, rf) == Cabling.Result.PORT_IN_USE,
-                    "a jack takes one cable");
-            check(helper, Cabling.connect(helper.getLevel(), aerial, out) == Cabling.Result.PORT_IN_USE,
-                    "on either end");
+            ModuleNode.Id rackId = new ModuleNode.Id(helper.absolutePos(LINE), 0);
+            check(helper, rackId.equals(Transmitter.landlineRackOf(helper.getLevel(), tx)),
+                    "and the transmitter now feeds the landline rack");
+            check(helper, Cabling.connect(helper.getLevel(), out, port(helper, 0, transmitter, "Audio"))
+                    != Cabling.Result.DONE, "a module can't be cabled to itself");
+            check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, transmitter, "RF"), rf)
+                    == Cabling.Result.PORT_IN_USE, "the landline rack takes a single patch cable");
             check(helper, Cabling.unplug(helper.getLevel(), out) == 1, "unplugging takes the cable out");
-            check(helper, Transmitter.controllerOf(helper.getLevel(), tx) == null, "and the link with it");
+            check(helper, Transmitter.landlineRackOf(helper.getLevel(), tx) == null, "and the link with it");
             helper.succeed();
         });
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)
-    public static void cablingTheControllersJackToABaseIsWhatBindsIt(GameTestHelper helper) {
+    public static void patchCablesNeverReachAnAntennaBaseOrACoaxJack(GameTestHelper helper) {
         site(helper);
         RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
-        rack.insert(0, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
-        rack.insert(2, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
+        rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
+        rack.insert(2, new ItemStack(ModItems.HIGH_Q_MATCH.get()));
         helper.runAfterDelay(10, () -> {
-            ModuleBehaviour controller = AntennaController.behaviour();
-            BlockPos base = helper.absolutePos(FOOT);
-            Cabling.Base atBase = new Cabling.Base(base);
-            Cabling.ModulePort jack = port(helper, 0, controller, "Antenna");
-            check(helper, Cabling.connect(helper.getLevel(), atBase, jack) == Cabling.Result.DONE,
-                    "the jack cables to the base");
-            check(helper, base.equals(AntennaController.bound(rack.moduleAt(0))), "which binds the controller");
-            UUID site = MainframeBlock.siteIdAt(helper.getLevel().dimension(), helper.absolutePos(CABINET));
-            ModuleNode.Id first = new ModuleNode.Id(helper.absolutePos(RACK), 0);
-            check(helper, RackModuleStore.of(helper.getLevel()).wiresOf(site)
-                    .contains(AntennaController.jackWire(first, base)), "and the cable is the site's wire");
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "Antenna"), atBase)
-                    == Cabling.Result.BASE_TAKEN, "a second controller can't take the same base");
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "RF"), atBase)
-                    == Cabling.Result.DONE, "but another module's input can listen to it");
-            check(helper, Cabling.unplug(helper.getLevel(), atBase) == 2, "unplugging the base frees both cables");
-            check(helper, AntennaController.bound(rack.moduleAt(0)) == null, "and unbinds the controller");
-            check(helper, RackModuleStore.of(helper.getLevel()).wiresOf(site).isEmpty(), "leaving no wires");
+            Cabling.Base atBase = new Cabling.Base(helper.absolutePos(FOOT));
+            Cabling.ModulePort coax = line(helper, "Coax");
+            Cabling.ModulePort out = port(helper, 0, Transmitter.behaviour(), "RF");
+            Cabling.ModulePort aerial = port(helper, 2, AntennaTunerModule.behaviour(), "Antenna");
+            for (Cabling.Plug plug : List.of(coax, out, aerial, line(helper, "RF"))) {
+                check(helper, Cabling.connect(helper.getLevel(), atBase, plug) == Cabling.Result.COAX_ONLY,
+                        "an antenna base takes landline only: " + plug);
+            }
+            check(helper, Cabling.connect(helper.getLevel(), out, coax) == Cabling.Result.COAX_ONLY,
+                    "and so does the coax jack");
+            check(helper, Cabling.unplug(helper.getLevel(), atBase) == 0 && Cabling.unplug(helper.getLevel(), coax) == 0,
+                    "there is no patch cable to pull out of either");
+            check(helper, Checks.onCoax(helper, FOOT, LINE), "and the landline stays connected");
             helper.succeed();
         });
     }
@@ -214,28 +211,30 @@ public final class PatchCableTests {
     public static void aPatchCableIsLaidByClickingBothEndsAndComesBackWhenUnplugged(GameTestHelper helper) {
         site(helper);
         RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
-        rack.insert(0, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
+        rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
         helper.runAfterDelay(10, () -> {
             Player player = helper.makeMockPlayer(GameType.SURVIVAL);
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.PATCH_CABLE.get(), 2));
-            BlockPos at = helper.absolutePos(RACK);
-            Direction facing = rack.getBlockState().getValue(RackBlock.FACING);
-            ModuleBehaviour controller = AntennaController.behaviour();
-            Port jack = controller.ports().get(portIndex(controller, "Antenna"));
-            Vec3 onJack = RackFace.portPoint(at, facing, 0, jack, 0);
-            use(player, new BlockHitResult(onJack, facing, at, false));
+            BlockPos at = helper.absolutePos(RACK), lineAt = helper.absolutePos(LINE);
+            Direction back = RackFace.socketSide(rack.getBlockState().getValue(RackBlock.FACING));
+            Direction lineBack = RackFace.socketSide(helper.getBlockState(LINE).getValue(RackBlock.FACING));
+            ModuleBehaviour transmitter = Transmitter.behaviour(), landline = LandlineRack.behaviour();
+            Vec3 onOut = RackFace.portPoint(at, back, 0,
+                    transmitter.ports().get(portIndex(transmitter, "RF")), 0);
+            Vec3 onRf = RackFace.portPoint(lineAt, lineBack, 0, landline.ports().get(portIndex(landline, "RF")), 0);
+            ModuleNode.Id tx = new ModuleNode.Id(at, 0);
+            use(player, new BlockHitResult(onOut, back, at, false));
             ItemStack held = player.getMainHandItem();
             check(helper, PatchCableItem.pending(held) != null, "the first click plugs one end in");
-            BlockPos base = helper.absolutePos(FOOT);
-            use(player, new BlockHitResult(Vec3.atCenterOf(base), Direction.UP, base, false));
+            use(player, new BlockHitResult(onRf, lineBack, lineAt, false));
             check(helper, PatchCableItem.pending(held) == null, "the second click finishes the cable");
             check(helper, held.getCount() == 1, "using up one cable: " + held.getCount());
-            check(helper, base.equals(AntennaController.bound(rack.moduleAt(0))), "and binds the controller");
+            check(helper, Transmitter.landlineRackOf(helper.getLevel(), tx) != null, "and joins the two");
             player.setShiftKeyDown(true);
-            use(player, new BlockHitResult(onJack, facing, at, false));
+            use(player, new BlockHitResult(onRf, lineBack, lineAt, false));
             check(helper, player.getInventory().countItem(ModItems.PATCH_CABLE.get()) == 2,
                     "sneak-clicking the jack hands the cable back");
-            check(helper, AntennaController.bound(rack.moduleAt(0)) == null, "and unbinds it");
+            check(helper, Transmitter.landlineRackOf(helper.getLevel(), tx) == null, "and parts them");
             helper.succeed();
         });
     }
@@ -248,16 +247,16 @@ public final class PatchCableTests {
     public static void aSignalOnlyFlowsFromTheAntennaItCameInOnToTheOnesCabledOut(GameTestHelper helper) {
         BlockPos a = new BlockPos(0, 64, 0), b = new BlockPos(100, 64, 0);
         ModuleNode amp = node(1, oneWayGain(3));
-        ModuleNode controller = node(0, AntennaController.behaviour());
-        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(controller, amp), List.of(
-                AntennaController.jackWire(controller.id(), a),
-                Wire.of(Wire.End.of(controller.id(), AntennaController.RF_OUT), Wire.End.of(amp.id(), 0)),
+        ModuleNode landlineRack = node(0, LandlineRack.behaviour());
+        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(landlineRack, amp), List.of(
+                LandlineRack.coaxWire(landlineRack.id(), a),
+                Wire.of(Wire.End.of(landlineRack.id(), LandlineRack.RF_OUT), Wire.End.of(amp.id(), 0)),
                 Wire.of(Wire.End.of(amp.id(), 0), Wire.End.antennaAt(b))));
         check(helper, circuit.routesAntennas() && circuit.cabled(a) && circuit.cabled(b), "both antennas are cabled");
         SiteCircuit.Pass across = circuit.run(SIGNAL, a, b);
         check(helper, across != null && across.signal().marginDb() == 9.0,
-                "in at A through the controller's jack, amplified, out at B: " + across);
-        check(helper, across.path().equals(List.of(controller, amp)), "by way of both modules");
+                "in at A through the landline rack's jack, amplified, out at B: " + across);
+        check(helper, across.path().equals(List.of(landlineRack, amp)), "by way of both modules");
         check(helper, circuit.run(SIGNAL, b, a) == null, "nothing is cabled from B back to A");
         check(helper, circuit.run(SIGNAL, a, a) == null, "and A doesn't feed itself");
         check(helper, circuit.transfer(0.5f, F, MODEL, a, b) > 0.5f, "the relay sees the gain on the way");
@@ -267,9 +266,9 @@ public final class PatchCableTests {
     @GameTest(template = "empty")
     public static void aRelayHandsASignalOnlyWhereTheSitesCablesSendIt(GameTestHelper helper) {
         UUID site = UUID.randomUUID();
-        Antenna a = Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, new Vec3(0, 64, 0), 32, Set.of(F), true,
+        Antenna a = Checks.fmMast(UUID.randomUUID(), Level.OVERWORLD, new Vec3(0, 64, 0), 32, Set.of(F), true,
                 Feeder.HARDLINE).cabledTo(site, Feeder.HARDLINE, 8);
-        Antenna b = Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, new Vec3(3000, 64, 0), 32, Set.of(F), true,
+        Antenna b = Checks.fmMast(UUID.randomUUID(), Level.OVERWORLD, new Vec3(3000, 64, 0), 32, Set.of(F), true,
                 Feeder.HARDLINE).cabledTo(site, Feeder.HARDLINE, 8);
         BlockPos baseA = new BlockPos(0, 64, 0), baseB = new BlockPos(3000, 64, 0);
         Relay bare = new Relay(List.of(a, b), Level.OVERWORLD, MODEL, PathLosses.NONE, Relay.Settings.DEFAULTS);
@@ -309,51 +308,16 @@ public final class PatchCableTests {
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aBaseWithNoLandlineJoinsTheSiteThroughItsControllersCable(GameTestHelper helper) {
-        BlockPos lone = new BlockPos(4, 1, 3), otherCabinet = new BlockPos(6, 1, 0), otherFoot = new BlockPos(7, 1, 0);
-        Checks.mainframe(helper, CABINET);
-        helper.setBlock(RACK, ModBlocks.EQUIPMENT_RACK.get());
-        helper.setBlock(lone, ModBlocks.ANTENNA_BASE.get());
-        for (int i = 1; i <= 4; i++) helper.setBlock(lone.above(i), lattice());
-        Checks.mainframe(helper, otherCabinet);
-        helper.setBlock(otherFoot, ModBlocks.ANTENNA_BASE.get());
-        for (int i = 1; i <= 4; i++) helper.setBlock(otherFoot.above(i), lattice());
-        RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
-        rack.insert(0, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
-        UUID site = MainframeBlock.siteIdAt(helper.getLevel().dimension(), helper.absolutePos(CABINET));
-        helper.runAfterDelay(10, () -> {
-            var base = (dev.openchannel.block.AntennaBaseBlockEntity) helper.getBlockEntity(lone);
-            var antennas = dev.openchannel.radio.AntennaStore.of(helper.getLevel());
-            BlockPos at = helper.absolutePos(lone);
-            check(helper, base.cabled() == null, "with no landline the base starts on no site");
-            Cabling.ModulePort jack = port(helper, 0, AntennaController.behaviour(), "Antenna");
-            check(helper, Cabling.connect(helper.getLevel(), jack, new Cabling.Base(helper.absolutePos(otherFoot)))
-                    == Cabling.Result.WRONG_SITE, "a base already on another site stays there");
-            check(helper, Cabling.connect(helper.getLevel(), jack, new Cabling.Base(at)) == Cabling.Result.DONE,
-                    "the controller's cable reaches the lone base");
-            check(helper, base.cabled() != null && site.equals(base.cabled().siteId()),
-                    "which joins the controller's site: " + base.cabled());
-            var snapshot = antennas.snapshotOf(at);
-            check(helper, snapshot != null && snapshot.cabled() != null && site.equals(snapshot.cabled().siteId()),
-                    "and the antenna store, so it relays for the site");
-            check(helper, Cabling.unplug(helper.getLevel(), jack) == 1, "unplugging the controller");
-            check(helper, base.cabled() == null, "takes the base back off the site");
-            helper.succeed();
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
     public static void aStationsOutputCablesIntoATransmitterAndOnUpTheTower(GameTestHelper helper) {
         BlockPos studioAt = new BlockPos(2, 1, 0);
         site(helper);
         helper.setBlock(studioAt, ModBlocks.STATION.get());
         RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
         rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
-        rack.insert(2, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
         helper.runAfterDelay(10, () -> {
             var studio = (dev.openchannel.station.StationBlockEntity) helper.getBlockEntity(studioAt);
             Cabling.Station output = new Cabling.Station(helper.absolutePos(studioAt));
-            ModuleBehaviour transmitter = Transmitter.behaviour(), controller = AntennaController.behaviour();
+            ModuleBehaviour transmitter = Transmitter.behaviour();
             Cabling.ModulePort audioIn = port(helper, 0, transmitter, "Audio");
             ModuleNode.Id tx = new ModuleNode.Id(helper.absolutePos(RACK), 0);
             check(helper, Cabling.connect(helper.getLevel(), output, new Cabling.Base(helper.absolutePos(FOOT)))
@@ -361,12 +325,10 @@ public final class PatchCableTests {
             check(helper, Cabling.connect(helper.getLevel(), audioIn, output) == Cabling.Result.DONE,
                     "the station's output cables into the transmitter's Audio in");
             check(helper, tx.equals(studio.transmitter()), "so the station feeds that transmitter");
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "RF"), audioIn)
+            check(helper, Cabling.connect(helper.getLevel(), line(helper, "RF"), audioIn)
                     == Cabling.Result.PORT_IN_USE, "and the Audio in is taken");
             check(helper, Cabling.connect(helper.getLevel(), port(helper, 0, transmitter, "RF"),
-                    port(helper, 2, controller, "RF")) == Cabling.Result.DONE, "the transmitter feeds the controller");
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "Antenna"),
-                    new Cabling.Base(helper.absolutePos(FOOT))) == Cabling.Result.DONE, "and the controller the tower");
+                    line(helper, "RF")) == Cabling.Result.DONE, "the transmitter feeds the landline rack");
             check(helper, RackModuleStore.of(helper.getLevel()).routeOf(tx).status() == Transmitter.Status.ON_AIR,
                     "so the station's output goes on air up the tower");
             check(helper, Cabling.unplug(helper.getLevel(), audioIn) == 1, "unplugging the transmitter's input");
@@ -378,85 +340,57 @@ public final class PatchCableTests {
         });
     }
 
+    private static Cabling.ModulePort line(GameTestHelper helper, String name) {
+        return portAt(helper, LINE, 0, LandlineRack.behaviour(), name);
+    }
+
     private static Cabling.ModulePort portAt(GameTestHelper helper, BlockPos rack, int bay, ModuleBehaviour behaviour,
                                              String name) {
         return new Cabling.ModulePort(new ModuleNode.Id(helper.absolutePos(rack), bay), portIndex(behaviour, name));
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aTunerModuleCabledBetweenControllerAndBaseTunesTheTower(GameTestHelper helper) {
+    public static void aTunerPatchedToTheLandlineRackTunesTheTower(GameTestHelper helper) {
         site(helper);
         RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
-        rack.insert(0, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
+        rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
         rack.insert(2, new ItemStack(ModItems.HIGH_Q_MATCH.get()));
         helper.runAfterDelay(10, () -> {
-            ModuleBehaviour controller = AntennaController.behaviour(), tuner = AntennaTunerModule.behaviour();
-            Cabling.ModulePort jack = port(helper, 0, controller, "Antenna");
-            Cabling.ModulePort line = port(helper, 2, tuner, "Line");
-            Cabling.ModulePort aerial = port(helper, 2, tuner, "Antenna");
-            Cabling.Base atBase = new Cabling.Base(helper.absolutePos(FOOT));
-            var base = (dev.openchannel.block.AntennaBaseBlockEntity) helper.getBlockEntity(FOOT);
-            check(helper, Cabling.connect(helper.getLevel(), line, atBase) == Cabling.Result.TUNER_SIDES,
-                    "a tuner's Line doesn't go to the base");
-            check(helper, Cabling.connect(helper.getLevel(), jack, aerial) == Cabling.Result.TUNER_SIDES,
-                    "and its Antenna side doesn't go to the controller");
-            check(helper, Cabling.connect(helper.getLevel(), jack, line) == Cabling.Result.DONE,
-                    "the controller's jack cables to the tuner's Line");
-            check(helper, Cabling.connect(helper.getLevel(), aerial, atBase) == Cabling.Result.DONE,
-                    "and the tuner's Antenna to the base");
-            check(helper, base.match() == AntennaMatch.HIGH_Q, "which tunes the tower: " + base.match());
-            check(helper, helper.absolutePos(FOOT).equals(AntennaController.bound(rack.moduleAt(0))),
-                    "and binds the controller through the tuner");
-            check(helper, Cabling.connect(helper.getLevel(), jack, atBase) == Cabling.Result.PORT_IN_USE,
-                    "the controller's jack is already in use");
-            check(helper, Cabling.unplug(helper.getLevel(), jack) == 1, "unplugging the controller");
-            check(helper, AntennaController.bound(rack.moduleAt(0)) == null, "unbinds it");
-            check(helper, base.match() == AntennaMatch.HIGH_Q, "while the tuner still matches the tower");
-            check(helper, Cabling.connect(helper.getLevel(), jack, atBase) == Cabling.Result.BASE_TAKEN,
-                    "and still holds the base");
-            check(helper, Cabling.unplug(helper.getLevel(), aerial) == 1, "unplugging the tuner from the base");
-            check(helper, base.match() == AntennaMatch.NONE, "leaves the tower unmatched");
-            check(helper, Cabling.connect(helper.getLevel(), jack, atBase) == Cabling.Result.DONE,
-                    "and free for a direct cable again");
-            check(helper, base.match() == AntennaMatch.NONE, "which doesn't tune it");
-            helper.succeed();
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aLoneTowerJoinsTheSiteAndGoesOnAirThroughATuner(GameTestHelper helper) {
-        BlockPos lone = new BlockPos(4, 1, 3), upper = RACK.above();
-        Checks.mainframe(helper, CABINET);
-        helper.setBlock(RACK, ModBlocks.EQUIPMENT_RACK.get());
-        helper.setBlock(upper, ModBlocks.EQUIPMENT_RACK.get());
-        helper.setBlock(lone, ModBlocks.ANTENNA_BASE.get());
-        for (int i = 1; i <= 4; i++) helper.setBlock(lone.above(i), lattice());
-        RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
-        rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
-        rack.insert(2, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
-        ((RackBlockEntity) helper.getBlockEntity(upper)).insert(0, new ItemStack(ModItems.AUTO_TUNE_MOTOR.get()));
-        UUID site = MainframeBlock.siteIdAt(helper.getLevel().dimension(), helper.absolutePos(CABINET));
-        helper.runAfterDelay(10, () -> {
-            ModuleBehaviour transmitter = Transmitter.behaviour(), controller = AntennaController.behaviour();
             ModuleBehaviour tuner = AntennaTunerModule.behaviour();
-            var base = (dev.openchannel.block.AntennaBaseBlockEntity) helper.getBlockEntity(lone);
-            check(helper, base.cabled() == null, "the lone tower starts off any site");
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, 0, transmitter, "RF"),
-                    port(helper, 2, controller, "RF")) == Cabling.Result.DONE, "transmitter to controller");
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "Antenna"),
-                    portAt(helper, upper, 0, tuner, "Line")) == Cabling.Result.DONE, "controller to tuner");
-            check(helper, Cabling.connect(helper.getLevel(), portAt(helper, upper, 0, tuner, "Antenna"),
-                    new Cabling.Base(helper.absolutePos(lone))) == Cabling.Result.DONE, "tuner to the lone tower");
-            check(helper, base.cabled() != null && site.equals(base.cabled().siteId()),
-                    "the tower joins the site through the tuner: " + base.cabled());
-            check(helper, base.match() == AntennaMatch.AUTO, "and is auto-tuned");
+            Cabling.ModulePort rf = line(helper, "RF"), out = port(helper, 0, Transmitter.behaviour(), "RF");
+            Cabling.ModulePort radioSide = port(helper, 2, tuner, "Line"), aerial = port(helper, 2, tuner, "Antenna");
+            var base = (dev.openchannel.block.AntennaBaseBlockEntity) helper.getBlockEntity(FOOT);
+            check(helper, Cabling.connect(helper.getLevel(), radioSide, rf) == Cabling.Result.TUNER_SIDES,
+                    "a tuner's Line doesn't go to the landline rack");
+            check(helper, Cabling.connect(helper.getLevel(), aerial, out) == Cabling.Result.TUNER_SIDES,
+                    "and its Antenna side doesn't go to a transmitter");
+            check(helper, Cabling.connect(helper.getLevel(), rf, aerial) == Cabling.Result.DONE,
+                    "the landline rack cables to the tuner's Antenna side");
+            check(helper, base.match() == AntennaMatch.HIGH_Q, "which tunes the tower: " + base.match());
+            check(helper, Cabling.connect(helper.getLevel(), out, radioSide) == Cabling.Result.DONE,
+                    "and the transmitter to its Line");
             ModuleNode.Id tx = new ModuleNode.Id(helper.absolutePos(RACK), 0);
             Transmitter.Route route = RackModuleStore.of(helper.getLevel()).routeOf(tx);
-            check(helper, route.status() == Transmitter.Status.ON_AIR
-                    && helper.absolutePos(lone).equals(route.base()), "the transmitter goes on air from that tower");
-            check(helper, Cabling.unplug(helper.getLevel(), portAt(helper, upper, 0, tuner, "Line")) == 1,
-                    "pulling the controller's cable out of the tuner");
-            check(helper, base.cabled() == null, "takes the tower back off the site");
+            check(helper, route.status() == Transmitter.Status.ON_AIR && helper.absolutePos(FOOT).equals(route.base()),
+                    "so the transmitter goes on air through the tuner: " + route.status());
+            var antennas = dev.openchannel.radio.AntennaStore.of(helper.getLevel());
+            for (int hundredths : new int[]{53, 120}) {
+                var wanted = dev.openchannel.radio.Frequency.ofHundredths(hundredths);
+                dev.openchannel.rack.modules.ModuleRadio.stateOf(rack, 0).setFrequency(wanted);
+                check(helper, antennas.bandsAt(helper.absolutePos(FOOT)).equals(java.util.List.of(wanted)),
+                        "the tower knows its transmitter is on " + wanted + ": "
+                                + antennas.bandsAt(helper.absolutePos(FOOT)));
+                check(helper, antennas.antennas(helper.getLevel()).stream().filter(a ->
+                        a.id().equals(antennas.idAt(helper.absolutePos(FOOT)))).noneMatch(a -> a.passes(wanted)),
+                        "but the match doesn't follow by itself");
+                Checks.tune(helper, RACK, 2);
+                check(helper, antennas.antennas(helper.getLevel()).stream().filter(a ->
+                        a.id().equals(antennas.idAt(helper.absolutePos(FOOT)))).allMatch(a ->
+                        wanted.equals(a.tuned()) && a.passes(wanted)), "and the network's tower passes it");
+            }
+            check(helper, Cabling.unplug(helper.getLevel(), rf) == 1, "unplugging the landline rack");
+            check(helper, base.match() == AntennaMatch.NONE, "leaves the tower unmatched");
+            check(helper, base.cabled() != null, "but still on the site by its landline");
             helper.succeed();
         });
     }
@@ -465,18 +399,18 @@ public final class PatchCableTests {
     public static void signalsPassBothWaysThroughATunerSittingBetweenJacks(GameTestHelper helper) {
         BlockPos a = new BlockPos(0, 64, 0), b = new BlockPos(100, 64, 0);
         ModuleNode tuner = node(0, AntennaTunerModule.behaviour());
-        ModuleNode controller = node(2, AntennaController.behaviour());
+        ModuleNode landlineRack = node(2, LandlineRack.behaviour());
         ModuleNode amp = node(3, gain(3));
-        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(tuner, controller, amp), List.of(
-                Wire.of(Wire.End.of(tuner.id(), AntennaTunerModule.ANTENNA), Wire.End.antennaAt(a)),
-                Wire.of(Wire.End.of(controller.id(), AntennaController.JACK_OUT),
-                        Wire.End.of(tuner.id(), AntennaTunerModule.LINE)),
-                Wire.of(Wire.End.of(controller.id(), AntennaController.RF_OUT), Wire.End.of(amp.id(), 0)),
+        SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(tuner, landlineRack, amp), List.of(
+                LandlineRack.coaxWire(landlineRack.id(), a),
+                Wire.of(Wire.End.of(landlineRack.id(), LandlineRack.RF_OUT),
+                        Wire.End.of(tuner.id(), AntennaTunerModule.ANTENNA)),
+                Wire.of(Wire.End.of(tuner.id(), AntennaTunerModule.LINE), Wire.End.of(amp.id(), 0)),
                 Wire.of(Wire.End.of(amp.id(), 0), Wire.End.antennaAt(b))));
         SiteCircuit.Pass heard = circuit.run(SIGNAL, a, b);
         check(helper, heard != null && heard.signal().marginDb() == 9.0,
-                "in at the tower, back through the tuner to the controller, amplified, out at B: " + heard);
-        check(helper, heard.path().equals(List.of(tuner, controller, amp)), "by way of all three modules");
+                "in at the tower, through the landline rack and the tuner, amplified, out at B: " + heard);
+        check(helper, heard.path().equals(List.of(landlineRack, tuner, amp)), "by way of all three modules");
         helper.succeed();
     }
 
@@ -488,12 +422,11 @@ public final class PatchCableTests {
         helper.setBlock(upper, ModBlocks.EQUIPMENT_RACK.get());
         RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
         rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
-        rack.insert(2, new ItemStack(ModItems.ANTENNA_CONTROLLER.get()));
         ((RackBlockEntity) helper.getBlockEntity(upper)).insert(0, new ItemStack(ModItems.ROBOT_VOICE.get()));
         helper.runAfterDelay(10, () -> {
             var studio = (dev.openchannel.station.StationBlockEntity) helper.getBlockEntity(studioAt);
             studio.apply("Jazz", F, "jazz.mp3", true);
-            ModuleBehaviour transmitter = Transmitter.behaviour(), controller = AntennaController.behaviour();
+            ModuleBehaviour transmitter = Transmitter.behaviour();
             ModuleBehaviour robot = dev.openchannel.rack.modules.RobotVoice.behaviour();
             Cabling.Station output = new Cabling.Station(helper.absolutePos(studioAt));
             ModuleNode.Id tx = new ModuleNode.Id(helper.absolutePos(RACK), 0);
@@ -504,10 +437,8 @@ public final class PatchCableTests {
                     port(helper, 0, transmitter, "Audio")) == Cabling.Result.DONE, "robot voice into the transmitter");
             check(helper, tx.equals(studio.transmitter()), "so the station now feeds that transmitter");
             check(helper, Cabling.connect(helper.getLevel(), port(helper, 0, transmitter, "RF"),
-                    port(helper, 2, controller, "RF")) == Cabling.Result.DONE, "transmitter to controller");
-            check(helper, Cabling.connect(helper.getLevel(), port(helper, 2, controller, "Antenna"),
-                    new Cabling.Base(helper.absolutePos(FOOT))) == Cabling.Result.DONE, "controller to the tower");
-            var feed = Transmitter.feedOf(helper.getLevel(), studio.station());
+                    line(helper, "RF")) == Cabling.Result.DONE, "transmitter to landline rack");
+            var feed = Checks.feedOf(helper, studio.station());
             check(helper, !feed.antennas().isEmpty(), "the station goes on air");
             check(helper, feed.audio().stream().anyMatch(step -> step.item().equals(OpenChannel.id("robot_voice"))),
                     "through the robot voice: " + feed.audio());

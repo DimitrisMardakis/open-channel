@@ -170,7 +170,7 @@ public final class RackCircuitTests {
     @GameTest(template = "empty")
     public static void aSiteKeepsShapingSignalsWithNoRackBlocksLoaded(GameTestHelper helper) {
         UUID site = UUID.randomUUID();
-        Antenna mast = Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, new Vec3(0, 64, 0), 32, Set.of(F), true,
+        Antenna mast = Checks.fmMast(UUID.randomUUID(), Level.OVERWORLD, new Vec3(0, 64, 0), 32, Set.of(F), true,
                 Feeder.HARDLINE).cabledTo(site, Feeder.HARDLINE, 8);
         Relay bare = new Relay(List.of(mast), Level.OVERWORLD, MODEL, PathLosses.NONE, Relay.Settings.DEFAULTS);
         Vec3 transmitter = null;
@@ -329,7 +329,7 @@ public final class RackCircuitTests {
     @GameTest(template = "empty")
     public static void aStationsOwnSiteShapesWhatItBroadcasts(GameTestHelper helper) {
         UUID site = UUID.randomUUID();
-        Antenna tower = Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, new Vec3(0, 64, 0), 32, Set.of(F), false,
+        Antenna tower = Checks.fmMast(UUID.randomUUID(), Level.OVERWORLD, new Vec3(0, 64, 0), 32, Set.of(F), false,
                 Feeder.HARDLINE).cabledTo(site, Feeder.HARDLINE, 4);
         ModuleBehaviour robot = RobotVoice.behaviour();
         ModuleNode robotNode = new ModuleNode(new ModuleNode.Id(BlockPos.ZERO, 0), OpenChannel.id("robot_voice"), robot,
@@ -415,12 +415,12 @@ public final class RackCircuitTests {
     @GameTest(template = "empty")
     public static void aTowerDoesNotHearItselfBackThroughItsOwnDiplexer(GameTestHelper helper) {
         BlockPos tower = new BlockPos(0, 64, 0);
-        ModuleNode controller = node(0, dev.openchannel.rack.modules.AntennaController.behaviour());
+        ModuleNode controller = node(0, dev.openchannel.rack.modules.LandlineRack.behaviour());
         ModuleNode diplexer = node(1, dev.openchannel.rack.modules.Diplexer.behaviour());
         ModuleNode transmitter = node(2, dev.openchannel.rack.modules.Transmitter.behaviour());
         ModuleNode receiver = node(3, dev.openchannel.rack.modules.Receiver.behaviour());
         SiteCircuit circuit = new SiteCircuit(UUID.randomUUID(), List.of(controller, diplexer, transmitter, receiver),
-                List.of(dev.openchannel.rack.modules.AntennaController.jackWire(controller.id(), tower),
+                List.of(dev.openchannel.rack.modules.LandlineRack.coaxWire(controller.id(), tower),
                         Wire.of(Wire.End.of(diplexer.id(), 2), Wire.End.of(controller.id(), 0)),
                         Wire.of(Wire.End.of(transmitter.id(), 0), Wire.End.of(diplexer.id(), 0)),
                         Wire.of(Wire.End.of(diplexer.id(), 1), Wire.End.of(receiver.id(), 0))));

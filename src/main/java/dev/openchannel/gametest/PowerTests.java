@@ -1,25 +1,31 @@
 package dev.openchannel.gametest;
 
 import dev.openchannel.OpenChannel;
+import dev.openchannel.block.AntennaBaseBlockEntity;
+import dev.openchannel.block.LatticeCable;
 import dev.openchannel.block.MainframeBlock;
 import dev.openchannel.block.MainframeBlockEntity;
 import dev.openchannel.block.RackBlockEntity;
+import dev.openchannel.block.TestLatticeBlock;
 import dev.openchannel.compat.PowerGridSupport;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.power.ACPower;
 import dev.openchannel.power.ACPowerInput;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.Feeder;
 import dev.openchannel.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static dev.openchannel.gametest.Checks.check;
@@ -31,6 +37,15 @@ public final class PowerTests {
 
     private static boolean near(double a, double b) {
         return Math.abs(a - b) < 1e-6;
+    }
+
+    private static BlockState lattice() {
+        return ModBlocks.TEST_LATTICE.get().defaultBlockState().setValue(TestLatticeBlock.CABLE, LatticeCable.HARDLINE);
+    }
+
+    private static void tower(GameTestHelper helper, BlockPos foot, int height) {
+        helper.setBlock(foot, ModBlocks.ANTENNA_BASE.get());
+        for (int i = 1; i <= height; i++) helper.setBlock(foot.above(i), lattice());
     }
 
     @GameTest(template = "empty")
@@ -160,6 +175,112 @@ public final class PowerTests {
                     check(helper, !far.powered(), "the far racks too");
                     helper.succeed();
                 });
+            });
+        });
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void aSitePaysForItsAntennasOnTopOfItsMainframeAndRacks(GameTestHelper helper) {
+        BlockPos cabinet = new BlockPos(2, 1, 0), cable = new BlockPos(1, 1, 0), foot = new BlockPos(0, 1, 0);
+        tower(helper, foot, 4);
+        helper.setBlock(cable, ModBlocks.SHIELDED_LANDLINE.get());
+        Checks.mainframe(helper, cabinet);
+        helper.setBlock(cabinet.above(), ModBlocks.EQUIPMENT_RACK.get());
+        Checks.landlineRack(helper, cable.above());
+        UUID site = MainframeBlock.siteIdAt(helper.getLevel().dimension(), helper.absolutePos(cabinet));
+
+        helper.runAfterDelay(10, () -> {
+            AntennaStore store = AntennaStore.of(helper.getLevel());
+            double four = store.wattsWiredTo(site);
+            check(helper, four > 0, "a wired tower draws power on its site: " + four);
+            check(helper, near(four, OpenChannelConfig.antennaWatts(4)),
+                    "what four blocks of tower cost: " + four);
+            MainframeBlockEntity mainframe = (MainframeBlockEntity) helper.getBlockEntity(cabinet);
+            check(helper, near(mainframe.requestedWatts(), OpenChannelConfig.mainframeWatts(2) + four),
+                    "the mainframe pays its own share and the tower's: " + mainframe.requestedWatts());
+
+            for (int i = 5; i <= 8; i++) helper.setBlock(foot.above(i), lattice());
+            helper.runAfterDelay(10, () -> {
+                double eight = AntennaStore.of(helper.getLevel()).wattsWiredTo(site);
+                check(helper, near(eight, OpenChannelConfig.antennaWatts(8)),
+                        "twice the tower costs what eight blocks cost: " + eight);
+                check(helper, near(eight, four * 4), "which is four times as much: " + eight + " against " + four);
+
+                helper.setBlock(cable, Blocks.AIR);
+                helper.runAfterDelay(10, () -> {
+                    check(helper, near(AntennaStore.of(helper.getLevel()).wattsWiredTo(site), 0),
+                            "a tower off the site costs the mainframe nothing");
+                    helper.succeed();
+                });
+            });
+        });
+    }
+
+    @GameTest(template = "empty")
+    public static void withThePowerSwitchOffASitePaysNothingForItsAntennas(GameTestHelper helper) {
+        AntennaStore store = new AntennaStore();
+        UUID site = UUID.randomUUID();
+        store.remember(new BlockPos(1, 1, 1), "", null, 4, Feeder.HARDLINE,
+                new Antenna.Cabled(site, Feeder.HARDLINE, 1), false);
+        double watts = store.wattsWiredTo(site);
+        check(helper, watts > 0, "with the switch on, a wired tower draws: " + watts);
+
+        boolean was = OpenChannelConfig.ANTENNAS_NEED_POWER.get();
+        try {
+            OpenChannelConfig.ANTENNAS_NEED_POWER.set(false);
+            check(helper, store.wattsWiredTo(site) == 0, "switch off, the site pays nothing for it");
+        } finally {
+            OpenChannelConfig.ANTENNAS_NEED_POWER.set(was);
+        }
+        check(helper, near(store.wattsWiredTo(site), watts), "and switching it back on pays again: " + store.wattsWiredTo(site));
+        helper.succeed();
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 200)
+    public static void aSiteWithoutPowerTakesItsAntennasOffTheSite(GameTestHelper helper) {
+        if (!PowerGridSupport.isEnabled()) {
+            helper.succeed();
+            return;
+        }
+        BlockPos cabinet = new BlockPos(2, 1, 0), cable = new BlockPos(1, 1, 0), foot = new BlockPos(0, 1, 0);
+        tower(helper, foot, 4);
+        helper.setBlock(cable, ModBlocks.SHIELDED_LANDLINE.get());
+        helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
+        helper.setBlock(cabinet.above(), ModBlocks.EQUIPMENT_RACK.get());
+        Checks.landlineRack(helper, cable.above());
+        BlockPos base = helper.absolutePos(foot);
+        AtomicBoolean feeding = new AtomicBoolean();
+        helper.onEachTick(() -> {
+            if (feeding.get()) Checks.feed(helper, cabinet);
+        });
+
+        helper.runAfterDelay(30, () -> {
+            check(helper, ((AntennaBaseBlockEntity) helper.getBlockEntity(foot)).cabled() != null,
+                    "the tower still knows which site it is wired to");
+            AntennaStore store = AntennaStore.of(helper.getLevel());
+            check(helper, store.leftOffSite(helper.getLevel(), base),
+                    "an unpowered site leaves its tower off the site");
+            Antenna standing = null;
+            for (Antenna antenna : store.antennas(helper.getLevel())) {
+                if (antenna.controller().distanceToSqr(Vec3.atCenterOf(base)) < 1.0e-6) standing = antenna;
+            }
+            check(helper, standing != null && standing.cabled() == null,
+                    "and the network sees it standing alone");
+
+            feeding.set(true);
+            helper.runAfterDelay(30, () -> {
+                check(helper, !store.leftOffSite(helper.getLevel(), base),
+                        "fed, the tower is back on its site");
+                Antenna powered = null;
+                for (Antenna antenna : store.antennas(helper.getLevel())) {
+                    if (antenna.controller().distanceToSqr(Vec3.atCenterOf(base)) < 1.0e-6) powered = antenna;
+                }
+                check(helper, powered != null && powered.cabled() != null,
+                        "and the network has it wired again");
+                UUID site = MainframeBlock.siteIdAt(helper.getLevel().dimension(), helper.absolutePos(cabinet));
+                double watts = store.wattsWiredTo(site);
+                check(helper, watts > 0, "paying for it again: " + watts);
+                helper.succeed();
             });
         });
     }

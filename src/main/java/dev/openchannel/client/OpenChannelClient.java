@@ -34,37 +34,24 @@ public final class OpenChannelClient {
         RadioControls.register(modBus);
         RadioHud.register(modBus);
         CableHover.register();
+        ControlInput.register();
+        CableRenderer.register();
+        DraftScreen.register();
         modBus.addListener(net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers.class,
                 event -> event.registerBlockEntityRenderer(dev.openchannel.registry.ModBlocks.RACK_BLOCK_ENTITY.get(),
                         RackRenderer::new));
-        modBus.addListener(net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers.class,
-                event -> event.registerBlockEntityRenderer(
-                        dev.openchannel.registry.ModBlocks.STATION_BLOCK_ENTITY.get(), StationRenderer::new));
 
+        dev.openchannel.network.RadioPayloads.ShowCode.shown = (id, code) -> {
+            if (Minecraft.getInstance().screen instanceof FrequencyScreen window) window.showCode(id, code);
+        };
         HandheldRadioItem.frequencyScreenOpener = OpenChannelClient::openHandheldWindow;
         RadioBlock.windowOpener = (pos, player) -> openPlacedWindow(pos);
-        dev.openchannel.block.RackBlock.frequencyOpener = OpenChannelClient::openModuleWindow;
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> {
             SignalStrength.clear();
             dev.openchannel.voice.ChannelAudio.clear();
             dev.openchannel.voice.RadioAudio.clear();
             dev.openchannel.signal.SignalFilter.clear();
         });
-    }
-
-    public static void openControllerWindow(dev.openchannel.radio.ControllerView view,
-                                            net.neoforged.neoforge.network.handling.IPayloadContext context) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.screen instanceof FrequencyListScreen list) {
-            if (list.host() instanceof ControllerScreen open) {
-                open.update(view);
-                list.update();
-            }
-        } else if (minecraft.screen instanceof ControllerScreen open) {
-            open.update(view);
-        } else {
-            minecraft.setScreen(new ControllerScreen(view));
-        }
     }
 
     private static void openHandheldWindow(InteractionHand hand) {
@@ -78,18 +65,6 @@ public final class OpenChannelClient {
             if (minecraft.player == null) return null;
             ItemStack held = minecraft.player.getItemInHand(hand);
             return HandheldRadioItem.isRadio(held) && id.equals(HandheldRadioItem.id(held)) ? RadioState.of(held) : null;
-        }));
-    }
-
-    private static void openModuleWindow(BlockPos pos, int bay) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) return;
-        minecraft.setScreen(new FrequencyScreen(new RadioTarget.Module(pos, bay), () -> {
-            if (minecraft.level == null || minecraft.player == null) return null;
-            if (!(minecraft.level.getBlockEntity(pos) instanceof dev.openchannel.block.RackBlockEntity rack)) return null;
-            if (!dev.openchannel.rack.modules.ModuleRadio.tunable(rack.moduleAt(bay))) return null;
-            if (!minecraft.player.canInteractWithBlock(pos, RadioCommands.PLACED_REACH_ALLOWANCE)) return null;
-            return dev.openchannel.rack.modules.ModuleRadio.stateOf(rack.moduleAt(bay));
         }));
     }
 

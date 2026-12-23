@@ -39,8 +39,11 @@ public final class RadioHud {
         if (radio.isEmpty()) return;
 
         long now = System.currentTimeMillis();
+        Component signal = OpenChannelClientConfig.HUD_SIGNAL_IN_DB.get()
+                ? RadioStatus.signalDb(RadioActivity.receiveSpareDb())
+                : RadioStatus.signalBars(RadioActivity.receiveQuality());
         List<Component> lines = RadioStatus.lines(radio,
-                RadioActivity.isTransmitting(now), RadioActivity.isReceiving(now), RadioActivity.receiveQuality());
+                RadioActivity.isTransmitting(now), RadioActivity.isReceiving(now), signal);
 
         int x = graphics.guiWidth() / 2 + HOTBAR_HALF_WIDTH + GAP;
         if (minecraft.player.getMainArm() == HumanoidArm.LEFT && !minecraft.player.getOffhandItem().isEmpty()) {

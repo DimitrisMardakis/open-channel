@@ -72,6 +72,18 @@ public class PanelBlock extends Block {
     }
 
     @Override
+    protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moving) {
+        super.onPlace(state, level, pos, old, moving);
+        LatticeTower.towerChangedAt(level, mastOf(state, pos));
+    }
+
+    @Override
+    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState now, boolean moving) {
+        super.onRemove(state, level, pos, now, moving);
+        if (!now.is(this)) LatticeTower.towerChangedAt(level, mastOf(state, pos));
+    }
+
+    @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return SHAPES.get(state.getValue(FACING));
     }
@@ -84,7 +96,10 @@ public class PanelBlock extends Block {
                 ? state.setValue(TILT, (state.getValue(TILT) + 1) % 5)
                 : state.setValue(SWING, (state.getValue(SWING) + 1) % 5);
         level.setBlock(pos, next, Block.UPDATE_ALL);
-        player.displayClientMessage(report(next), true);
+        Component aim = report(next);
+        LatticeTower.PanelPlace place = LatticeTower.panelPlace(level, mastOf(next, pos));
+        player.displayClientMessage(place == LatticeTower.PanelPlace.COUNTS ? aim
+                : Component.translatable(place.translationKey(), aim, AntennaMast.PANEL_HEAD_BLOCKS), true);
         return InteractionResult.CONSUME;
     }
 
@@ -98,7 +113,7 @@ public class PanelBlock extends Block {
                 degrees(PanelAim.bearingOf(self)), signed(PanelAim.tiltOf(self)));
     }
 
-    private static String degrees(double bearing) {
+    public static String degrees(double bearing) {
         return String.format(Locale.ROOT, "%03.0f", bearing);
     }
 

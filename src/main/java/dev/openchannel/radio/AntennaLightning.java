@@ -32,6 +32,7 @@ public final class AntennaLightning {
     }
 
     public static void strike(ServerLevel level, BlockPos base, boolean visualOnly) {
+        if (!level.isLoaded(base)) return;
         if (!(level.getBlockEntity(base) instanceof AntennaBaseBlockEntity antenna)) return;
         int height = antenna.height();
         BlockPos target = base.above(Math.max(0, height));

@@ -8,6 +8,7 @@ import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.FrequencyBand;
 import dev.openchannel.signal.BlockLoss;
 import dev.openchannel.signal.Escape;
+import dev.openchannel.signal.Feeder;
 import dev.openchannel.signal.PathLossCache;
 import dev.openchannel.signal.TerrainProfile;
 import dev.openchannel.signal.SignalModel;
@@ -15,6 +16,8 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 public final class OpenChannelConfig {
     public static final ModConfigSpec SPEC;
+
+    public static final double LOWEST_MEGAHERTZ = 0.53;
 
     public static final ModConfigSpec.DoubleValue FREQUENCY_MINIMUM;
     public static final ModConfigSpec.DoubleValue FREQUENCY_MAXIMUM;
@@ -62,6 +65,17 @@ public final class OpenChannelConfig {
     public static final ModConfigSpec.BooleanValue ANTENNAS_NEED_POWER;
     public static final ModConfigSpec.IntValue LATTICE_FREE_RISE;
     public static final ModConfigSpec.IntValue RACK_CAPACITY;
+    public static final ModConfigSpec.IntValue PATCH_CABLE_BLOCKS;
+    public static final int DEFAULT_PATCH_CABLE_BLOCKS = 16;
+    public static final ModConfigSpec.IntValue STATION_TRANSMITTERS;
+    public static final int DEFAULT_STATION_TRANSMITTERS = 4;
+    public static final int MOST_STATION_TRANSMITTERS = 6;
+    public static final ModConfigSpec.IntValue ANCHOR_THIN_CABLES;
+    public static final ModConfigSpec.IntValue ANCHOR_SHIELDED_CABLES;
+    public static final ModConfigSpec.IntValue ANCHOR_HARDLINE_CABLES;
+    public static final int DEFAULT_ANCHOR_THIN_CABLES = 8;
+    public static final int DEFAULT_ANCHOR_SHIELDED_CABLES = 5;
+    public static final int DEFAULT_ANCHOR_HARDLINE_CABLES = 3;
 
     public static final double DEFAULT_MAINS_VOLTAGE = 120.0;
     public static final double DEFAULT_MAINS_FREQUENCY = 60.0;
@@ -88,10 +102,10 @@ public final class OpenChannelConfig {
         builder.comment("The band radios can tune to. Frequencies use two decimals (e.g. 98.35).").push("frequency");
         FREQUENCY_MINIMUM = builder
                 .comment("Lowest frequency")
-                .defineInRange("minimum", 0.0, 0.0, 9999.99);
+                .defineInRange("minimum", LOWEST_MEGAHERTZ, LOWEST_MEGAHERTZ, 9999.99);
         FREQUENCY_MAXIMUM = builder
                 .comment("Highest frequency")
-                .defineInRange("maximum", 162.02, 0.0, 9999.99);
+                .defineInRange("maximum", 162.02, LOWEST_MEGAHERTZ, 9999.99);
         builder.pop();
 
         builder.push("handheld");
@@ -284,9 +298,28 @@ public final class OpenChannelConfig {
                         "mast, in blocks. Braced means a solid block beside it: a taller unbraced tower does not count.")
                 .defineInRange("latticeFreeRise", AntennaMast.FREE_RISE, 1, AntennaMast.MOST_BLOCKS);
         RACK_CAPACITY = builder
-                .comment("How many equipment racks one mainframe serves, counting racks wired to it over Power Grid",
-                        "cable. Racks beyond this are neither counted nor powered.")
+                .comment("How many equipment racks one mainframe serves, counting racks joined to it by patch cable or",
+                        "wired to it over Power Grid cable. Racks beyond this are neither counted nor powered.")
                 .defineInRange("rackCapacity", MainframeBlock.MOST_RACKS, 1, 256);
+        PATCH_CABLE_BLOCKS = builder
+                .comment("How far a patch cable reaches, in blocks, in a straight line between the blocks it joins.",
+                        "Cables already plugged in are left alone.")
+                .defineInRange("patchCableBlocks", DEFAULT_PATCH_CABLE_BLOCKS, 1, 256);
+        STATION_TRANSMITTERS = builder
+                .comment("How many transmitters one radio station plays on at once, through splitters. Any more are left",
+                        "out, and the station's screen says so. Every transmitter costs the server a little each tick.")
+                .defineInRange("stationTransmitters", DEFAULT_STATION_TRANSMITTERS, 1, MOST_STATION_TRANSMITTERS);
+        ANCHOR_THIN_CABLES = builder
+                .comment("How many patch cables or thin coax cables one cable anchor holds. Different cables share the",
+                        "room: half the thin cables leaves room for half the hardline ones. If you lower a limit, cables",
+                        "already on an anchor stay there and keep working. The anchor only takes no more until there is room.")
+                .defineInRange("anchorThinCables", DEFAULT_ANCHOR_THIN_CABLES, 1, 64);
+        ANCHOR_SHIELDED_CABLES = builder
+                .comment("How many shielded coax cables one cable anchor holds.")
+                .defineInRange("anchorShieldedCables", DEFAULT_ANCHOR_SHIELDED_CABLES, 1, 64);
+        ANCHOR_HARDLINE_CABLES = builder
+                .comment("How many hardline coax cables one cable anchor holds.")
+                .defineInRange("anchorHardlineCables", DEFAULT_ANCHOR_HARDLINE_CABLES, 1, 64);
         builder.pop();
 
         builder.comment("Mains power, only used when Create: Power Grid is installed. Devices such as the mainframe",
@@ -327,7 +360,7 @@ public final class OpenChannelConfig {
     private OpenChannelConfig() {}
 
     public static final FrequencyBand DEFAULT_BAND =
-            new FrequencyBand(Frequency.ofHundredths(0), Frequency.ofHundredths(16202));
+            new FrequencyBand(Frequency.ofHundredths(53), Frequency.ofHundredths(16202));
 
     public static FrequencyBand bandOrDefault() {
         return SPEC.isLoaded() ? band() : DEFAULT_BAND;
@@ -440,6 +473,23 @@ public final class OpenChannelConfig {
 
     public static int rackCapacity() {
         return SPEC.isLoaded() ? RACK_CAPACITY.get() : MainframeBlock.MOST_RACKS;
+    }
+
+    public static int patchCableBlocks() {
+        return SPEC.isLoaded() ? PATCH_CABLE_BLOCKS.get() : DEFAULT_PATCH_CABLE_BLOCKS;
+    }
+
+    public static int stationTransmitters() {
+        return SPEC.isLoaded() ? STATION_TRANSMITTERS.get() : DEFAULT_STATION_TRANSMITTERS;
+    }
+
+    public static int anchorCables(Feeder coax) {
+        boolean loaded = SPEC.isLoaded();
+        return switch (coax) {
+            case NONE, THIN -> loaded ? ANCHOR_THIN_CABLES.get() : DEFAULT_ANCHOR_THIN_CABLES;
+            case SHIELDED -> loaded ? ANCHOR_SHIELDED_CABLES.get() : DEFAULT_ANCHOR_SHIELDED_CABLES;
+            case HARDLINE -> loaded ? ANCHOR_HARDLINE_CABLES.get() : DEFAULT_ANCHOR_HARDLINE_CABLES;
+        };
     }
 
     public static double rackWatts(int racks) {

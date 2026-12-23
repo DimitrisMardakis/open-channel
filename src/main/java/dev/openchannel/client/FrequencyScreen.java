@@ -9,6 +9,7 @@ import dev.openchannel.radio.FrequencyInput;
 import dev.openchannel.radio.RadioPresets;
 import dev.openchannel.radio.RadioState;
 import dev.openchannel.radio.RadioTarget;
+import dev.openchannel.radio.ScrambleCode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -22,16 +23,19 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 public class FrequencyScreen extends Screen {
     private static final int PANEL_WIDTH = 176;
-    private static final int PANEL_HEIGHT = 124;
+    private static final int PANEL_HEIGHT = 146;
     private static final int DISPLAY_TOP = 18;
     private static final int DISPLAY_HEIGHT = 30;
     private static final int PRESET_TOP = 64;
     private static final int PRESET_HEIGHT = 20;
     private static final int PRESET_GAP = 3;
+    private static final int CODE_TOP = 90;
+    private static final int CODE_SIZE = 18;
 
     private static final int COLOR_PANEL = 0xFFC6C6C6;
     private static final int COLOR_HIGHLIGHT = 0xFFFFFFFF;
@@ -56,6 +60,9 @@ public class FrequencyScreen extends Screen {
     private Button setButton;
     @Nullable
     private Button powerButton;
+    @Nullable
+    private ScrambleCode code;
+    private boolean codeTurned;
 
     public FrequencyScreen(RadioTarget target, Supplier<RadioState> view) {
         super(Component.translatable("screen.openchannel.frequency"));
@@ -85,6 +92,12 @@ public class FrequencyScreen extends Screen {
                     slotWidth, PRESET_HEIGHT, slot));
         }
 
+        for (int wheel = 0; wheel < ScrambleCode.WHEELS; wheel++) {
+            addRenderableWidget(new CodeWheel(left() + PANEL_WIDTH - 7 - (ScrambleCode.WHEELS - wheel) * CODE_SIZE,
+                    top() + CODE_TOP, wheel));
+        }
+        if (code == null) PacketDistributor.sendToServer(new RadioPayloads.AskCode(target));
+
         boolean placed = !(target instanceof RadioTarget.Carried);
         int buttons = placed ? 3 : 2;
         int buttonGap = 4;
@@ -101,6 +114,22 @@ public class FrequencyScreen extends Screen {
         addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), b -> onClose())
                 .bounds(left() + PANEL_WIDTH - 8 - buttonWidth, buttonY, buttonWidth, 20).build());
         updateButtons();
+    }
+
+    public void showCode(UUID radioId, ScrambleCode code) {
+        if (radioId.equals(target.radioId()) && !codeTurned) this.code = code;
+    }
+
+    private void sendCode() {
+        if (code == null || !codeTurned) return;
+        codeTurned = false;
+        PacketDistributor.sendToServer(new RadioPayloads.SetCode(target, code));
+    }
+
+    @Override
+    public void removed() {
+        sendCode();
+        super.removed();
     }
 
     private boolean inputValid() {
@@ -198,6 +227,8 @@ public class FrequencyScreen extends Screen {
                 BandPlan.DEFAULT.format(band.maximum()));
         graphics.drawString(font, info, centerX - font.width(info) / 2, y + DISPLAY_TOP + DISPLAY_HEIGHT + 4,
                 inputValid() ? COLOR_LABEL : COLOR_LABEL_INVALID, false);
+        graphics.drawString(font, Component.translatable("screen.openchannel.scrambler"), x + 8,
+                y + CODE_TOP + (CODE_SIZE - font.lineHeight) / 2 + 1, COLOR_LABEL, false);
     }
 
     @Override
@@ -207,6 +238,7 @@ public class FrequencyScreen extends Screen {
             return;
         }
         updateButtons();
+        sendCode();
     }
 
     @Override
@@ -237,6 +269,51 @@ public class FrequencyScreen extends Screen {
         g.fill(x, y, x + 1, y + h - 1, COLOR_SLOT_SHADOW);
         g.fill(x + 1, y + h - 1, x + w, y + h, COLOR_HIGHLIGHT);
         g.fill(x + w - 1, y + 1, x + w, y + h, COLOR_HIGHLIGHT);
+    }
+
+    private final class CodeWheel extends AbstractWidget {
+        private final int wheel;
+
+        CodeWheel(int x, int y, int wheel) {
+            super(x, y, CODE_SIZE, CODE_SIZE, Component.translatable("screen.openchannel.scrambler"));
+            this.wheel = wheel;
+            setTooltip(Tooltip.create(Component.translatable("screen.openchannel.scrambler_hint")));
+        }
+
+        private boolean turn(int steps) {
+            if (code == null || steps == 0) return false;
+            code = code.turned(wheel, steps);
+            codeTurned = true;
+            playDownSound(Minecraft.getInstance().getSoundManager());
+            return true;
+        }
+
+        @Override
+        protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+            drawRecessed(graphics, getX(), getY(), width, height);
+            if (isHovered()) graphics.fill(getX() + 1, getY() + 1, getX() + width - 1, getY() + height - 1, COLOR_SLOT_HOVER);
+            String text = code == null ? "-" : Integer.toString(code.digit(wheel));
+            graphics.drawString(font, text, getX() + (width - font.width(text)) / 2 + 1,
+                    getY() + (height - font.lineHeight) / 2 + 1,
+                    code == null || code.isNone() ? COLOR_PRESET_EMPTY : COLOR_DIGITS, code != null && !code.isNone());
+        }
+
+        @Override
+        public boolean mouseClicked(double mouseX, double mouseY, int button) {
+            if (!active || !visible || !isMouseOver(mouseX, mouseY)) return false;
+            return button == GLFW.GLFW_MOUSE_BUTTON_LEFT ? turn(1)
+                    : button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && turn(-1);
+        }
+
+        @Override
+        public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+            return isMouseOver(mouseX, mouseY) && turn((int) Math.signum(scrollY));
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+            defaultButtonNarrationText(output);
+        }
     }
 
     private final class PresetSlot extends AbstractWidget {

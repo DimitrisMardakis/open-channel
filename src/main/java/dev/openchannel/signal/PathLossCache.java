@@ -86,10 +86,11 @@ public final class PathLossCache implements LinkLosses {
         long tracedTick = Long.MIN_VALUE;
         long seenTick;
         volatile boolean changed;
+        float coverDb;
     }
 
     private record Work(Entry entry, ResourceKey<Level> dimension, Vec3 from, Vec3 to, Frequency frequency,
-                        float capDb) {}
+                        float capDb, float coverDb) {}
 
     private static final int URGENCY_LEVELS = 6;
     private static final int PRUNE_EVERY_TICKS = 20;
@@ -97,6 +98,7 @@ public final class PathLossCache implements LinkLosses {
     private final Map<UUID, Map<UUID, Entry>> entries = new ConcurrentHashMap<>();
     private final WaysOut waysOut = new WaysOut();
     private static final double COVER_SHARE = 0.1;
+    private static final float COVER_CHANGE_DB = 3f;
     private final Map<UUID, Cover> coverLoss = new ConcurrentHashMap<>();
     private final Map<UUID, Map<UUID, Entry>> entryLinks = new ConcurrentHashMap<>();
 
@@ -118,6 +120,7 @@ public final class PathLossCache implements LinkLosses {
     public void clear() {
         coverLoss.clear();
         entries.clear();
+        entryLinks.clear();
         waysOut.clear();
     }
 
@@ -131,8 +134,14 @@ public final class PathLossCache implements LinkLosses {
         double near = Math.max(settings.traceBlocks(), settings.coarseCellBlocks());
         double nearSquared = near * near;
         double coverNear = Math.max(near, settings.escape().blocks());
-        coverLoss.values().removeIf(cover -> cover.at().distanceToSqr(at) <= coverNear * coverNear);
-        for (Map<UUID, Entry> inner : entries.values()) {
+        coverLoss.replaceAll((id, cover) -> cover.at().distanceToSqr(at) <= coverNear * coverNear
+                ? cover.outdated() : cover);
+        markChanged(entries, at, nearSquared);
+        markChanged(entryLinks, at, nearSquared);
+    }
+
+    private static void markChanged(Map<UUID, Map<UUID, Entry>> links, Vec3 at, double nearSquared) {
+        for (Map<UUID, Entry> inner : links.values()) {
             for (Entry entry : inner.values()) {
                 if (!entry.changed && distanceToPathSquared(at, entry.first, entry.second) <= nearSquared) {
                     entry.changed = true;
@@ -160,9 +169,9 @@ public final class PathLossCache implements LinkLosses {
 
             reachable.clear();
             for (Antenna mast : relay.antennas()) {
-                if (!mast.mode().givesToRadio() && !mast.mode().takesFromRadio()) continue;
+                if (mast.role() == AntennaRole.NOTHING) continue;
                 if (snapshot.signal().quality(snapshot.signal()
-                        .marginDb(radio.position(), mast.tip(), -(mast.gainDb(radio.position(), snapshot.signal()) + radio.gainDb()))) <= 0f) continue;
+                        .marginDb(radio.position(), mast.tip(), -(mast.gainDb(radio.position(), snapshot.signal(), radio.frequency()) + radio.gainDb()))) <= 0f) continue;
                 reachable.add(mast);
             }
             if (reachable.size() > settings.mastsPerRadio()) {
@@ -170,6 +179,8 @@ public final class PathLossCache implements LinkLosses {
                 reachable.subList(settings.mastsPerRadio(), reachable.size()).clear();
             }
 
+            if (reachable.isEmpty()) continue;
+            float coverDb = coverLossDb(radio);
             Map<UUID, Entry> mine = entryLinks.computeIfAbsent(radio.id(), id -> new ConcurrentHashMap<>());
             for (Antenna mast : reachable) {
                 Entry entry = mine.computeIfAbsent(mast.id(), id -> new Entry());
@@ -179,12 +190,14 @@ public final class PathLossCache implements LinkLosses {
                 int urgency;
                 if (entry.tracedTick == Long.MIN_VALUE) urgency = 0;
                 else if (entry.changed || entry.first.distanceToSqr(radio.position()) >= moved * moved
+                        || Math.abs(coverDb - entry.coverDb) >= COVER_CHANGE_DB
                         || entry.frequency == null || !entry.frequency.equals(radio.frequency())) urgency = 2;
                 else if (tick - entry.tracedTick >= settings.maxAgeFor(apart)) urgency = 4;
                 else continue;
                 boolean active = isSpeaking(radio, speaking);
                 queue.get(active ? urgency : urgency + 1)
-                        .add(new Work(entry, radio.dimension(), radio.position(), mast.tip(), radio.frequency(), capDb));
+                        .add(new Work(entry, radio.dimension(), radio.position(), mast.tip(), radio.frequency(), capDb,
+                                coverDb));
             }
         }
     }
@@ -197,7 +210,7 @@ public final class PathLossCache implements LinkLosses {
         for (RadioDevice device : snapshot.byId().values()) {
             if (budget.exhausted()) break;
             Cover was = coverLoss.get(device.id());
-            if (was != null && tick - was.tick() < settings.escape().holdTicks()
+            if (was != null && !was.old() && tick - was.tick() < settings.escape().holdTicks()
                     && was.at().distanceToSqr(device.position()) < 1.0) {
                 continue;
             }
@@ -205,7 +218,7 @@ public final class PathLossCache implements LinkLosses {
             if (blocks == null) continue;
             Escape out = waysOut.at(blocks, materials, device.position(), device.position().add(0, 512, 0),
                     settings.escape(), capDb, budget, tick);
-            coverLoss.put(device.id(), new Cover(device.position(), out.lossDb(), tick));
+            coverLoss.put(device.id(), new Cover(device.position(), out.lossDb(), tick, false));
         }
     }
 
@@ -224,7 +237,11 @@ public final class PathLossCache implements LinkLosses {
         return cover == null ? 0f : cover.lossDb();
     }
 
-    private record Cover(Vec3 at, float lossDb, long tick) {}
+    private record Cover(Vec3 at, float lossDb, long tick, boolean old) {
+        Cover outdated() {
+            return new Cover(at, lossDb, tick, true);
+        }
+    }
 
     public Stats update(Snapshot snapshot, Function<ResourceKey<Level>, @Nullable BlockSource> worlds, BlockLoss materials,
                         Settings settings, Predicate<UUID> speaking, long tick) {
@@ -265,7 +282,7 @@ public final class PathLossCache implements LinkLosses {
                     boolean active = isSpeaking(a, speaking) || isSpeaking(b, speaking);
                     queue.get(active ? urgency : urgency + 1).add(new Work(entry, first.dimension(),
                             first.position(), second.position(), first.frequency(),
-                            (float) snapshot.signal().obstructionRangeDb() + 1f));
+                            (float) snapshot.signal().obstructionRangeDb() + 1f, 0f));
                 }
             }
         }
@@ -306,6 +323,7 @@ public final class PathLossCache implements LinkLosses {
                 entry.frequency = work.frequency();
                 entry.tracedTick = tick;
                 entry.lossDb = loss;
+                entry.coverDb = work.coverDb();
                 entry.changed = false;
                 traced++;
                 if (idle) idleUsed += budget.reads() - before;
@@ -394,7 +412,12 @@ public final class PathLossCache implements LinkLosses {
     }
 
     private void prune(long tick) {
-        entries.values().forEach(inner -> inner.values().removeIf(entry -> tick - entry.seenTick > PRUNE_EVERY_TICKS));
-        entries.values().removeIf(Map::isEmpty);
+        prune(entries, tick);
+        prune(entryLinks, tick);
+    }
+
+    private static void prune(Map<UUID, Map<UUID, Entry>> links, long tick) {
+        links.values().forEach(inner -> inner.values().removeIf(entry -> tick - entry.seenTick > PRUNE_EVERY_TICKS));
+        links.values().removeIf(Map::isEmpty);
     }
 }

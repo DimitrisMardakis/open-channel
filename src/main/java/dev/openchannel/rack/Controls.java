@@ -142,7 +142,7 @@ public final class Controls {
     public static Component describe(Found found, int bay) {
         if (found.control().link() instanceof WheelLink link) {
             return Component.translatable("message.openchannel.control_value", found.control().name(),
-                    Integer.toString(found.rack().wheelsOf(bay).digit(link.wheel())));
+                    found.rack().wheelsOf(bay).symbol(link.wheel()));
         }
         return describe(found.stack(), found.control());
     }

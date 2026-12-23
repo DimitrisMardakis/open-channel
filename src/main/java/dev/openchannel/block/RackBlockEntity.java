@@ -2,6 +2,8 @@ package dev.openchannel.block;
 
 import dev.openchannel.rack.modules.LandlineRack;
 import dev.openchannel.rack.modules.Scrambler;
+import dev.openchannel.rack.modules.Cipher;
+import dev.openchannel.rack.modules.Interceptor;
 import dev.openchannel.radio.ScrambleCode;
 import dev.openchannel.world.BlockAnchors;
 import dev.openchannel.cable.CableEnds;
@@ -97,6 +99,11 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
             rack.refreshPanels();
         }
         if (rack.leads() && rack.server() == null && rack.power.tick()) rack.setChanged();
+        if (level instanceof ServerLevel server && rack.powered()) {
+            for (int bay = 0; bay < RackBays.COUNT; bay++) {
+                if (Interceptor.isInterceptor(rack.modules[bay])) Interceptor.tick(server, rack, bay);
+            }
+        }
     }
 
     @Nullable
@@ -160,7 +167,7 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
         boolean any = false;
         ScrambleCode[] codes = noCodes();
         for (int bay = 0; bay < RackBays.COUNT; bay++) {
-            if (!Scrambler.isScrambler(modules[bay])) continue;
+            if (!Scrambler.isScrambler(modules[bay]) && !Cipher.isCipher(modules[bay])) continue;
             any = true;
             codes[bay] = Scrambler.codeOf(server.getServer(), modules[bay]);
         }
@@ -173,7 +180,8 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
             if (!readers.containsKey(player) && !readable(server, player)) continue;
             ScrambleCode[] seen = readers.put(player, codes);
             for (int bay = 0; bay < RackBays.COUNT; bay++) {
-                if (!Scrambler.isScrambler(modules[bay]) || seen != null && seen[bay].equals(codes[bay])) continue;
+                if ((!Scrambler.isScrambler(modules[bay]) && !Cipher.isCipher(modules[bay]))
+                        || seen != null && seen[bay].equals(codes[bay])) continue;
                 PacketDistributor.sendToPlayer(player, new WheelsPayload(worldPosition, bay, codes[bay]));
             }
         }
@@ -414,7 +422,17 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
 
     @Override
     public double requestedWatts() {
-        return leads() && server() == null ? OpenChannelConfig.rackWatts(group().billed()) : 0;
+        if (!(leads() && server() == null)) return 0;
+        double modules = 0;
+        if (level != null) {
+            for (BlockPos at : group().racks()) {
+                if (!(level.getBlockEntity(at) instanceof RackBlockEntity rack)) continue;
+                for (ItemStack stack : rack.modules()) {
+                    if (stack.getItem() instanceof RackModuleItem module) modules += module.behaviour().watts();
+                }
+            }
+        }
+        return OpenChannelConfig.rackWatts(group().billed()) + modules;
     }
 
     @Override

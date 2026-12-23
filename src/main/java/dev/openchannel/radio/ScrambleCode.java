@@ -1,30 +1,127 @@
 package dev.openchannel.radio;
 
 import io.netty.buffer.ByteBuf;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
-public record ScrambleCode(int value) {
+public record ScrambleCode(int value, int tier, @Nullable UUID key, List<ScrambleCode> chain) {
+    public static final int SCRAMBLER = 1;
+    public static final int CIPHER = 2;
+    public static final int RSA = 3;
+    public static final int CHAIN = 4;
     public static final int WHEELS = 4;
+    public static final int CIPHER_WHEELS = 5;
     public static final int DIGITS = 10;
+    public static final int LETTERS = 26;
     public static final int MOST = 9999;
-    public static final ScrambleCode NONE = new ScrambleCode(0);
-    public static final StreamCodec<ByteBuf, ScrambleCode> STREAM_CODEC =
-            ByteBufCodecs.VAR_INT.map(sent -> new ScrambleCode(Math.clamp(sent, 0, MOST)), ScrambleCode::value);
+    public static final int CIPHER_MOST = 11_881_375;
+    public static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    public static final ScrambleCode NONE = new ScrambleCode(0, SCRAMBLER, null);
+    public static final StreamCodec<ByteBuf, ScrambleCode> STREAM_CODEC = StreamCodec.of(
+            ScrambleCode::write, ScrambleCode::read);
+
+    public ScrambleCode(int value) {
+        this(value, SCRAMBLER, null);
+    }
+
+    public ScrambleCode(int value, int tier, @Nullable UUID key) {
+        this(value, tier, key, List.of());
+    }
 
     public ScrambleCode {
-        if (value < 0 || value > MOST) throw new IllegalArgumentException("Not a code of " + WHEELS + " wheels");
+        chain = chain == null ? List.of() : List.copyOf(chain);
+        if (tier != SCRAMBLER && tier != CIPHER && tier != RSA && tier != CHAIN) {
+            throw new IllegalArgumentException("Unknown scrambler tier: " + tier);
+        }
+        if (tier == CHAIN) {
+            if (value != 0 || key != null || chain.isEmpty() || chain.size() > 64) {
+                throw new IllegalArgumentException("A chain needs one to sixty-four codes");
+            }
+        } else if (!chain.isEmpty()) {
+            throw new IllegalArgumentException("Only a chain can carry more codes");
+        } else if (tier == RSA) {
+            if (value != 0 || key == null) throw new IllegalArgumentException("An RSA key needs a key id");
+        } else if (value < 0 || value > most(tier)) {
+            throw new IllegalArgumentException("Not a code of " + wheels(tier) + " wheels");
+        }
+    }
+
+    public static ScrambleCode scrambler(int value) {
+        return new ScrambleCode(value, SCRAMBLER, null);
+    }
+
+    public static ScrambleCode cipher(int value) {
+        return new ScrambleCode(value, CIPHER, null);
+    }
+
+    public static ScrambleCode rsa(UUID key) {
+        return new ScrambleCode(0, RSA, key);
+    }
+
+    public static ScrambleCode chained(List<ScrambleCode> codes) {
+        if (codes.isEmpty()) return NONE;
+        if (codes.size() == 1) return codes.getFirst();
+        return new ScrambleCode(0, CHAIN, null, codes);
+    }
+
+    public static int wheels(int tier) {
+        return tier == CIPHER ? CIPHER_WHEELS : tier == SCRAMBLER ? WHEELS : 0;
+    }
+
+    public static int most(int tier) {
+        return tier == CIPHER ? CIPHER_MOST : tier == SCRAMBLER ? MOST : 0;
+    }
+
+    public static int radix(int tier) {
+        return tier == CIPHER ? LETTERS : tier == SCRAMBLER ? DIGITS : 0;
+    }
+
+    public int radix() {
+        return radix(tier);
+    }
+
+    public int wheels() {
+        return wheels(tier);
+    }
+
+    public boolean isRsa() {
+        return tier == RSA;
+    }
+
+    public boolean isChain() {
+        return tier == CHAIN;
     }
 
     public boolean isNone() {
-        return value == 0;
+        return tier != RSA && tier != CHAIN && value == 0;
     }
 
     public boolean opens(ScrambleCode sound) {
-        return sound.isNone() || sound.equals(this);
+        if (sound.isChain()) {
+            if (sound.chain().size() == 1) return opens(sound.chain().getFirst());
+            if (isChain()) {
+                if (chain.size() != sound.chain().size()) return false;
+                for (int i = 0; i < chain.size(); i++) {
+                    if (!chain.get(i).opens(sound.chain().get(i))) return false;
+                }
+                return true;
+            }
+            return false;
+        }
+        if (isChain()) {
+            if (chain.size() == 1) return chain.getFirst().opens(sound);
+            return false;
+        }
+        if (sound.isNone()) return true;
+        if (tier != sound.tier) return false;
+        return tier == RSA ? key.equals(sound.key) : value == sound.value;
     }
 
     public ScrambleCode unlock(ScrambleCode sound) {
@@ -36,6 +133,10 @@ public record ScrambleCode(int value) {
     }
 
     public static ScrambleCode unlockAll(List<ScrambleCode> codes, ScrambleCode sound) {
+        if (sound.isChain()) {
+            ScrambleCode keys = chained(codes);
+            return keys.opens(sound) ? NONE : sound;
+        }
         for (ScrambleCode code : codes) sound = code.unlock(sound);
         return sound;
     }
@@ -46,26 +147,66 @@ public record ScrambleCode(int value) {
     }
 
     public int digit(int wheel) {
-        return value / place(wheel) % DIGITS;
+        if (tier == RSA) return 0;
+        return value / place(wheel) % radix();
     }
 
     public ScrambleCode turned(int wheel, int steps) {
-        int was = digit(wheel), now = Math.floorMod(was + steps % DIGITS, DIGITS);
-        return new ScrambleCode(value + (now - was) * place(wheel));
+        if (tier == RSA || wheel < 0 || wheel >= wheels()) return this;
+        int radix = radix();
+        int was = digit(wheel), now = Math.floorMod(was + steps % radix, radix);
+        return new ScrambleCode(value + (now - was) * place(wheel), tier, null);
     }
 
-    private static int place(int wheel) {
+    private int place(int wheel) {
         int place = 1;
-        for (int i = wheel; i < WHEELS - 1; i++) place *= DIGITS;
+        for (int i = wheel; i < wheels() - 1; i++) place *= radix();
         return place;
     }
 
+    public String symbol(int wheel) {
+        int digit = digit(wheel);
+        if (tier == CIPHER) return String.valueOf(ALPHABET.charAt(digit));
+        return Integer.toString(digit);
+    }
+
     public String digits() {
-        return String.format(Locale.ROOT, "%0" + WHEELS + "d", value);
+        if (tier == RSA) return "RSA";
+        if (tier == CHAIN) return "CHAIN";
+        if (tier == CIPHER) {
+            StringBuilder text = new StringBuilder(wheels());
+            for (int wheel = 0; wheel < wheels(); wheel++) text.append(symbol(wheel));
+            return text.toString();
+        }
+        return String.format(Locale.ROOT, "%0" + wheels() + "d", value);
     }
 
     @Override
     public String toString() {
         return isNone() ? "ScrambleCode[off]" : "ScrambleCode[set]";
+    }
+
+    private static void write(ByteBuf buffer, ScrambleCode code) {
+        buffer.writeByte(code.tier);
+        if (code.tier == RSA) {
+            UUIDUtil.STREAM_CODEC.encode(buffer, code.key);
+        } else if (code.tier == CHAIN) {
+            ByteBufCodecs.VAR_INT.encode(buffer, code.chain.size());
+            for (ScrambleCode one : code.chain) write(buffer, one);
+        } else {
+            ByteBufCodecs.VAR_INT.encode(buffer, code.value);
+        }
+    }
+
+    private static ScrambleCode read(ByteBuf buffer) {
+        int tier = buffer.readUnsignedByte();
+        if (tier == RSA) return rsa(UUIDUtil.STREAM_CODEC.decode(buffer));
+        if (tier == CHAIN) {
+            int count = ByteBufCodecs.VAR_INT.decode(buffer);
+            List<ScrambleCode> codes = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) codes.add(read(buffer));
+            return chained(codes);
+        }
+        return new ScrambleCode(ByteBufCodecs.VAR_INT.decode(buffer), tier, null);
     }
 }

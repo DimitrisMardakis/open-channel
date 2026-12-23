@@ -14,7 +14,7 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, List<Co
                               List<Lamp> lamps, List<Display> displays, List<Gauge> gauges,
                               @Nullable ModulePanel panel,
                               @Nullable PortFunction signal, @Nullable AudioFunction audio, CompoundTag defaults,
-                              boolean chained) {
+                              boolean chained, double watts, double losslessRange) {
     public static final ModuleBehaviour NONE = builder().build();
 
     public ModuleBehaviour {
@@ -127,11 +127,23 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, List<Co
         private AudioFunction audio;
         private final CompoundTag defaults = new CompoundTag();
         private boolean chained = true;
+        private double watts;
+        private double losslessRange;
 
         private Builder() {}
 
         public Builder unchained() {
             this.chained = false;
+            return this;
+        }
+
+        public Builder watts(double watts) {
+            this.watts = Math.max(0.0, watts);
+            return this;
+        }
+
+        public Builder losslessRange(double range) {
+            this.losslessRange = Math.clamp(range, 0.0, 1.0);
             return this;
         }
 
@@ -287,7 +299,7 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, List<Co
                 };
             }
             return new ModuleBehaviour(inputs, outputs, ports, controls, lamps, displays, gauges, panel, routed, audio,
-                    defaults, chained);
+                    defaults, chained, watts, losslessRange);
         }
     }
 }

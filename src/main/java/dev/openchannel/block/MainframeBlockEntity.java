@@ -116,7 +116,16 @@ public class MainframeBlockEntity extends BlockEntity implements ACDevice {
 
     @Override
     public double requestedWatts() {
-        return OpenChannelConfig.mainframeWatts(Math.max(0, racks) + wiredRacks + joinedRacks()) + antennaWatts;
+        double modules = level instanceof ServerLevel server
+                ? RackModuleStore.of(server).moduleWatts(MainframeBlock.siteIdAt(server.dimension(), worldPosition))
+                : 0;
+        double antennaPower = antennaWatts;
+        if (level instanceof ServerLevel server) {
+            UUID site = MainframeBlock.siteIdAt(server.dimension(), worldPosition);
+            if (RackModuleStore.of(server).hasActiveRsa(site)) antennaPower *= 2.0;
+        }
+        return OpenChannelConfig.mainframeWatts(Math.max(0, racks) + wiredRacks + joinedRacks())
+                + antennaPower + modules;
     }
 
     @Override

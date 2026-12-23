@@ -8,10 +8,14 @@ import dev.openchannel.rack.Controls;
 import dev.openchannel.rack.RackBays;
 import dev.openchannel.rack.RackFace;
 import dev.openchannel.rack.WheelLink;
+import dev.openchannel.radio.ScrambleCode;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import software.bernie.geckolib.renderer.GeoObjectRenderer;
@@ -26,8 +30,9 @@ final class ControlRenderer {
     private record Slot(int bay, int control) {}
 
     private static final Map<RackBlockEntity, Map<Slot, ControlAnimatable>> SHOWN = new WeakHashMap<>();
-    private static final Map<Control.Kind, GeoObjectRenderer<ControlAnimatable>> BY_KIND =
-            new EnumMap<>(Control.Kind.class);
+    private record ModelKey(Control.Kind kind, boolean letters) {}
+
+    private static final Map<ModelKey, GeoObjectRenderer<ControlAnimatable>> BY_KIND = new java.util.HashMap<>();
 
     private ControlRenderer() {}
 
@@ -37,14 +42,40 @@ final class ControlRenderer {
         for (int i = 0; i < controls.size(); i++) {
             Control control = controls.get(i);
             ControlAnimatable shown = shownAt(rack, new Slot(start, i), control);
-            if (control.link() instanceof WheelLink link) shown.show(rack.wheelsOf(start).digit(link.wheel()));
+            WheelLink wheel = control.link() instanceof WheelLink link ? link : null;
+            if (wheel != null) shown.show(rack.wheelsOf(start).digit(wheel.wheel()));
             else if (control.kind() == Control.Kind.SWITCH || control.turns()) shown.show(Controls.valueOf(stack, control));
             pose.pushPose();
             moveTo(pose, at, facing, start, control.u(), control.v());
-            BY_KIND.computeIfAbsent(control.kind(), kind -> new GeoObjectRenderer<>(new ControlModel(kind)))
+            boolean letters = wheel != null && wheel.notches() == ScrambleCode.LETTERS;
+            BY_KIND.computeIfAbsent(new ModelKey(control.kind(), letters),
+                            key -> new GeoObjectRenderer<>(new ControlModel(key.kind(), key.letters())))
                     .render(pose, shown, buffers, null, null, light, partialTick);
             pose.popPose();
+            if (letters) drawLetter(rack, facing, start, control, wheel, pose, buffers);
         }
+    }
+
+    private static void drawLetter(RackBlockEntity rack, Direction facing, int start, Control control,
+                                   WheelLink wheel, PoseStack pose, MultiBufferSource buffers) {
+        ScrambleCode code = rack.wheelsOf(start);
+        if (code == null) return;
+        String symbol = code.symbol(wheel.wheel());
+        Font font = Minecraft.getInstance().font;
+        int wide = font.width(symbol);
+        pose.pushPose();
+        toPanelFace(pose, rack.getBlockPos(), facing, start, control.u(), control.v());
+        float scale = 1.35f / 7f * (float) RackFace.PIXEL;
+        pose.scale(scale, -scale, scale);
+        font.drawInBatch(Component.literal(symbol).getVisualOrderText(), -wide / 2f, -3.5f, 0xFFFFFFFF,
+                false, pose.last().pose(), buffers, Font.DisplayMode.POLYGON_OFFSET, 0, LightTexture.FULL_BRIGHT);
+        pose.popPose();
+    }
+
+    private static void toPanelFace(PoseStack pose, BlockPos at, Direction facing, int start, float u, float v) {
+        Vec3 center = RackFace.point(at, facing, u, RackBays.PIXELS * start + v, 0.2 * RackFace.PIXEL);
+        pose.translate(center.x - at.getX(), center.y - at.getY(), center.z - at.getZ());
+        pose.mulPose(Axis.YP.rotationDegrees(-facing.toYRot()));
     }
 
     static void moveTo(PoseStack pose, BlockPos rack, Direction facing, int start, float u, float v) {

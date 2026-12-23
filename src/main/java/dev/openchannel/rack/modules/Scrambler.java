@@ -42,6 +42,8 @@ public final class Scrambler {
 
     public static ModuleBehaviour behaviour() {
         ModuleBehaviour.Builder panel = ModuleBehaviour.builder();
+        panel.jack("Audio In", 2.5f, 2f, 0, 1);
+        panel.jack("Audio Out", 13.5f, 2f, 1, 0);
         for (int wheel = 0; wheel < ScrambleCode.WHEELS; wheel++) {
             panel.wheel("Code " + (wheel + 1), FIRST_WHEEL + wheel * WHEEL_SPACING, 2f, new Wheel(wheel));
         }
@@ -50,6 +52,7 @@ public final class Scrambler {
                 .status(Scrambler::statusOf)
                 .routing((port, in, config, out) -> {})
                 .unchained()
+                .watts(10.0)
                 .build();
     }
 
@@ -86,14 +89,19 @@ public final class Scrambler {
         if (level == null) return List.of();
         List<ScrambleCode> codes = new ArrayList<>();
         for (ItemStack stack : modules) {
-            if (!isScrambler(stack)) continue;
+            if (Interceptor.isInterceptor(stack)) {
+                ScrambleCode code = Interceptor.crackedCode(level.getServer(), stack);
+                if (code != null) codes.add(code);
+                continue;
+            }
+            if (!isScrambler(stack) && !Cipher.isCipher(stack) && !Rsa.isRsa(stack)) continue;
             ScrambleCode code = codeOf(level.getServer(), stack);
             if (!code.isNone()) codes.add(code);
         }
         return codes;
     }
 
-    private static int statusOf(ServerLevel level, ModuleNode.Id id, ItemStack stack) {
+    public static int statusOf(ServerLevel level, ModuleNode.Id id, ItemStack stack) {
         ScrambleCode code = codeOf(level.getServer(), stack);
         if (code.isNone()) return Lamp.WORKING;
         RackModuleStore.SoundLine line = RackModuleStore.of(level).soundInto(id);
@@ -113,7 +121,7 @@ public final class Scrambler {
     }
 
     @Nullable
-    private static ScrambleCode heardBy(ServerLevel level, ModuleNode.Id receiver) {
+    public static ScrambleCode heardBy(ServerLevel level, ModuleNode.Id receiver) {
         RackModuleStore store = RackModuleStore.of(level);
         ItemStack stack = store.moduleAt(receiver);
         UUID site = store.siteOf(receiver.rack());

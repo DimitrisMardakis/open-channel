@@ -19,7 +19,7 @@ public final class ModCreativeTabs {
                     .withTabsBefore(CreativeModeTabs.TOOLS_AND_UTILITIES)
                     .icon(() -> ModItems.HANDHELD_RADIO.get().getDefaultInstance())
                     .displayItems((parameters, output) -> {
-                        output.accept(ModItems.HANDHELD_RADIO.get());
+        output.accept(ModItems.HANDHELD_RADIO.get());
                         output.accept(ModBlocks.RADIO_ITEM.get());
                         output.accept(ModBlocks.ANTENNA_BASE_ITEM.get());
                         output.accept(ModBlocks.MAINFRAME_ITEM.get());
@@ -36,6 +36,7 @@ public final class ModCreativeTabs {
                         output.accept(ModItems.TEST_CABLE_SHIELDED.get());
                         output.accept(ModItems.TEST_CABLE_HARDLINE.get());
                         output.accept(ModItems.PATCH_CABLE.get());
+                        output.accept(ModItems.RSA_KEY_CARD.get());
                         output.accept(ModBlocks.CABLE_ANCHOR_ITEM.get());
                         output.accept(ModBlocks.DRAFTING_TABLE_ITEM.get());
                         ModItems.RACK_MODULES.forEach(module -> output.accept(module.get()));

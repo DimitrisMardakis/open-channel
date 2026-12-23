@@ -12,6 +12,7 @@ was lowkey built for the portolan modpack but we decided it was good enough to b
 
 ## Radios
 - **Handheld radios** to talk and listen on any frequency, works directly from within the inventory and heard by the holder.
+- Handheld and placed-radio code screens have Scrambler, Cipher and RSA modes. The radio stores one mode at a time.
 - **Private talk:** set the same four-digit scrambler code on two radios and only they understand each other. Everybody else on the frequency hears garble.
 - **Radio block** that plays whatever is on their frequency to everyone nearby as a source, based on proximity. 
 
@@ -29,21 +30,23 @@ A handheld radio can reach so far until it falls off completely. Build antennas 
   - **Nothing connected**, or everything switched off, and the tower does nothing.
 - **Sector panels** aim a tower's FM signal in one direction, with adjustable swing and tilt. They are stronger ahead and much weaker behind. Hang them on the side of the top 4 blocks that count. A tower with panels doesn't need a dipole, and four panels around it are about the same as one dipole. They only work on 88 to 108 MHz.
 - **FM needs a dipole or a panel:** put an FM dipole on top of the tower for 88 to 108 MHz, or hang sector panels on it, with cable all the way down to the base. Any cable works, a better one loses less. AM and the other bands don't need one.
-- **Drafting table:** plan towers before you build them. It shows a contour map of the land that has been explored. Put down pins, pick the antenna, frequency, height and cable, and see which towers would reach each other, with how many dB to spare and what ground is in the way. It is an estimate and doesn't know about buildings.
+- **Drafting table:** plan towers before you build them. It shows a contour map of the land that has been explored, plus live markers for placed antennas, radio stations and placed radios. Put down pins, pick the antenna, frequency, height and cable, and see which towers would reach each other, with how many dB to spare and what ground is in the way. It is an estimate and doesn't know about buildings.
 - **Equipment racks and a mainframe** tie each site's equipment together. The mainframe touches one rack, and every rack joined to that one by touching or by patch cable belongs to the site. The controls are on the front of a rack and the cable ports on the back, so leave room behind it.
 
 ## Radio stations
 Run your own station and broadcast music across the network.
 - **A station block** connects to a site's mainframe and goes on air through a patch cable to a transmitter, on the transmitter's frequency. Switch the transmitter off and the station goes silent.
 - **Several transmitters at once:** cable the station into a splitter's `In` and the outputs into up to 4 transmitters, for example one on FM and one on AM, on one tower or on several. An effect after the splitter only changes that output. The station's screen shows every frequency, hover over one to see where it goes and what is wrong.
-- **Scrambler:** a module between the station and the transmitter. Only radios with the same code hear the station. Behind a receiver it opens a scrambled signal again.
+- **Scrambler:** a module between the station and the transmitter. Only radios with the same code hear the station. Scrambler applies a strong but simple reversible transform to the actual audio. A Cipher applies a harder keyed permutation with five-letter codes, and RSA uses a key card plus key-derived audio encryption. Behind a receiver these modules open a scrambled signal again. Multiple rack encryption modules can be chained, and their order matters.
+- **Range audio processors:** Compander, Noise Blanker and DSP modules in the audio line make a link lossless within 10%, 20% or 50% of its total range.
 - **Playlists** from audio files with audio controls (Next/Previous, Loop modes, Shuffle).
+- **Autoplay:** turning an on-air station on with no source picks the first available file or link; picking a source while on air starts it.
 - **Internet streams:** add links to online radio streams and audio to listen directly within the game.
   
 ## Signals that follow the world
 Your location matters. Various geological features affect signals differently.
 - **Terrain:** hills and mountains block signals, and the ground the wave travels over is taken into account.
-- **Buildings and materials:** stone, wood, glass, water and metal each block a different amount, and how much depends on the frequency. A metal box made from blocks of iron works as a Faraday cage.
+- **Buildings and materials:** stone, wood, glass, water and metal each block a different amount, and how much depends on the frequency. Water defaults to 4 dB per block at 100 MHz. A metal box made from blocks of iron works as a Faraday cage.
 - **Reflections and multipath:** signals will bounce off the ground and buildings, reaching places a straight line can't.
 - **Indoors vs. outdoors:** being in a building matters and how many paths of escape to open air play a role to signal quality.
 - **Static:** signals get weaker progressivelly, adding hiss and break up instead of cutting out at once.

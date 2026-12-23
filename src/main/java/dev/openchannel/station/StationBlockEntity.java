@@ -208,6 +208,11 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
     public void apply(String name, Frequency frequency, String source, boolean on) {
         boolean wasOn = this.on;
         String was = this.source;
+        if (on && source.isBlank() && !wasOn && level instanceof ServerLevel server) {
+            java.util.List<String> choices = StationStore.of(server.getServer())
+                    .entries(StationClips.availableRecently());
+            if (!choices.isEmpty()) source = choices.getFirst();
+        }
         this.name = name.length() > Station.NAME_LIMIT ? name.substring(0, Station.NAME_LIMIT) : name;
         this.frequency = frequency;
         this.source = source.length() > Station.SOURCE_LIMIT ? source.substring(0, Station.SOURCE_LIMIT) : source;
@@ -218,7 +223,7 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
         } else if (!wasOn) {
             playback = Playback.runningFrom(0, now);
         } else if (!this.source.equals(was)) {
-            playback = playback.running() ? Playback.runningFrom(0, now) : Playback.AT_START;
+            playback = Playback.runningFrom(0, now);
         }
         setChanged();
         if (level != null && !level.isClientSide) {

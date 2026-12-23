@@ -1,6 +1,7 @@
 package dev.openchannel.radio;
 
 import dev.openchannel.block.RadioBlockEntity;
+import dev.openchannel.item.RsaKeyCardItem;
 import dev.openchannel.registry.ModDataComponents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.player.Player;
@@ -13,7 +14,7 @@ public final class RadioCommands {
     public static final int MAX_STEPS = 10_000;
     public static final double PLACED_REACH_ALLOWANCE = 4.0;
 
-    public enum Result { OK, RADIO_NOT_FOUND, TOO_FAR, OUT_OF_BAND, INVALID, NO_PRESETS }
+    public enum Result { OK, RADIO_NOT_FOUND, TOO_FAR, OUT_OF_BAND, INVALID, NO_PRESETS, NO_RSA_KEY }
 
     private record Lookup(Optional<RadioState> radio, Result failure) {
         static Lookup found(RadioState radio) {
@@ -106,6 +107,29 @@ public final class RadioCommands {
         MinecraftServer server = player.level().getServer();
         if (server == null) return Optional.empty();
         return find(player, target).radio().map(radio -> ScrambleSeal.of(server).open(radio.sealedCode()));
+    }
+
+    public static Result loadRsaKey(Player player, RadioTarget target) {
+        Lookup lookup = find(player, target);
+        if (lookup.radio().isEmpty()) return lookup.failure();
+        ItemStack carried = player.containerMenu.getCarried();
+        if (carried.getItem() instanceof RsaKeyCardItem && RsaKeyCardItem.hasKey(carried)) {
+            lookup.radio().get().setSealedCode(RsaKeyCardItem.keyOf(carried));
+            return Result.OK;
+        }
+        ItemStack offhand = player.getOffhandItem();
+        if (offhand.getItem() instanceof RsaKeyCardItem && RsaKeyCardItem.hasKey(offhand)) {
+            lookup.radio().get().setSealedCode(RsaKeyCardItem.keyOf(offhand));
+            return Result.OK;
+        }
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
+            if (stack.getItem() instanceof RsaKeyCardItem && RsaKeyCardItem.hasKey(stack)) {
+                lookup.radio().get().setSealedCode(RsaKeyCardItem.keyOf(stack));
+                return Result.OK;
+            }
+        }
+        return Result.NO_RSA_KEY;
     }
 
     public static Result setPower(Player player, RadioTarget target, boolean on) {

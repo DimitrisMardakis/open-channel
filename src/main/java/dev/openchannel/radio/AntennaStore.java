@@ -408,20 +408,30 @@ public final class AntennaStore extends SavedData {
         Map<BlockPos, AntennaRole> roles = RackModuleStore.of(level).roles();
         List<Antenna> out = new ArrayList<>(byPos.size());
         for (Entry entry : byPos.values()) {
-            BlockPos at = entry.at();
-            if (unpowered.contains(at)) continue;
-            Vec3 foot = anchor.worldPosition(level, at);
-            if (foot == null) continue;
-            Vec3 top = anchor.worldPosition(level, at.above(entry.mastBlocks()));
-            if (top == null) continue;
-            out.add(new Antenna(entry.id(), level.dimension(), entry.name(), roleOf(roles, entry), foot, top,
-                    entry.mastBlocks(),
-                    entry.diplexed() || entry.duplexed() ? Set.copyOf(bandsAt(at)) : Set.of(), Set.of(), true, entry.feeder(),
-                    entry.cabled(), entry.duplexed(), panelsOf(entry, level, anchor, foot, top), entry.match(),
-                    entry.diplexed(), entry.fmDipole(), tuningOf(entry), branchesAt(at),
-                    combinedAt(at)));
+            if (unpowered.contains(entry.at())) continue;
+            Antenna antenna = standing(level, anchor, entry, roleOf(roles, entry));
+            if (antenna != null) out.add(antenna);
         }
         return withinCapacity(level, out);
+    }
+
+    @Nullable
+    public Antenna antennaAt(ServerLevel level, BlockPos base) {
+        Entry entry = byPos.get(base);
+        return entry == null ? null : standing(level, BlockAnchors.current(), entry, AntennaRole.NOTHING);
+    }
+
+    @Nullable
+    private Antenna standing(ServerLevel level, BlockAnchor anchor, Entry entry, AntennaRole role) {
+        BlockPos at = entry.at();
+        Vec3 foot = anchor.worldPosition(level, at);
+        if (foot == null) return null;
+        Vec3 top = anchor.worldPosition(level, at.above(entry.mastBlocks()));
+        if (top == null) return null;
+        return new Antenna(entry.id(), level.dimension(), entry.name(), role, foot, top, entry.mastBlocks(),
+                entry.diplexed() || entry.duplexed() ? Set.copyOf(bandsAt(at)) : Set.of(), Set.of(), true, entry.feeder(),
+                entry.cabled(), entry.duplexed(), panelsOf(entry, level, anchor, foot, top), entry.match(),
+                entry.diplexed(), entry.fmDipole(), tuningOf(entry), branchesAt(at), combinedAt(at));
     }
 
     public List<UUID> ids() {

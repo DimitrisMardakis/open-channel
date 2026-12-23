@@ -6,8 +6,10 @@ import dev.openchannel.block.AntennaMast;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.FrequencyBand;
 import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.BlockSource;
 import dev.openchannel.signal.Feeder;
 import dev.openchannel.signal.PanelPattern;
+import dev.openchannel.signal.TerrainProfile;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -23,7 +25,7 @@ import java.util.Set;
 import java.util.UUID;
 
 public record DraftPin(UUID id, String name, int x, int z, DraftAntenna antenna, Frequency frequency, int height,
-                       int aim, Feeder cable) {
+                       int aim, Feeder cable) implements DraftSpot {
     public static final int NAME_LIMIT = 24;
     public static final int AIMS = (int) Math.round(360.0 / PanelPattern.STEP_DEGREES);
     public static final List<Feeder> CABLES = List.of(Feeder.THIN, Feeder.SHIELDED, Feeder.HARDLINE);
@@ -130,6 +132,18 @@ public record DraftPin(UUID id, String name, int x, int z, DraftAntenna antenna,
 
     public DraftPin with(Feeder cable) {
         return new DraftPin(id, name, x, z, antenna, frequency, height, aim, cable);
+    }
+
+    @Override
+    public List<Frequency> sends() {
+        return List.of(frequency);
+    }
+
+    @Override
+    public Antenna standing(ResourceKey<Level> dimension, BlockSource ground) {
+        int height = ground.surface(x, z);
+        return standingOn(dimension, height == BlockSource.UNKNOWN || height == BlockSource.NO_SURFACE
+                ? TerrainProfile.UNKNOWN_GROUND_Y : height);
     }
 
     public Antenna standingOn(ResourceKey<Level> dimension, int ground) {

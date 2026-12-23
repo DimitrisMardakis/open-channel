@@ -7,8 +7,12 @@ import dev.openchannel.draft.DraftLink;
 import dev.openchannel.draft.DraftLive;
 import dev.openchannel.draft.DraftPayloads;
 import dev.openchannel.draft.DraftPin;
+import dev.openchannel.draft.DraftReach;
+import dev.openchannel.draft.DraftSpot;
+import dev.openchannel.draft.DraftTower;
 import dev.openchannel.draft.DraftingTableBlockEntity;
 import dev.openchannel.radio.Frequency;
+import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.AntennaMatching;
 import dev.openchannel.signal.AntennaSize;
 import dev.openchannel.signal.BlockSource;
@@ -28,17 +32,21 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 public class DraftScreen extends Screen {
     private static final int MOST_WIDTH = 640;
@@ -58,6 +66,7 @@ public class DraftScreen extends Screen {
     private static final int GRID_ROOM = 64;
     private static final int LABEL_ROOM = 60;
     private static final int BEAM = 26;
+    private static final int HEARING_WIDTH = 120;
     private static final double GRAB = 9;
     private static final double DRAG_SLACK = 2;
     private static final long KEEP_MINE_MILLIS = 1_500;
@@ -83,22 +92,25 @@ public class DraftScreen extends Screen {
 
     private record Pair(UUID a, UUID b) {}
 
-    private record Known(DraftPin a, DraftPin b, int revision, DraftLink link) {}
+    private record Known(DraftSpot a, DraftSpot b, int revision, DraftLink link) {}
 
     private record Drawn(Component text, int x, int y, int colour) {}
 
     private record LastView(BlockPos at, double x, double z, int zoom) {}
 
     @Nullable private static LastView lastView;
+    private static boolean showHearing = true;
 
     private final BlockPos at;
     private final DraftGround ground = new DraftGround();
     private final DraftPaper paper = new DraftPaper();
+    private final DraftHearing hearing = new DraftHearing();
     private final Map<UUID, Long> edited = new HashMap<>();
     private final Map<UUID, Long> removed = new HashMap<>();
     private final Map<UUID, DraftPin> unsent = new java.util.LinkedHashMap<>();
     private final Map<Pair, Known> known = new HashMap<>();
     private List<DraftPin> pins = new ArrayList<>();
+    private List<DraftTower> towers = List.of();
     private List<DraftPin> served;
     private List<DraftLive> live = new ArrayList<>();
     private int nextPair;
@@ -141,6 +153,11 @@ public class DraftScreen extends Screen {
         DraftPayloads.groundShown = sheet -> {
             if (Minecraft.getInstance().screen instanceof DraftScreen open) open.ground.receive(sheet);
         };
+        DraftPayloads.towersShown = shown -> {
+            if (!(Minecraft.getInstance().screen instanceof DraftScreen open) || !open.at.equals(shown.at())) return;
+            open.towers = shown.towers();
+            if (open.picked != null && open.spot(open.picked) == null) open.pick(null);
+        };
     }
 
     private static void show(DraftPayloads.Plan plan) {
@@ -165,7 +182,7 @@ public class DraftScreen extends Screen {
         }
         for (DraftPin pin : pins) if (mine.containsKey(pin.id()) && edited.containsKey(pin.id())) merged.add(pin);
         pins = merged;
-        if (picked != null && find(picked) == null) pick(null);
+        if (picked != null && spot(picked) == null) pick(null);
         else fill(false);
     }
 
@@ -230,9 +247,13 @@ public class DraftScreen extends Screen {
         rangeButton = addRenderableWidget(Button.builder(Component.empty(), b -> {
             handheldRange = !handheldRange;
             updateRangeButton();
-        }).bounds(left + panelWidth / 2 - 65, top + 1, 130, 16)
+        }).bounds(left + panelWidth / 2 - 75, top + 1, 130, 16)
                 .tooltip(tip("draft_handheld_range_hint")).build());
         updateRangeButton();
+        addRenderableWidget(Button.builder(hearingText(), b -> {
+            showHearing = !showHearing;
+            b.setMessage(hearingText());
+        }).bounds(mapX + mapWidth + 1 - HEARING_WIDTH, top + 4, HEARING_WIDTH, 13).tooltip(tip("draft_hearing_hint")).build());
         fill(true);
     }
 
@@ -242,6 +263,10 @@ public class DraftScreen extends Screen {
                     ? "screen.openchannel.draft_handheld_range_on"
                     : "screen.openchannel.draft_handheld_range_off"));
         }
+    }
+
+    private static Component hearingText() {
+        return Component.translatable(showHearing ? "screen.openchannel.draft_hearing_on" : "screen.openchannel.draft_hearing_off");
     }
 
     private static Tooltip tip(String key) {
@@ -298,6 +323,23 @@ public class DraftScreen extends Screen {
         return null;
     }
 
+    @Nullable
+    private DraftSpot spot(@Nullable UUID id) {
+        for (DraftTower tower : towers) if (tower.id().equals(id)) return tower;
+        return find(id);
+    }
+
+    private List<DraftSpot> spots() {
+        List<DraftSpot> all = new ArrayList<>(pins);
+        all.addAll(towers);
+        return all;
+    }
+
+    private static Component nameOf(DraftSpot spot) {
+        return spot instanceof DraftTower && spot.name().isBlank()
+                ? Component.translatable("screen.openchannel.draft_unnamed") : Component.literal(spot.name());
+    }
+
     private void pick(@Nullable UUID id) {
         if (id != null && picked != null && !id.equals(picked)) looked = picked;
         picked = id;
@@ -325,9 +367,11 @@ public class DraftScreen extends Screen {
         while (taken(number)) number++;
         DraftPin pin = DraftPin.at(Component.translatable("screen.openchannel.draft_pin", number).getString(),
                 (int) Math.floor(x), (int) Math.floor(z));
-        DraftPin like = find(picked);
-        if (like != null) {
-            pin = pin.with(like.antenna()).on(like.frequency()).tall(like.height()).with(like.cable());
+        DraftSpot like = spot(picked);
+        if (like instanceof DraftPin other) {
+            pin = pin.with(other.antenna()).on(other.frequency()).tall(other.height()).with(other.cable());
+        } else if (like instanceof DraftTower tower) {
+            pin = tower.copiedTo(pin);
         }
         pins.add(pin);
         changed(pin);
@@ -415,6 +459,10 @@ public class DraftScreen extends Screen {
         }
         if (ticks % SEND_EVERY == 0) send();
         if (ticks % 20 == 0) PacketDistributor.sendToServer(new DraftPayloads.Refresh(at));
+        if (showHearing) {
+            hearing.follow(spot(picked), minecraft.level.dimension(), ground, signal, settings, clearDb,
+                    minecraft.level.getSeaLevel());
+        }
         ground.ask(at);
         long before = Util.getMillis() - KEEP_MINE_MILLIS;
         boolean settled = edited.entrySet().removeIf(one -> one.getValue() < before && !unsent.containsKey(one.getKey()));
@@ -428,6 +476,7 @@ public class DraftScreen extends Screen {
         send();
         lastView = new LastView(at, centreX, centreZ, zoom);
         paper.close();
+        hearing.close();
     }
 
     @Override
@@ -437,25 +486,28 @@ public class DraftScreen extends Screen {
 
     private void work() {
         long until = System.nanoTime() + LINK_NANOS;
-        known.keySet().removeIf(pair -> find(pair.a()) == null || find(pair.b()) == null);
-        DraftPin pin = find(picked);
-        if (pin != null) {
-            for (DraftPin other : pins) {
-                if (other != pin) refresh(pin, other);
+        List<DraftSpot> spots = spots();
+        Set<UUID> here = new HashSet<>();
+        for (DraftSpot one : spots) here.add(one.id());
+        known.keySet().removeIf(pair -> !here.contains(pair.a()) || !here.contains(pair.b()));
+        DraftSpot spot = spot(picked);
+        if (spot != null) {
+            for (DraftSpot other : spots) {
+                if (other != spot) refresh(spot, other);
                 if (System.nanoTime() > until) return;
             }
         }
-        int count = pins.size(), all = count * count;
+        int planned = pins.size(), count = spots.size(), all = planned * count;
         for (int step = 0; step < all && System.nanoTime() < until; step++) {
             nextPair = (nextPair + 1) % all;
             int a = nextPair / count, b = nextPair % count;
-            if (a < b) refresh(pins.get(a), pins.get(b));
+            if (a < b) refresh(spots.get(a), spots.get(b));
         }
     }
 
-    private void refresh(DraftPin a, DraftPin b) {
+    private void refresh(DraftSpot a, DraftSpot b) {
         boolean turn = a.id().compareTo(b.id()) > 0;
-        DraftPin from = turn ? b : a, to = turn ? a : b;
+        DraftSpot from = turn ? b : a, to = turn ? a : b;
         Pair pair = new Pair(from.id(), to.id());
         Known had = known.get(pair);
         if (had != null && had.a() == from && had.b() == to && had.revision() == ground.fineRevision()) return;
@@ -466,18 +518,18 @@ public class DraftScreen extends Screen {
     }
 
     @Nullable
-    private DraftLink link(DraftPin from, DraftPin to) {
+    private DraftLink link(DraftSpot from, DraftSpot to) {
         boolean turn = from.id().compareTo(to.id()) > 0;
         Known here = known.get(turn ? new Pair(to.id(), from.id()) : new Pair(from.id(), to.id()));
         return here == null ? null : turn ? here.link().turned() : here.link();
     }
 
     private List<DraftLink> links() {
-        DraftPin pin = find(picked);
+        DraftSpot spot = spot(picked);
         List<DraftLink> out = new ArrayList<>();
-        if (pin == null) return out;
-        for (DraftPin other : pins) {
-            DraftLink link = other == pin ? null : link(pin, other);
+        if (spot == null) return out;
+        for (DraftSpot other : spots()) {
+            DraftLink link = other == spot ? null : link(spot, other);
             if (link != null) out.add(link);
         }
         out.sort(Comparator.comparingDouble((DraftLink link) -> -Math.max(0, link.bestDb()))
@@ -495,9 +547,9 @@ public class DraftScreen extends Screen {
         return db >= clearDb ? CLEAR : db > 0 ? WEAK : NONE;
     }
 
-    private static Component decibels(double db) {
+    private static Component decibels(double db, boolean guess) {
         return db == DraftLink.DEAF ? Component.translatable("screen.openchannel.draft_nothing")
-                : Component.translatable("screen.openchannel.draft_db", (int) Math.floor(db));
+                : Component.translatable(guess ? "screen.openchannel.draft_db_guess" : "screen.openchannel.draft_db", (int) Math.floor(db));
     }
 
     @Override
@@ -525,8 +577,15 @@ public class DraftScreen extends Screen {
     private void renderFields(GuiGraphics graphics) {
         DraftPin pin = find(picked);
         int y = top + 18;
+        if (spot(picked) instanceof DraftTower tower) {
+            renderTower(graphics, tower, y);
+            return;
+        }
         if (pin == null) {
-            wrapped(graphics, Component.translatable("screen.openchannel.draft_empty"), sideX, y + 4, SIDE, LABEL);
+            y = wrapped(graphics, Component.translatable("screen.openchannel.draft_empty"), sideX, y + 4, SIDE, LABEL);
+            if (!towers.isEmpty()) {
+                wrapped(graphics, Component.translatable("screen.openchannel.draft_towers"), sideX, y + 4, SIDE, LABEL);
+            }
             return;
         }
         String[] rows = {"draft_name", "draft_antenna", "draft_frequency", "draft_height", "draft_cable"};
@@ -546,6 +605,31 @@ public class DraftScreen extends Screen {
         }
     }
 
+    private void renderTower(GuiGraphics graphics, DraftTower tower, int y) {
+        Antenna antenna = tower.antenna();
+        y = wrapped(graphics, nameOf(tower), sideX, y + 2, SIDE, PICKED) + 2;
+        y = wrapped(graphics, Component.translatable("screen.openchannel.draft_tower_built",
+                Component.translatable(tower.kind().translationKey()), antenna.mastBlocks(),
+                Component.translatable(antenna.feeder().translationKey())), sideX, y, SIDE, LABEL) + 2;
+        if (tower.sends().isEmpty() && tower.hears().isEmpty()) {
+            wrapped(graphics, Component.translatable("screen.openchannel.draft_tower_idle"), sideX, y, SIDE, LABEL);
+            return;
+        }
+        if (!tower.sends().isEmpty()) {
+            y = wrapped(graphics, Component.translatable("screen.openchannel.draft_tower_sends", list(tower.sends())),
+                    sideX, y, SIDE, LABEL) + 2;
+        }
+        if (!tower.hears().isEmpty()) {
+            wrapped(graphics, Component.translatable("screen.openchannel.draft_tower_hears", list(tower.hears())),
+                    sideX, y, SIDE, LABEL);
+        }
+    }
+
+    private static String list(List<Frequency> frequencies) {
+        return frequencies.stream().map(frequency -> number(frequency)
+                + (AntennaMatching.mediumWave(frequency) ? " kHz" : " MHz")).collect(Collectors.joining(", "));
+    }
+
     private int wrapped(GuiGraphics graphics, Component text, int x, int y, int room, int colour) {
         for (FormattedCharSequence line : font.split(text, room)) {
             graphics.drawString(font, line, x, y, colour, false);
@@ -559,6 +643,8 @@ public class DraftScreen extends Screen {
         paper.draw(graphics, mapX, mapY, new DraftPaper.View(worldX(mapX), worldZ(mapY), mapWidth, mapHeight, blocks(),
                 guiScale, TerrainProfile.UNKNOWN_GROUND_Y, ground.revision()), ground);
         graphics.enableScissor(mapX, mapY, mapX + mapWidth, mapY + mapHeight);
+        DraftReach heard = showHearing && spot(picked) != null ? hearing.of(spot(picked)) : null;
+        if (heard != null) hearing.draw(graphics, screenX(heard.centreX()), screenY(heard.centreZ()), blocks());
         float small = (float) (Math.ceil(guiScale / 2) / guiScale);
         for (DraftPaper.Label label : paper.labels()) {
             String text = Integer.toString(label.height());
@@ -566,22 +652,24 @@ public class DraftScreen extends Screen {
             small(graphics, text, x, y, small, 0xFF000000 | DraftPaper.PAPER, 0xFF4C4740);
         }
         renderGrid(graphics, small);
-        DraftPin pin = find(picked), under = onMap(mouseX, mouseY) ? pinAt(mouseX, mouseY) : null;
-        if (handheldRange && pin != null) renderHandheldRange(graphics, pin);
+        DraftSpot pin = spot(picked), under = onMap(mouseX, mouseY) ? spotAt(mouseX, mouseY) : null;
+        List<DraftSpot> spots = spots();
+        if (handheldRange && pin instanceof DraftPin rangePin) renderHandheldRange(graphics, rangePin);
         renderLive(graphics);
         List<ScreenRectangle> taken = new ArrayList<>();
         List<Drawn> names = new ArrayList<>();
         if (under != null && under != pin) name(under, INK, names, taken);
         if (pin != null) name(pin, PICKED, names, taken);
-        for (DraftPin other : pins) if (other != pin && other != under) name(other, INK, names, taken);
-        renderLinks(graphics, look, taken);
+        for (DraftSpot other : spots) if (other != pin && other != under) name(other, INK, names, taken);
+        renderLinks(graphics, spots, look, taken);
         for (Drawn name : names) {
             graphics.fill(name.x() - 1, name.y() - 1, name.x() + font.width(name.text()), name.y() + 8,
                     0xCC000000 | DraftPaper.PAPER);
             graphics.drawString(font, name.text(), name.x(), name.y(), name.colour(), false);
         }
-        for (DraftPin other : pins) if (other != pin) renderPin(graphics, other, INK);
-        if (pin != null) renderPin(graphics, pin, PICKED);
+        for (DraftTower tower : towers) if (tower != pin) renderSpot(graphics, tower, INK);
+        for (DraftPin other : pins) if (other != pin) renderSpot(graphics, other, INK);
+        if (pin != null) renderSpot(graphics, pin, PICKED);
         renderNotes(graphics, mouseX, mouseY);
         graphics.disableScissor();
     }
@@ -670,15 +758,16 @@ public class DraftScreen extends Screen {
         }
     }
 
-    private void renderLinks(GuiGraphics graphics, @Nullable DraftLink look, List<ScreenRectangle> taken) {
+    private void renderLinks(GuiGraphics graphics, List<DraftSpot> spots, @Nullable DraftLink look, List<ScreenRectangle> taken) {
         List<Drawn> labels = new ArrayList<>();
         graphics.drawManaged(() -> {
-            for (int i = 0; i < pins.size(); i++) {
-                for (int j = i + 1; j < pins.size(); j++) {
-                    DraftPin a = pins.get(i), b = pins.get(j);
+            for (int i = 0; i < spots.size(); i++) {
+                for (int j = i + 1; j < spots.size(); j++) {
+                    DraftSpot a = spots.get(i), b = spots.get(j);
+                    boolean mine = a.id().equals(picked) || b.id().equals(picked);
+                    if (!mine && a instanceof DraftTower && b instanceof DraftTower) continue;
                     DraftLink link = link(a, b);
                     if (link == null) continue;
-                    boolean mine = a.id().equals(picked) || b.id().equals(picked);
                     if (link.bestDb() <= 0 && !mine) continue;
                     boolean bold = look != null && mine && (look.to() == a || look.to() == b);
                     Drawn label = renderLink(graphics, link, mine || picked == null, bold);
@@ -722,7 +811,7 @@ public class DraftScreen extends Screen {
         line(graphics, x0 + dx * start, y0 + dy * start, x0 + dx * end, y0 + dy * end, bold ? 2 : 1,
                 strong ? colour : colour & 0xFFFFFF | FAINT, on, 3);
         if (!strong || seen < LABEL_ROOM) return null;
-        Component text = db > 0 ? decibels(db) : Component.translatable("screen.openchannel.draft_no_link");
+        Component text = db > 0 ? decibels(db, link.guess()) : Component.translatable("screen.openchannel.draft_no_link");
         return new Drawn(text, (int) (x0 + dx * (start + end) / 2 - font.width(text) / 2.0),
                 (int) (y0 + dy * (start + end) / 2 - 4), colour);
     }
@@ -743,22 +832,36 @@ public class DraftScreen extends Screen {
         graphics.pose().popPose();
     }
 
-    private void renderPin(GuiGraphics graphics, DraftPin pin, int colour) {
-        int x = (int) Math.floor(screenX(pin.x() + 0.5)), y = (int) Math.floor(screenY(pin.z() + 0.5));
-        if (pin.antenna() == DraftAntenna.PANEL) {
-            for (int side = -1; side <= 1; side += 2) {
-                double angle = Math.toRadians(pin.aimDegrees() + side * PanelPattern.BEAMWIDTH_DEGREES / 2);
-                line(graphics, x + 0.5, y, x + 0.5 + Math.sin(angle) * BEAM, y - Math.cos(angle) * BEAM, 1, BEAM_COLOUR,
-                        BEAM, 1);
+    private void renderSpot(GuiGraphics graphics, DraftSpot spot, int colour) {
+        int x = (int) Math.floor(screenX(spot.x() + 0.5)), y = (int) Math.floor(screenY(spot.z() + 0.5));
+        if (spot instanceof DraftTower tower) {
+            for (Antenna.Panel panel : tower.antenna().panels()) {
+                Vec3 aim = panel.boresight();
+                renderBeam(graphics, x, y, Math.toDegrees(Math.atan2(aim.x, -aim.z)));
             }
+            line(graphics, x + 0.5, y - 12, x - 2.5, y + 1, 1, colour, BEAM, 0);
+            line(graphics, x + 0.5, y - 12, x + 3.5, y + 1, 1, colour, BEAM, 0);
+            graphics.fill(x - 1, y - 6, x + 2, y - 5, colour);
+            graphics.fill(x - 2, y - 2, x + 3, y - 1, colour);
+            graphics.fill(x - 1, y - 13, x + 2, y - 11, colour);
+            return;
         }
+        if (spot instanceof DraftPin pin && pin.antenna() == DraftAntenna.PANEL) renderBeam(graphics, x, y, pin.aimDegrees());
         graphics.fill(x, y - 5, x + 1, y + 1, colour);
         graphics.fill(x - 2, y - 11, x + 3, y - 4, colour);
         graphics.fill(x - 3, y - 10, x + 4, y - 5, colour);
         graphics.fill(x - 1, y - 9, x + 1, y - 7, WHITE);
     }
 
-    private void name(DraftPin pin, int colour, List<Drawn> names, List<ScreenRectangle> taken) {
+    private static void renderBeam(GuiGraphics graphics, int x, int y, double aimDegrees) {
+        for (int side = -1; side <= 1; side += 2) {
+            double angle = Math.toRadians(aimDegrees + side * PanelPattern.BEAMWIDTH_DEGREES / 2);
+            line(graphics, x + 0.5, y, x + 0.5 + Math.sin(angle) * BEAM, y - Math.cos(angle) * BEAM, 1, BEAM_COLOUR,
+                    BEAM, 1);
+        }
+    }
+
+    private void name(DraftSpot pin, int colour, List<Drawn> names, List<ScreenRectangle> taken) {
         if (pin.name().isBlank()) return;
         int x = (int) Math.floor(screenX(pin.x() + 0.5)), y = (int) Math.floor(screenY(pin.z() + 0.5));
         int wide = font.width(pin.name());
@@ -802,8 +905,8 @@ public class DraftScreen extends Screen {
 
     private List<FormattedCharSequence> rowTitle(DraftLink link) {
         Component blocks = Component.translatable("screen.openchannel.draft_blocks", Math.round(link.blocks()));
-        return font.split(link.to().name().isBlank() ? blocks
-                : Component.literal(link.to().name() + ", ").append(blocks), SIDE - 10);
+        Component name = nameOf(link.to());
+        return font.split(name.getString().isBlank() ? blocks : name.copy().append(", ").append(blocks), SIDE - 10);
     }
 
     private int rowHeight(DraftLink link) {
@@ -834,9 +937,9 @@ public class DraftScreen extends Screen {
                 graphics.drawString(font, text, sideX + 5, line, WHITE, true);
                 line += 10;
             }
-            Component there = Component.translatable("screen.openchannel.draft_out", decibels(link.thereDb()));
+            Component there = Component.translatable("screen.openchannel.draft_out", decibels(link.thereDb(), link.guess()));
             graphics.drawString(font, there, sideX + 5, line, bright(link.thereDb()), true);
-            graphics.drawString(font, Component.translatable("screen.openchannel.draft_in", decibels(link.backDb())),
+            graphics.drawString(font, Component.translatable("screen.openchannel.draft_in", decibels(link.backDb(), link.guess())),
                     sideX + 9 + font.width(there), line, bright(link.backDb()), true);
             if (over) setTooltipForNextRenderPass(about(link));
             y += tall;
@@ -876,8 +979,9 @@ public class DraftScreen extends Screen {
                 && Double.isFinite(settings.worldRadiusBlocks());
         double[] tops = new double[wide];
         boolean[] seen = new boolean[wide];
-        double fromY = DraftLink.groundUnder(link.from(), ground), toY = DraftLink.groundUnder(link.to(), ground);
-        double fromTip = fromY + link.from().height(), toTip = toY + link.to().height();
+        Antenna from = link.from().standing(minecraft.level.dimension(), ground);
+        Antenna to = link.to().standing(minecraft.level.dimension(), ground);
+        double fromY = from.controller().y, toY = to.controller().y, fromTip = from.tip().y, toTip = to.tip().y;
         double low = Math.min(TerrainProfile.UNKNOWN_GROUND_Y, Math.min(fromY, toY)), high = Math.max(fromTip, toTip);
         for (int i = 0; i < wide; i++) {
             double part = (i + 0.5) / wide;
@@ -904,8 +1008,8 @@ public class DraftScreen extends Screen {
         line(graphics, x + 1, fromTop, x + wide - 1, toTop, 1, colour(link.bestDb()), wide * 2, 1);
         Component loss = Component.translatable("screen.openchannel.draft_link_ground",
                 String.format(Locale.ROOT, "%.1f", link.groundDb()));
-        graphics.drawString(font, link.from().name(), x + 4, y + 2, PICKED, false);
-        graphics.drawString(font, link.to().name(), x + wide - 3 - font.width(link.to().name()), y + 2, INK, false);
+        graphics.drawString(font, nameOf(link.from()), x + 4, y + 2, PICKED, false);
+        graphics.drawString(font, nameOf(link.to()), x + wide - 3 - font.width(nameOf(link.to())), y + 2, INK, false);
         graphics.drawString(font, loss, x + (wide - font.width(loss)) / 2, y + 2, INK, false);
     }
 
@@ -918,10 +1022,10 @@ public class DraftScreen extends Screen {
     }
 
     @Nullable
-    private DraftPin pinAt(double x, double y) {
-        DraftPin best = null;
+    private DraftSpot spotAt(double x, double y) {
+        DraftSpot best = null;
         double nearest = GRAB;
-        for (DraftPin pin : pins) {
+        for (DraftSpot pin : spots()) {
             double away = Math.hypot(screenX(pin.x() + 0.5) - x, screenY(pin.z() + 0.5) - 6 - y);
             if (away < nearest || away == nearest && pin.id().equals(picked)) {
                 nearest = away;
@@ -935,7 +1039,7 @@ public class DraftScreen extends Screen {
     public boolean mouseClicked(double x, double y, int button) {
         if (onMap(x, y)) {
             setFocused(null);
-            DraftPin pin = pinAt(x, y);
+            DraftSpot pin = spotAt(x, y);
             if (button == 1 && pin == null) add(worldX(x), worldZ(y));
             if (button != 0) return true;
             pressX = x;
@@ -943,6 +1047,9 @@ public class DraftScreen extends Screen {
             moved = false;
             if (pin == null) {
                 panning = true;
+            } else if (pin instanceof DraftTower) {
+                panning = true;
+                if (!pin.id().equals(picked)) pick(pin.id());
             } else {
                 moving = true;
                 grabX = screenX(pin.x() + 0.5) - x;

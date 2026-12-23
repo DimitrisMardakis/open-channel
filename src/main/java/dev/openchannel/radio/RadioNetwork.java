@@ -310,6 +310,10 @@ public final class RadioNetwork {
         MAST_LOSSES.blockChanged(pos.getX(), pos.getY(), pos.getZ(), settings.fanBlocks() + 1);
     }
 
+    public static void measureFirst(ResourceKey<Level> dimension, UUID antenna) {
+        MAST_LOSSES.measureFirst(dimension, antenna);
+    }
+
     public static Snapshot snapshot() {
         return current;
     }

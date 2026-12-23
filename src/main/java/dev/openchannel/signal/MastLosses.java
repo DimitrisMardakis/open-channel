@@ -37,6 +37,7 @@ public final class MastLosses implements PathLosses {
         final Map<UUID, Antenna> checked = new HashMap<>();
         final Set<UUID> pending = new LinkedHashSet<>();
         final Set<UUID> changed = new HashSet<>();
+        @Nullable UUID first;
     }
 
     private final Map<Pair, Entry> byPair = new HashMap<>();
@@ -57,6 +58,17 @@ public final class MastLosses implements PathLosses {
     public float lossDb(ResourceKey<Level> dimension, Antenna a, Antenna b) {
         Entry entry = byPair.get(Pair.of(a.id(), b.id()));
         return entry != null && entry.known ? entry.lossDb : 0f;
+    }
+
+    @Override
+    public boolean known(ResourceKey<Level> dimension, Antenna a, Antenna b) {
+        Entry entry = byPair.get(Pair.of(a.id(), b.id()));
+        return entry != null && entry.known;
+    }
+
+    public void measureFirst(ResourceKey<Level> dimension, UUID antenna) {
+        Watch watch = watches.get(dimension);
+        if (watch != null) watch.first = antenna;
     }
 
     public Set<UUID> drainChanged(ResourceKey<Level> dimension) {
@@ -86,6 +98,13 @@ public final class MastLosses implements PathLosses {
 
         float capDb = (float) signal.obstructionRangeDb() + 1f;
         int traced = 0;
+        if (watch.first != null && watch.pending.remove(watch.first)) {
+            List<UUID> behind = List.copyOf(watch.pending);
+            watch.pending.clear();
+            watch.pending.add(watch.first);
+            watch.pending.addAll(behind);
+        }
+        watch.first = null;
         Iterator<UUID> rows = watch.pending.iterator();
         while (rows.hasNext() && !budget.exhausted()) {
             Antenna a = byId.get(rows.next());

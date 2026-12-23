@@ -15,6 +15,7 @@ import dev.openchannel.rack.modules.Combiner;
 import dev.openchannel.rack.modules.Diplexer;
 import dev.openchannel.rack.modules.Duplexer;
 import dev.openchannel.rack.modules.FullBlockRack;
+import dev.openchannel.rack.modules.LinkTester;
 import dev.openchannel.rack.modules.Receiver;
 import dev.openchannel.rack.modules.Scrambler;
 import dev.openchannel.rack.modules.Cipher;
@@ -81,6 +82,14 @@ public final class Cabling {
 
     private static boolean testSocket(Resolved end) {
         return LandlineRack.isLandlineRack(end.stack()) && jack(end, LandlineRack.TEST);
+    }
+
+    private static boolean forTests(Resolved end) {
+        return testSocket(end) || LinkTester.isTester(end.stack());
+    }
+
+    private static boolean joinsTester(Resolved tester, Resolved socket) {
+        return LinkTester.isTester(tester.stack()) && testSocket(socket);
     }
 
     private static boolean transmitterRf(Resolved end) {
@@ -243,7 +252,9 @@ public final class Cabling {
         Resolved a = resolve(level, (ModulePort) first), b = resolve(level, (ModulePort) second);
         if (a == null || b == null) return Result.NO_PORT;
         if (landlineRackCoax(a) || landlineRackCoax(b)) return Result.COAX_ONLY;
-        if (testSocket(a) || testSocket(b)) return Result.TEST_SOCKET;
+        if (forTests(a) || forTests(b)) {
+            if (!joinsTester(a, b) && !joinsTester(b, a)) return Result.TEST_SOCKET;
+        }
         RackModuleStore store = RackModuleStore.of(level);
         if (occupied(store, a)) return Result.PORT_IN_USE;
         if (a.plug().node().equals(b.plug().node())) return Result.SAME_MODULE;
@@ -365,7 +376,7 @@ public final class Cabling {
         Resolved end = resolve(level, port);
         if (end == null) return Result.NO_PORT;
         if (!end.port().takesIn()) return Result.WRONG_WAY;
-        if (testSocket(end)) return Result.TEST_SOCKET;
+        if (forTests(end)) return Result.TEST_SOCKET;
         if (Combiner.isCombiner(end.stack())) return Result.COMBINER_SIDES;
         if (splitterOut(end)) return Result.SPLITTER_IN;
         if (studio.siteId() == null || end.site() == null) return Result.NO_SITE;

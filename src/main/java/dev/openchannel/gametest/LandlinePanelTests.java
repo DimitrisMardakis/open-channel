@@ -215,7 +215,7 @@ public final class LandlinePanelTests {
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)
-    public static void theTestSocketTakesNoCableYet(GameTestHelper helper) {
+    public static void theTestSocketTakesNoRadioCable(GameTestHelper helper) {
         site(helper);
         helper.setBlock(STATION, ModBlocks.STATION.get());
         helper.runAfterDelay(10, () -> {

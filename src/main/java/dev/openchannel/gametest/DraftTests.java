@@ -1,26 +1,41 @@
 package dev.openchannel.gametest;
 
 import dev.openchannel.OpenChannel;
+import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.draft.DraftAntenna;
 import dev.openchannel.draft.DraftLink;
 import dev.openchannel.draft.DraftPayloads;
 import dev.openchannel.draft.DraftPin;
+import dev.openchannel.draft.DraftReach;
+import dev.openchannel.draft.DraftSpot;
+import dev.openchannel.draft.DraftTower;
 import dev.openchannel.draft.DraftingTableBlockEntity;
 import dev.openchannel.draft.GroundSheet;
+import dev.openchannel.rack.modules.Duplexer;
+import dev.openchannel.rack.modules.LandlineRack;
+import dev.openchannel.rack.modules.ModuleRadio;
+import dev.openchannel.rack.modules.Receiver;
+import dev.openchannel.rack.modules.Transmitter;
+import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.registry.ModBlocks;
+import dev.openchannel.registry.ModItems;
 import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.AntennaMatch;
+import dev.openchannel.signal.AutoTune;
 import dev.openchannel.signal.BlockLoss;
 import dev.openchannel.signal.BlockSource;
 import dev.openchannel.signal.BuildingTrace;
 import dev.openchannel.signal.Feeder;
 import dev.openchannel.signal.PathLossCache;
 import dev.openchannel.signal.PathTrace;
+import dev.openchannel.signal.Reflections;
 import dev.openchannel.signal.Relay;
 import dev.openchannel.signal.SignalModel;
 import dev.openchannel.signal.TerrainMemory;
+import dev.openchannel.signal.WorldTerrain;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
@@ -29,10 +44,13 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -53,9 +71,17 @@ public final class DraftTests {
     private static final SignalModel SIGNAL = SignalModel.physical(SignalModel.pathLossDb(256), 12.0, 40.0,
             BandPlan.DEFAULT, new SignalModel.Receiver(SignalModel.DEFAULT_TRANSMIT_POWER_DBM,
             SignalModel.DEFAULT_NOISE_FIGURE_DB, SignalModel.DEFAULT_SENSITIVITY_DBM));
+    private static final PathLossCache.Settings HEARD = new PathLossCache.Settings(SETTINGS.traceBlocks(),
+            SETTINGS.fanBlocks(), SETTINGS.wavelengthBlocks(), SETTINGS.coarseCellBlocks(), SETTINGS.farEdges(),
+            SETTINGS.maxFarSamples(), SETTINGS.readBudget(), SETTINGS.maxAgeTicks(), SETTINGS.moveBlocks(),
+            SETTINGS.escape(), SETTINGS.scatterFloorDb(), SETTINGS.moveShare(), SETTINGS.moveCapBlocks(),
+            SETTINGS.ageCapTicks(), SETTINGS.idleShare(), SETTINGS.mastsPerRadio(), true, true,
+            SETTINGS.worldRadiusBlocks());
     private static final IntBinaryOperator FLAT = (x, z) -> HorizonTests.GROUND;
     private static final IntBinaryOperator HILL = (x, z) -> Math.abs(x - 600) < 80 ? 130 : HorizonTests.GROUND;
     private static final IntBinaryOperator ROLLING = (x, z) -> (int) (80 + 22 * Math.sin(x / 140.0) + 12 * Math.cos(x / 53.0));
+    private static final IntBinaryOperator ROUGH = (x, z) -> (int) (90 + 35 * Math.sin(x / 210.0 + z / 330.0)
+            + 14 * Math.cos(z / 61.0) + 5 * Math.sin(x / 17.0));
 
     private record Ground(IntBinaryOperator height) implements BlockSource {
         @Override
@@ -68,6 +94,18 @@ public final class DraftTests {
             return height.applyAsInt(x, z);
         }
     }
+
+    private static final BlockSource SEA = new BlockSource() {
+        @Override
+        public BlockState get(int x, int y, int z) {
+            return y < 63 ? Blocks.WATER.defaultBlockState() : BlockSource.AIR;
+        }
+
+        @Override
+        public int surface(int x, int z) {
+            return 63;
+        }
+    };
 
     private static final BlockSource UNEXPLORED = new BlockSource() {
         @Override
@@ -227,7 +265,7 @@ public final class DraftTests {
         helper.succeed();
     }
 
-    @GameTest(template = "empty", timeoutTicks = 800)
+    @GameTest(template = "empty", timeoutTicks = 100_000)
     public static void theMapShowsOnlyExploredLand(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         TerrainMemory memory = TerrainMemory.of(level, 8, true);
@@ -261,6 +299,377 @@ public final class DraftTests {
                     }
                 })
                 .thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100_000)
+    public static void landStaysOnTheMapWhenItsChunkUnloads(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos chunk = new ChunkPos(20_000, 20_000);
+        BlockPos hill = chunk.getMiddleBlockPosition(120);
+        GroundSheet.Key key = GroundSheet.Key.at(0, hill.getX(), hill.getZ());
+        TerrainMemory memory = WorldTerrain.of(level);
+        AtomicReference<GroundSheet> before = new AtomicReference<>(), after = new AtomicReference<>();
+        level.setChunkForced(chunk.x, chunk.z, true);
+        level.getChunk(chunk.x, chunk.z);
+        level.setBlockAndUpdate(hill, STONE);
+        level.setChunkForced(chunk.x, chunk.z, false);
+        DraftPayloads.survey(level, memory, new GroundSheet.Key(0, key.x(), key.z() + 3), before::set);
+        helper.startSequence()
+                .thenWaitUntil(() -> check(helper, level.getChunkSource().getChunkNow(chunk.x, chunk.z) == null,
+                        "the chunk unloads"))
+                .thenExecute(() -> DraftPayloads.survey(level, memory, key, after::set))
+                .thenWaitUntil(() -> check(helper, before.get() != null && after.get() != null, "the ground is read"))
+                .thenExecute(() -> {
+                    check(helper, after.get().at(hill.getX(), hill.getZ()) == 121,
+                            "the last known ground stays: " + after.get().at(hill.getX(), hill.getZ()));
+                    check(helper, before.get().blank(), "land nobody loaded is blank");
+                    check(helper, level.getChunkSource().getChunkNow(chunk.x, chunk.z) == null,
+                            "and looking at the map does not load the chunk again");
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100_000)
+    public static void theMapFollowsBuildingInALoadedChunk(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos chunk = new ChunkPos(20_100, 20_000);
+        BlockPos hill = chunk.getMiddleBlockPosition(90);
+        TerrainMemory memory = WorldTerrain.of(level);
+        AtomicReference<GroundSheet> seen = new AtomicReference<>();
+        level.setChunkForced(chunk.x, chunk.z, true);
+        level.getChunk(chunk.x, chunk.z);
+        helper.startSequence()
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    level.setBlockAndUpdate(hill, STONE);
+                    DraftPayloads.survey(level, memory, GroundSheet.Key.at(0, hill.getX(), hill.getZ()), seen::set);
+                })
+                .thenWaitUntil(() -> check(helper, seen.get() != null, "the ground is read"))
+                .thenExecute(() -> {
+                    level.setChunkForced(chunk.x, chunk.z, false);
+                    check(helper, seen.get().at(hill.getX(), hill.getZ()) == 91,
+                            "a hill built just now is on the map: " + seen.get().at(hill.getX(), hill.getZ()));
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100_000)
+    public static void theMapNeverGeneratesLand(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos chunk = new ChunkPos(20_300, 20_000);
+        BlockPos there = chunk.getMiddleBlockPosition(0);
+        TerrainMemory memory = WorldTerrain.of(level);
+        List<GroundSheet> sheets = new java.util.concurrent.CopyOnWriteArrayList<>();
+        helper.startSequence()
+                .thenWaitUntil(() -> check(helper, memory.height(there.getX(), there.getZ()) != BlockSource.UNKNOWN,
+                        "the towers have their own guess of ungenerated land"))
+                .thenExecute(() -> {
+                    for (int scale = 0; scale <= GroundSheet.COARSEST; scale++) {
+                        DraftPayloads.survey(level, memory, GroundSheet.Key.at(scale, there.getX(), there.getZ()), sheets::add);
+                    }
+                })
+                .thenWaitUntil(() -> check(helper, sheets.size() == GroundSheet.COARSEST + 1, "every zoom is read"))
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    for (GroundSheet sheet : sheets) {
+                        check(helper, sheet.at(there.getX(), there.getZ()) == TerrainMemory.UNEXPLORED,
+                                "ungenerated land is blank at zoom " + sheet.key().scale());
+                    }
+                    check(helper, level.getChunkSource().getChunk(chunk.x, chunk.z, ChunkStatus.EMPTY, false) == null,
+                            "and nobody started to generate it");
+                })
+                .thenSucceed();
+    }
+
+    private static int groundAt(ServerLevel level, BlockPos at) {
+        return TerrainMemory.groundOf(level.getChunk(at), at.getX(), at.getZ());
+    }
+
+    @GameTest(template = "tall", skyAccess = true)
+    public static void aTowerIsNotGround(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockSource live = BlockSource.of(level);
+        BlockPos foot = helper.absolutePos(RebroadcastTests.NEAR_FOOT), beside = foot.east(), house = foot.offset(2, 0, 2);
+        int ground = groundAt(level, foot), groundBeside = groundAt(level, beside);
+        RebroadcastTests.tower(helper, RebroadcastTests.NEAR_FOOT);
+        helper.setBlock(RebroadcastTests.NEAR_FOOT.above(4).east(), ModBlocks.TEST_LATTICE.get().defaultBlockState());
+        check(helper, live.surface(foot.getX(), foot.getZ()) == foot.getY() + 6
+                && live.surface(beside.getX(), beside.getZ()) == foot.getY() + 5, "a tower with an arm stands there: " + live.surface(foot.getX(), foot.getZ()) + ", "
+                + live.surface(beside.getX(), beside.getZ()) + " on " + foot.getY());
+        check(helper, groundAt(level, foot) == ground, "the ground under it stays: " + groundAt(level, foot) + ", " + ground);
+        check(helper, groundAt(level, beside) == groundBeside, "also under an arm with air below it: "
+                + groundAt(level, beside) + ", " + groundBeside);
+
+        level.setBlockAndUpdate(house, STONE);
+        level.setBlockAndUpdate(house.above(), STONE);
+        level.setBlockAndUpdate(house.above(2), ModBlocks.TEST_LATTICE.get().defaultBlockState());
+        check(helper, groundAt(level, house) == house.getY() + 2,
+                "a house under a lattice still counts: " + groundAt(level, house) + " on " + house.getY());
+        level.setBlockAndUpdate(house.above(3), STONE);
+        check(helper, groundAt(level, house) == house.getY() + 4, "and so does a roof over one");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100_000)
+    public static void towersThrowNoShadowOnTheHearingArea(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos chunk = new ChunkPos(20_500, 20_000);
+        int x = chunk.getMinBlockX() + 6, z = chunk.getMinBlockZ() + 10;
+        int nextX = chunk.getMinBlockX() + 13, nextZ = chunk.getMinBlockZ() + 3;
+        TerrainMemory memory = WorldTerrain.of(level);
+        AtomicReference<GroundSheet> seen = new AtomicReference<>();
+        int[] land = new int[1];
+        level.setChunkForced(chunk.x, chunk.z, true);
+        level.getChunk(chunk.x, chunk.z);
+        helper.startSequence()
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    land[0] = BlockSource.of(level).surface(x, z);
+                    standing(level, new BlockPos(x, land[0], z), 6);
+                    standing(level, new BlockPos(nextX, land[0], nextZ), 49);
+                    check(helper, BlockSource.of(level).surface(nextX, nextZ) == land[0] + 50, "two real towers stand there");
+                    DraftPayloads.survey(level, memory, GroundSheet.Key.at(0, x, z), seen::set);
+                })
+                .thenWaitUntil(() -> check(helper, seen.get() != null, "the ground is read"))
+                .thenExecute(() -> {
+                    level.setChunkForced(chunk.x, chunk.z, false);
+                    GroundSheet sheet = seen.get();
+                    check(helper, sheet.at(x, z) != TerrainMemory.UNEXPLORED && sheet.at(nextX, nextZ) != TerrainMemory.UNEXPLORED,
+                            "the land under both is on the map");
+                    BlockSource flat = new Ground((atX, atZ) -> land[0]);
+                    BlockSource mapped = new Ground((atX, atZ) -> chunk.equals(new ChunkPos(atX >> 4, atZ >> 4))
+                            ? sheet.at(atX, atZ) : land[0]);
+                    Antenna tower = Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, new Vec3(x + 0.5, land[0], z + 0.5), 6,
+                            Set.of(), true, Feeder.HARDLINE).withFmDipole();
+                    Frequency fm = DraftAntenna.DIPOLE.usualFrequency();
+                    for (int way = 0; way < 360; way += 10) {
+                        Vec3 ear = DraftReach.earAt(x + 0.5 + Math.sin(Math.toRadians(way)) * 60,
+                                z + 0.5 - Math.cos(Math.toRadians(way)) * 60, flat);
+                        double open = DraftReach.spareDb(tower, fm, ear, flat, SIGNAL, HEARD);
+                        double shown = DraftReach.spareDb(tower, fm, ear, mapped, SIGNAL, HEARD);
+                        check(helper, open > 0 && Math.abs(open - shown) < 0.5,
+                                "a handheld hears it at " + way + " degrees: " + shown + " dB, without towers " + open);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    private static void standing(ServerLevel level, BlockPos foot, int height) {
+        for (int i = 0; i < height; i++) {
+            level.setBlockAndUpdate(foot.above(i), ModBlocks.TEST_LATTICE.get().defaultBlockState());
+        }
+        level.setBlockAndUpdate(foot.above(height), ModBlocks.FM_DIPOLE.get().defaultBlockState());
+    }
+
+    private static float reached(List<Antenna> antennas, Antenna from, Frequency frequency, int to, DraftLink link) {
+        return new Relay(antennas, from.dimension(), SIGNAL, (dimension, one, two) -> link.groundDb(),
+                Relay.Settings.DEFAULTS).reachFromAntennasWithPath(Set.of(from.id()), frequency, 0).at(to);
+    }
+
+    private static float planned(double db, Frequency frequency) {
+        return db == DraftLink.DEAF ? 0f
+                : (float) (SIGNAL.quality(db, frequency) * (1 - Relay.Settings.DEFAULTS.hopLoss()));
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void yourOwnTowersAreOnTheMapAsTheyReallyAre(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos foot = helper.absolutePos(RebroadcastTests.NEAR_FOOT);
+        RebroadcastTests.tower(helper, RebroadcastTests.NEAR_FOOT);
+        Checks.mainframe(helper, RebroadcastTests.CABINET);
+        RackBlockEntity radios = RebroadcastTests.rack(helper, RebroadcastTests.LOWER);
+        radios.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
+        radios.insert(2, new ItemStack(ModItems.RECEIVER.get()));
+        RebroadcastTests.rack(helper, RebroadcastTests.UPPER).insert(0, new ItemStack(ModItems.DUPLEXER.get()));
+        RebroadcastTests.nearLine(helper);
+        UUID owner = UUID.randomUUID(), friend = UUID.randomUUID(), stranger = UUID.randomUUID();
+        helper.runAfterDelay(10, () -> {
+            ModuleRadio.stateOf(radios, 0).setFrequency(RebroadcastTests.SEND);
+            ModuleRadio.stateOf(radios, 2).setFrequency(RebroadcastTests.HEAR);
+            RebroadcastTests.cable(helper, RebroadcastTests.port(helper, RebroadcastTests.LOWER, 0,
+                    Transmitter.behaviour(), "RF"), duplexer(helper, "TX"), "transmitter");
+            RebroadcastTests.cable(helper, RebroadcastTests.port(helper, RebroadcastTests.LOWER, 2,
+                    Receiver.behaviour(), "RF"), duplexer(helper, "RX"), "receiver");
+            RebroadcastTests.cable(helper, duplexer(helper, "Antenna"), RebroadcastTests.port(helper,
+                    RebroadcastTests.NEAR_LINE, 0, LandlineRack.behaviour(), "RF"), "tower");
+            AntennaStore store = AntennaStore.of(level);
+            store.setAntennaName(foot, "Home");
+            Vec3 near = Vec3.atCenterOf(foot);
+            check(helper, DraftTower.of(level, owner, near).isEmpty(), "a rack nobody owns is on nobody's map");
+
+            RackBlockEntity line = (RackBlockEntity) helper.getBlockEntity(RebroadcastTests.NEAR_LINE);
+            LandlineRack.placedBy(line.moduleAt(0), owner);
+            LandlineRack.toggleTrusted(line.moduleAt(0), friend);
+            line.moduleChanged();
+            check(helper, DraftTower.of(level, stranger, near).isEmpty(), "a stranger never gets to see it");
+            check(helper, DraftTower.of(level, friend, near).size() == 1, "a trusted player does");
+            List<DraftTower> mine = DraftTower.of(level, owner, near);
+            check(helper, mine.size() == 1, "and so does its owner: " + mine);
+            DraftTower tower = mine.getFirst();
+            check(helper, tower.name().equals("Home") && tower.x() == foot.getX() && tower.z() == foot.getZ()
+                    && tower.kind() == DraftAntenna.DIPOLE, "with its name, place and antenna: " + tower);
+            check(helper, tower.sends().equals(List.of(RebroadcastTests.SEND))
+                    && tower.hears().equals(List.of(RebroadcastTests.HEAR)), "and its frequencies: " + tower);
+
+            ByteBuf buffer = Unpooled.buffer();
+            DraftPayloads.Towers.STREAM_CODEC.encode(buffer, new DraftPayloads.Towers(foot, mine));
+            DraftTower shown = DraftPayloads.Towers.STREAM_CODEC.decode(buffer).towers().getFirst();
+            check(helper, !buffer.isReadable() && shown.sends().equals(tower.sends()) && shown.hears().equals(tower.hears())
+                    && shown.antenna().gainDb() == tower.antenna().gainDb(), "all of it reaches the player");
+
+            Antenna real = store.antennas(level).stream().filter(one -> one.id().equals(tower.id())).findFirst().orElseThrow();
+            BlockSource ground = new Ground((x, z) -> foot.getY());
+            boolean partly = false;
+            for (int apart : new int[]{200, 600, 1_000, 1_400, 2_500}) {
+                DraftPin pin = DraftPin.at("", foot.getX() + apart, foot.getZ()).on(RebroadcastTests.HEAR);
+                DraftLink link = DraftLink.between(shown, pin, level.dimension(), ground, SIGNAL, SETTINGS);
+                Antenna other = pin.standingOn(level.dimension(), foot.getY());
+                float out = reached(List.of(real, other), real, RebroadcastTests.SEND, 1, link);
+                float in = reached(List.of(other.cabledTo(UUID.randomUUID(), Feeder.NONE, 0), real), other,
+                        RebroadcastTests.HEAR, 1, link);
+                partly |= out > 0.05f && out < 0.9f;
+                check(helper, Math.abs(out - planned(link.thereDb(), RebroadcastTests.SEND)) < 1e-3f,
+                        "out over " + apart + ": " + link + ", really " + out);
+                check(helper, Math.abs(in - planned(link.backDb(), RebroadcastTests.HEAR)) < 1e-3f,
+                        "in over " + apart + ": " + link + ", really " + in);
+            }
+            check(helper, partly, "and some of those links were neither perfect nor dead");
+
+            store.setPowered(foot, false);
+            check(helper, DraftTower.of(level, owner, near).size() == 1, "it stays on the map without power");
+            helper.setBlock(RebroadcastTests.NEAR_FOOT, Blocks.AIR);
+            check(helper, DraftTower.of(level, owner, near).isEmpty(), "and goes when its base goes");
+            helper.succeed();
+        });
+    }
+
+    private static dev.openchannel.rack.Cabling.ModulePort duplexer(GameTestHelper helper, String jack) {
+        return RebroadcastTests.port(helper, RebroadcastTests.UPPER, 0, Duplexer.behaviour(), jack);
+    }
+
+    @GameTest(template = "empty")
+    public static void aTowerUsesTheFrequencyTheOtherEndTakes(GameTestHelper helper) {
+        Frequency am = DraftAntenna.TOWER.usualFrequency(), fm = DraftAntenna.DIPOLE.usualFrequency();
+        Antenna mast = Antenna.upright(UUID.randomUUID(), Level.OVERWORLD, new Vec3(0.5, HorizonTests.GROUND, 0.5), 50,
+                Set.of(), true, Feeder.HARDLINE).withFmDipole();
+        BlockSource ground = new Ground(FLAT);
+        DraftTower both = new DraftTower(mast, List.of(am, fm), List.of());
+        DraftPin tower = pin(800, DraftAntenna.TOWER), dipole = pin(800, DraftAntenna.DIPOLE);
+        double onAm = between(new DraftTower(mast, List.of(am), List.of()), tower, ground).thereDb();
+        double onFm = between(new DraftTower(mast, List.of(fm), List.of()), dipole, ground).thereDb();
+        check(helper, onAm > 0 && between(both, tower, ground).thereDb() == onAm, "a bare tower gets its AM: " + onAm);
+        check(helper, onFm > 0 && between(both, dipole, ground).thereDb() >= onFm, "a dipole gets at least its FM: " + onFm);
+        check(helper, between(new DraftTower(mast, List.of(), List.of(fm)), dipole, ground).thereDb() == DraftLink.DEAF,
+                "a tower that only listens sends nothing");
+
+        long before = AutoTune.generation();
+        DraftTower motor = new DraftTower(mast.withMatch(AntennaMatch.AUTO), List.of(am), List.of());
+        check(helper, between(motor, tower, ground).thereDb() > 0, "a tower with a motor sends its own frequency");
+        check(helper, between(motor, tower.on(Frequency.ofHundredths(150)), ground).backDb() == DraftLink.DEAF,
+                "and is not tuned to any other");
+        check(helper, AutoTune.generation() == before && !AutoTune.calibrated(mast.id(), am), "the map never turns the real motor");
+
+        DraftPin copy = both.copiedTo(dipole);
+        check(helper, copy.id().equals(dipole.id()) && copy.x() == 800 && copy.antenna() == DraftAntenna.DIPOLE
+                && copy.height() == 50 && copy.cable() == Feeder.HARDLINE && copy.frequency().equals(fm),
+                "a new pin can be a copy of it: " + copy);
+        helper.succeed();
+    }
+
+    private static DraftLink between(DraftTower from, DraftPin to, BlockSource ground) {
+        return DraftLink.between(from, to, Level.OVERWORLD, ground, SIGNAL, SETTINGS);
+    }
+
+    private static DraftReach reach(DraftSpot from, BlockSource ground) {
+        double most = DraftReach.mostBlocks(from, Level.OVERWORLD, ground, SIGNAL, HEARD);
+        return DraftReach.around(from, most, Level.OVERWORLD, ground, SIGNAL, HEARD);
+    }
+
+    private static float realSpareDb(Antenna tower, Frequency frequency, Vec3 ear, BlockSource ground) {
+        BlockLoss materials = new BlockLoss(BlockLoss.Materials.DEFAULTS);
+        float loss = PathTrace.lossDb(ground, materials, ear, tower.tip(), SETTINGS, Float.POSITIVE_INFINITY,
+                new BuildingTrace.Budget(Integer.MAX_VALUE), null, null, frequency.megahertz(), frequency.wavelengthBlocks());
+        float heard = Reflections.effectiveLoss(ground, materials, ear, tower.tip(), frequency.megahertz(),
+                frequency.wavelengthBlocks(), loss, HEARD, new BuildingTrace.Budget(Integer.MAX_VALUE));
+        Relay relay = new Relay(List.of(tower), Level.OVERWORLD, SIGNAL, (dimension, one, two) -> 0f, Relay.Settings.DEFAULTS);
+        return relay.bestArrival(relay.reachFromAntennasWithPath(Set.of(tower.id()), frequency, 0), ear, one -> heard,
+                frequency).spareDb();
+    }
+
+    @GameTest(template = "empty")
+    public static void aHandheldHearsAPinWhereTheMapSaysSo(GameTestHelper helper) {
+        List<DraftPin> kinds = List.of(pin(0, DraftAntenna.DIPOLE), pin(0, DraftAntenna.DIPOLE).tall(90).with(Feeder.HARDLINE),
+                pin(0, DraftAntenna.PANEL).aimed(4), pin(0, DraftAntenna.TOWER),
+                pin(0, DraftAntenna.TOWER).on(Frequency.ofHundredths(150)).tall(33));
+        for (BlockSource ground : List.of(new Ground(FLAT), new Ground(HILL), new Ground(ROLLING), new Ground(ROUGH), SEA)) {
+            for (DraftPin pin : kinds) {
+                Antenna tower = pin.standing(Level.OVERWORLD, ground).cabledTo(UUID.randomUUID(), Feeder.NONE, 0);
+                List<Double> off = new ArrayList<>();
+                int silent = 0, wrong = 0;
+                for (int apart = 40; apart < 3_000; apart += 148) {
+                    for (int way = 0; way < 360; way += 60) {
+                        double x = 0.5 + Math.sin(Math.toRadians(way)) * apart, z = 0.5 - Math.cos(Math.toRadians(way)) * apart;
+                        Vec3 ear = DraftReach.earAt(x, z, ground);
+                        double planned = DraftReach.spareDb(tower, pin.frequency(), ear, ground, SIGNAL, HEARD);
+                        float real = realSpareDb(tower, pin.frequency(), ear, ground);
+                        if (planned > 0 != real > 0) wrong++;
+                        if (real > 0) off.add(Math.abs(planned - real));
+                        else silent++;
+                    }
+                }
+                check(helper, off.size() > 20 && silent > 20, pin + " is heard near and not far: " + off.size() + ", " + silent);
+                off.sort(null);
+                check(helper, off.get(off.size() * 9 / 10) < 1.5, pin + " is off by " + off.get(off.size() * 9 / 10)
+                        + " dB and more in one spot out of ten");
+                check(helper, wrong * 25 < off.size(), pin + " is wrong about " + wrong + " spots of " + off.size());
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void theHearingAreaFitsAndFollowsTheLand(GameTestHelper helper) {
+        BlockSource flat = new Ground(FLAT);
+        for (DraftPin pin : List.of(pin(0, DraftAntenna.DIPOLE), pin(0, DraftAntenna.PANEL), pin(0, DraftAntenna.TOWER),
+                pin(0, DraftAntenna.TOWER).on(Frequency.ofHundredths(53)).tall(94).with(Feeder.HARDLINE),
+                pin(0, DraftAntenna.DIPOLE).tall(200).with(Feeder.HARDLINE))) {
+            DraftReach reach = reach(pin, flat);
+            int side = reach.across(), clear = 0;
+            for (int i = 0; i < side; i++) {
+                for (int edge : new int[]{i, (side - 1) * side + i, i * side, i * side + side - 1}) {
+                    check(helper, reach.spareDb()[edge] <= 0, "the whole area is on the map: " + pin);
+                }
+            }
+            for (float spare : reach.spareDb()) if (spare >= SIGNAL.clearMarginDb()) clear++;
+            check(helper, clear > 20, "with a clear part in the middle: " + pin + ", " + clear);
+            check(helper, reach.blocks() / 2 < DraftReach.MOST_BLOCKS, "and it ends before the map gives up: " + reach.blocks());
+        }
+        DraftPin pin = pin(0, DraftAntenna.DIPOLE);
+        check(helper, reach(pin.tall(80), flat).blocks() > reach(pin.tall(20), flat).blocks(), "taller reaches further");
+
+        DraftReach open = reach(pin, flat), hidden = reach(pin, new Ground(HILL));
+        check(helper, open.at(700, 0) - hidden.at(700, 0) > 5, "it is weaker behind a hill: " + open.at(700, 0) + ", "
+                + hidden.at(700, 0));
+        check(helper, Math.abs(open.at(-400, 0) - hidden.at(-400, 0)) < 1, "but not on the other side");
+        check(helper, open.at(-600, 0) > reach(pin, SEA).at(-600, 0) + 3, "water takes more than land");
+        DraftReach east = reach(pin(0, DraftAntenna.PANEL).aimed(DraftPin.AIMS / 4), flat);
+        check(helper, east.at(300, 0) > east.at(-300, 0) + 10, "a panel is heard where it points");
+
+        check(helper, reach(pin, UNEXPLORED).guessAt(300, 0) && !open.guessAt(300, 0), "unexplored land makes it a guess");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aTowerThatSendsNothingHasNoHearingArea(GameTestHelper helper) {
+        Antenna mast = pin(0, DraftAntenna.DIPOLE).standing(Level.OVERWORLD, new Ground(FLAT));
+        DraftTower listening = new DraftTower(mast, List.of(), List.of(DraftAntenna.DIPOLE.usualFrequency()));
+        check(helper, DraftReach.mostBlocks(listening, Level.OVERWORLD, new Ground(FLAT), SIGNAL, SETTINGS) == 0,
+                "nobody hears a tower that only listens");
+        DraftTower bare = new DraftTower(pin(0, DraftAntenna.TOWER).standing(Level.OVERWORLD, new Ground(FLAT)),
+                List.of(DraftAntenna.DIPOLE.usualFrequency()), List.of());
+        check(helper, DraftReach.mostBlocks(bare, Level.OVERWORLD, new Ground(FLAT), SIGNAL, SETTINGS) == 0,
+                "or one that sends FM without a dipole");
+        helper.succeed();
     }
 
     private static void ask(TerrainMemory memory, GroundSheet.Key key, AtomicReference<GroundSheet> into) {

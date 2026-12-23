@@ -10,12 +10,14 @@ import dev.openchannel.rack.modules.Combiner;
 import dev.openchannel.rack.modules.Diplexer;
 import dev.openchannel.rack.modules.Duplexer;
 import dev.openchannel.rack.modules.FullBlockRack;
+import dev.openchannel.rack.modules.LinkTester;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.rack.modules.ModuleRadio;
 import dev.openchannel.rack.modules.Receiver;
 import dev.openchannel.rack.modules.Scrambler;
 import dev.openchannel.rack.modules.Transmitter;
 import dev.openchannel.radio.AntennaStore;
+import dev.openchannel.radio.TowerEnd;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.AntennaMatch;
 import dev.openchannel.signal.AntennaMatching;
@@ -109,6 +111,8 @@ public final class RackModuleStore extends SavedData {
 
     private final Map<ModuleNode.Id, Optional<SoundLine>> soundLines = new HashMap<>();
     private long soundLinesAt = -1;
+    private Map<BlockPos, TowerEnd> towerEnds = Map.of();
+    private long towerEndsAt = -1;
     private ServerLevel level;
 
     public RackModuleStore() {}
@@ -515,6 +519,29 @@ public final class RackModuleStore extends SavedData {
         return null;
     }
 
+    public record Hookup(BlockPos base, List<Frequency> sends, List<Frequency> hears) {}
+
+    public List<Hookup> hookups(Predicate<ItemStack> landlineRacks) {
+        List<Hookup> out = new ArrayList<>();
+        for (Map.Entry<UUID, CompoundTag> site : siteWiring.entrySet()) {
+            if (site.getKey().equals(LOOSE)) continue;
+            List<Wire> wires = ExplicitWiring.read(site.getValue());
+            for (Wire wire : wires) {
+                Wire.End tower = wire.from().isAntenna() ? wire.from() : wire.to();
+                ModuleNode.Id node = wire.from().module() ? wire.from().node() : wire.to().node();
+                ItemStack stack = node == null || !tower.isAntenna() ? null : moduleAt(node);
+                if (stack == null || !LandlineRack.isLandlineRack(stack) || !LandlineRack.onCoax(wire, node)
+                        || !landlineRacks.test(stack)) continue;
+                Set<Frequency> sends = new java.util.TreeSet<>(), hears = new java.util.TreeSet<>();
+                for (RadioBehind radio : radiosBehind(wires, node, LandlineRack.behaviour().output(LandlineRack.RF_OUT))) {
+                    (radio.sends() ? sends : hears).add(radio.frequency());
+                }
+                out.add(new Hookup(tower.antenna(), List.copyOf(sends), List.copyOf(hears)));
+            }
+        }
+        return out;
+    }
+
     @Nullable
     private ModuleNode.Id tunerOn(List<Wire> wires, ModuleNode.Id landlineRack) {
         Port jack = AntennaTunerModule.behaviour().output(AntennaTunerModule.ANTENNA);
@@ -911,28 +938,34 @@ public final class RackModuleStore extends SavedData {
             BlockPos hearing = hearingBase(site, receiver);
             UUID listensOn = hearing == null ? null : antennas.idAt(hearing);
             if (listensOn == null) continue;
-            List<StationPath> paths = transmittersFrom(wires, across(wires, receiver, audioOut));
-            StationPath path = paths.isEmpty() ? null : paths.getFirst();
-            ItemStack stack = path == null ? null : moduleAt(path.transmitter());
-            if (stack == null || !ModuleRadio.isOn(stack)) continue;
             Frequency hears = ModuleRadio.frequencyOf(found.stack());
-            RackSignal shaped = ModuleChain.of(path.before()).run(RackSignal.of(hears,
-                    dev.openchannel.radio.BandPlan.DEFAULT.band(hears).modulation(), CLEAR_MARGIN_DB));
-            if (shaped == null) continue;
-            Transmitter.Route route = routeOf(path.transmitter());
-            UUID sendsFrom = route.base() == null ? null : antennas.idAt(route.base());
-            if (route.status() != Transmitter.Status.ON_AIR || sendsFrom == null) continue;
-            Frequency sends = ModuleRadio.frequencyOf(stack);
-            RackSignal leaving = route.chain().run(RackSignal.of(sends,
-                    dev.openchannel.radio.BandPlan.DEFAULT.band(sends).modulation(), CLEAR_MARGIN_DB));
-            if (leaving == null) continue;
-            List<dev.openchannel.rack.circuit.AudioStep> audio = new ArrayList<>(Transmitter.audioOf(path.before()));
-            audio.addAll(route.audio());
-            out.add(new SiteCircuits.Translator(site, receiver, hears, listensOn, path.transmitter(), sends, sendsFrom,
-                    shaped.pitch() * leaving.pitch(), audio,
-                    Scrambler.codesOf(level, path.before())));
+            transmittersFrom(wires, across(wires, receiver, audioOut)).stream()
+                    .limit(OpenChannelConfig.stationTransmitters())
+                    .map(path -> translatorOver(site, receiver, hears, listensOn, path, antennas))
+                    .filter(java.util.Objects::nonNull).forEach(out::add);
         }
         return out;
+    }
+
+    @Nullable
+    private SiteCircuits.Translator translatorOver(UUID site, ModuleNode.Id receiver, Frequency hears, UUID listensOn,
+                                                   StationPath path, AntennaStore antennas) {
+        ItemStack stack = moduleAt(path.transmitter());
+        if (stack == null || !ModuleRadio.isOn(stack)) return null;
+        RackSignal shaped = ModuleChain.of(path.before()).run(RackSignal.of(hears,
+                dev.openchannel.radio.BandPlan.DEFAULT.band(hears).modulation(), CLEAR_MARGIN_DB));
+        if (shaped == null) return null;
+        Transmitter.Route route = routeOf(path.transmitter());
+        UUID sendsFrom = route.base() == null ? null : antennas.idAt(route.base());
+        if (route.status() != Transmitter.Status.ON_AIR || sendsFrom == null) return null;
+        Frequency sends = ModuleRadio.frequencyOf(stack);
+        RackSignal leaving = route.chain().run(RackSignal.of(sends,
+                dev.openchannel.radio.BandPlan.DEFAULT.band(sends).modulation(), CLEAR_MARGIN_DB));
+        if (leaving == null) return null;
+        List<dev.openchannel.rack.circuit.AudioStep> audio = new ArrayList<>(Transmitter.audioOf(path.before()));
+        audio.addAll(route.audio());
+        return new SiteCircuits.Translator(site, receiver, hears, listensOn, path.transmitter(), sends, sendsFrom,
+                shaped.pitch() * leaving.pitch(), audio, Scrambler.codesOf(level, path.before()));
     }
 
     public record StationPath(ModuleNode.Id transmitter, List<ItemStack> before) {
@@ -1316,6 +1349,50 @@ public final class RackModuleStore extends SavedData {
         circuits();
         CachedCircuits had = cached;
         return had == null ? Map.of() : had.clashes();
+    }
+
+    public Map<BlockPos, TowerEnd> towerEnds() {
+        if (towerEndsAt == revision) return towerEnds;
+        Set<UUID> sites = new HashSet<>();
+        for (Entry entry : byPos.values()) if (entry.site() != null) sites.add(entry.site());
+        Map<BlockPos, TowerEnd> out = new HashMap<>();
+        for (UUID site : sites) {
+            Map<BlockPos, TreeSet<Frequency>> sends = new HashMap<>(), receives = new HashMap<>();
+            List<Found> installed = installedOn(site);
+            for (Found found : installed) {
+                if (!ModuleRadio.tunable(found.stack()) || !ModuleRadio.isOn(found.stack())) continue;
+                ModuleNode.Id id = new ModuleNode.Id(found.rackAt(), found.bay());
+                boolean receiver = Receiver.isReceiver(found.stack());
+                Transmitter.Route route = receiver ? Transmitter.Route.NONE : routeOf(id);
+                BlockPos base = receiver ? hearingBase(site, id)
+                        : route.status() == Transmitter.Status.ON_AIR ? route.base() : null;
+                if (base == null) continue;
+                (receiver ? receives : sends).computeIfAbsent(base, at -> new TreeSet<>()).add(ModuleRadio.frequencyOf(found.stack()));
+            }
+            for (Found found : installed) {
+                if (!LandlineRack.isLandlineRack(found.stack())) continue;
+                ModuleNode.Id id = new ModuleNode.Id(found.rackAt(), found.bay());
+                BlockPos base = baseFedBy(site, id);
+                if (base == null) continue;
+                out.put(base, new TowerEnd(id, LandlineRack.answers(found.stack()),
+                        List.copyOf(sends.getOrDefault(base, new TreeSet<>())),
+                        List.copyOf(receives.getOrDefault(base, new TreeSet<>()))));
+            }
+        }
+        towerEnds = Map.copyOf(out);
+        towerEndsAt = revision;
+        return towerEnds;
+    }
+
+    @Nullable
+    public ModuleNode.Id landlineRackTestedBy(ModuleNode.Id tester) {
+        UUID site = siteOf(tester.rack());
+        if (site == null) return null;
+        for (Cables.Plug plug : across(wiresOf(site), tester, LinkTester.behaviour().output(LinkTester.TEST))) {
+            ItemStack stack = moduleOf(plug);
+            if (stack != null && LandlineRack.isLandlineRack(stack)) return plug.node();
+        }
+        return null;
     }
 
     private Map<BlockPos, TowerClash> clashesIn(Set<UUID> sites) {

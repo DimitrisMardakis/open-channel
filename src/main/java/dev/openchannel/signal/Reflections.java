@@ -54,6 +54,20 @@ public final class Reflections {
         return (float) Math.max(0.0, best);
     }
 
+    public static float groundLoss(BlockSource blocks, Vec3 a, Vec3 b, double wavelengthBlocks, float directLossDb,
+                                   PathLossCache.Settings settings) {
+        double directDistance = a.distanceTo(b);
+        if (!settings.groundReflection() || !(wavelengthBlocks > 0.0) || !Double.isFinite(wavelengthBlocks)
+                || !(directDistance > MIN_DISTANCE)) return directLossDb;
+        Candidate ground = ground(blocks, null, a, b, directDistance, wavelengthBlocks,
+                new BuildingTrace.Budget(Integer.MAX_VALUE));
+        return ground == null ? directLossDb : (float) combine(amplitude(directLossDb), ground);
+    }
+
+    public static double leastLossDb(double directLossDb) {
+        return Math.max(0.0, -20.0 * Math.log10(amplitude(directLossDb) + WATER_AMPLITUDE));
+    }
+
     private record Candidate(double amplitude, double phaseRadians) {}
 
     private record Plane(int axis, int coordinate) {}

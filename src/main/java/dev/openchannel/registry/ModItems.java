@@ -6,6 +6,7 @@ import dev.openchannel.item.HandheldRadioItem;
 import dev.openchannel.item.PatchCableItem;
 import dev.openchannel.item.TestCableItem;
 import dev.openchannel.rack.modules.LandlineRack;
+import dev.openchannel.rack.modules.LinkTester;
 import dev.openchannel.rack.modules.AntennaTunerModule;
 import dev.openchannel.rack.modules.Combiner;
 import dev.openchannel.rack.modules.Diplexer;
@@ -71,6 +72,9 @@ public final class ModItems {
             module("auto_tune_motor", ModuleSize.HALF, AntennaTunerModule.behaviour());
     public static final DeferredItem<RackModuleItem> FULL_BLOCK_RACK =
             module("full_block_rack", ModuleSize.HALF, FullBlockRack.behaviour());
+
+    public static final DeferredItem<RackModuleItem> LINK_TESTER =
+            module("link_tester", ModuleSize.HALF, LinkTester.behaviour());
 
     private static DeferredItem<RackModuleItem> module(String name, ModuleSize size) {
         return module(name, size, ModuleBehaviour.NONE);

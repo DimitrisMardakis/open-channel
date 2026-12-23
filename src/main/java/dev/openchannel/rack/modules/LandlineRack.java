@@ -110,8 +110,10 @@ public final class LandlineRack {
 
     private static ModulePanel.Shown shown(ServerLevel level, ModuleNode.Id id, ItemStack stack, int page) {
         TowerReading reading = TowerReading.of(level, id, stack);
+        boolean pinged = level.getBlockEntity(id.rack()) instanceof RackBlockEntity rack && rack.pingLit();
         return new ModulePanel.Shown(Lamp.WORKING | (reading.role().sends() ? SENDS : 0)
-                | (reading.role().receives() ? RECEIVES : 0) | (reading.warning() != null ? FAULT : 0),
+                | (reading.role().receives() ? RECEIVES : 0) | (reading.warning() != null ? FAULT : 0)
+                | (pinged ? PINGED : 0),
                 reading.lines(page));
     }
 
@@ -264,6 +266,10 @@ public final class LandlineRack {
 
     public static boolean answers(ItemStack stack) {
         return tagOf(stack).getBoolean(TAG_ANSWERS);
+    }
+
+    public static boolean belongsTo(ItemStack stack, UUID player) {
+        return player.equals(owner(stack)) || trusted(stack).contains(player);
     }
 
     public static boolean mayChange(ItemStack stack, UUID player) {

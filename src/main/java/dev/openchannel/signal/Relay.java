@@ -348,6 +348,70 @@ public final class Relay {
         return -1;
     }
 
+    public SignalModel signal() {
+        return signal;
+    }
+
+    public boolean measured(Antenna a, Antenna b) {
+        return losses.known(dimension, a, b);
+    }
+
+    public double groundDb(Antenna a, Antenna b) {
+        return losses.lossDb(dimension, a, b);
+    }
+
+    public double marginDb(Antenna from, Antenna to, Frequency frequency) {
+        if (signal.physical()) return LinkEstimate.marginDb(signal, from, to, groundDb(from, to), frequency);
+        return signal.marginDbOf(hop(from, to, frequency), frequency);
+    }
+
+    public Reach reachOfTest(UUID antenna, Frequency frequency) {
+        int own = indexOf(antenna);
+        Relay from = own < 0 || antennas.get(own).role().sends() ? this : sendingFrom(own, frequency);
+        return from.reachFromAntennasWithPath(java.util.Set.of(antenna), frequency, 0.0);
+    }
+
+    private Relay sendingFrom(int own, Frequency frequency) {
+        List<Antenna> sending = new ArrayList<>(antennas);
+        Antenna tower = antennas.get(own);
+        sending.set(own, tower.withRole(AntennaRole.of(tower.role().receives(), true)));
+        Relay next = new Relay(this, sending);
+        float[][] links = next.between;
+        if (signal.physical()) {
+            links = matrix(frequency).clone();
+            for (int i = 0; i < links.length; i++) links[i] = links[i].clone();
+            next.matrices.put(frequency, links);
+            next.autoMatrices.put(frequency, new AutoMatrix(AutoTune.generation(), links));
+        }
+        for (int j = 0; j < links.length; j++) {
+            if (j != own) next.pair(links, Math.min(own, j), Math.max(own, j), frequency);
+        }
+        return next;
+    }
+
+    public List<Antenna> wayTo(Reach reach, int antenna) {
+        List<Antenna> way = new ArrayList<>();
+        int n = antennas.size(), at = antenna;
+        if (at < 0 || at >= n) return way;
+        if (reach.heard()[at] > reach.quality()[at]) {
+            way.add(antennas.get(at));
+            at = reach.heardFrom()[at];
+        }
+        for (int guard = 0; at >= 0 && guard <= 2 * n; guard++) {
+            way.add(antennas.get(at));
+            int prev = reach.cameFrom()[at];
+            if (prev <= -2) {
+                int entry = -prev - 2;
+                if (entry != at) way.add(antennas.get(entry));
+                at = reach.heardFrom()[entry];
+            } else {
+                at = prev;
+            }
+        }
+        java.util.Collections.reverse(way);
+        return way;
+    }
+
     public Reach reachWithPath(List<Vec3> transmitters, Frequency frequency, ToDoubleFunction<Antenna> entryLoss) {
         Paths paths = Paths.of(antennas.size());
         return new Reach(reachFrom(transmitters, frequency, entryLoss, paths), paths.cameFrom(), paths.heardFrom(),

@@ -10,6 +10,10 @@ public interface PathLosses {
 
     float lossDb(ResourceKey<Level> dimension, Antenna a, Antenna b);
 
+    default boolean known(ResourceKey<Level> dimension, Antenna a, Antenna b) {
+        return true;
+    }
+
     default float lossDb(ResourceKey<Level> dimension, Vec3 radio, Antenna mast) {
         return 0f;
     }

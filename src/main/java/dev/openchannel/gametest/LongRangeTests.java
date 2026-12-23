@@ -289,7 +289,7 @@ public final class LongRangeTests {
         int fromX = Math.floorDiv(here.getX(), cell) * cell, fromZ = Math.floorDiv(here.getZ(), cell) * cell;
         int highest = Integer.MIN_VALUE;
         for (int x = fromX; x < fromX + cell; x++) {
-            for (int z = fromZ; z < fromZ + cell; z++) highest = Math.max(highest, ground.surface(x, z));
+            for (int z = fromZ; z < fromZ + cell; z++) highest = Math.max(highest, TerrainMemory.groundOf(level.getChunk(new BlockPos(x, 0, z)), x, z));
         }
         int highestInCell = highest;
         memory.remember(level.getChunk(here));

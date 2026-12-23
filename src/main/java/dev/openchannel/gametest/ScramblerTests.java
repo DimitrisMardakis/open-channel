@@ -280,7 +280,7 @@ public final class ScramblerTests {
         helper.succeed();
     }
 
-    private static void turn(GameTestHelper helper, BlockPos at, int bay, String digits) {
+    static void turn(GameTestHelper helper, BlockPos at, int bay, String digits) {
         RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(at);
         for (int wheel = 0; wheel < ScrambleCode.WHEELS; wheel++) {
             int now = Scrambler.codeOf(helper.getLevel().getServer(), rack.moduleAt(bay)).digit(wheel);

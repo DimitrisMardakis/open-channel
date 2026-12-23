@@ -1,6 +1,8 @@
 package dev.openchannel.block;
 
 import dev.openchannel.rack.modules.LandlineRack;
+import dev.openchannel.rack.modules.LinkTest;
+import dev.openchannel.rack.modules.LinkTester;
 import dev.openchannel.rack.modules.Scrambler;
 import dev.openchannel.radio.ScrambleCode;
 import dev.openchannel.world.BlockAnchors;
@@ -37,6 +39,8 @@ import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
@@ -64,6 +68,7 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
     private static final int REGROUP_TICKS = 20;
     private static final int PRESSED = 1;
     private static final double READING_DISTANCE = 8.0;
+    private static final int PING_TICKS = 60;
     private static final List<List<Component>> NOTHING_SHOWN = Collections.nCopies(RackBays.COUNT, List.of());
     private static final String TAG_MODULES = "modules";
     private static final String TAG_BAY = "bay";
@@ -82,6 +87,8 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
     private List<Wire> clientWires = List.of();
     private int lamps;
     private final int[] pages = new int[RackBays.COUNT];
+    private final LinkTest[] linkTests = new LinkTest[RackBays.COUNT];
+    private long pingLitUntil = Long.MIN_VALUE;
     private List<List<Component>> readouts = NOTHING_SHOWN;
     private final ScrambleCode[] wheels = noCodes();
     private final Map<ServerPlayer, ScrambleCode[]> readers = new WeakHashMap<>();
@@ -94,6 +101,7 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
         if (rack.group == null || level.getGameTime() % REGROUP_TICKS == 0) {
             rack.group = RackGroup.around(level, pos);
             rack.remember();
+            rack.runTests();
             rack.refreshPanels();
         }
         if (rack.leads() && rack.server() == null && rack.power.tick()) rack.setChanged();
@@ -116,6 +124,31 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
             if (!modules[bay].isEmpty()) installed.add(new RackModuleStore.Installed(bay, modules[bay]));
         }
         RackModuleStore.of(server).remember(worldPosition, siteOf(directMainframe()), installed);
+    }
+
+    private void runTests() {
+        if (!(level instanceof ServerLevel server)) return;
+        for (int bay = 0; bay < RackBays.COUNT; bay++) {
+            if (LinkTester.isTester(modules[bay]) && powered()) LinkTester.eachSecond(server, this, bay);
+        }
+    }
+
+    public LinkTest linkTest(int bay) {
+        if (linkTests[bay] == null) linkTests[bay] = new LinkTest();
+        return linkTests[bay];
+    }
+
+    public boolean pingLit() {
+        return level != null && level.getGameTime() < pingLitUntil;
+    }
+
+    public void pinged() {
+        if (level == null || !powered()) return;
+        boolean lit = pingLit();
+        pingLitUntil = level.getGameTime() + PING_TICKS;
+        if (lit) return;
+        level.playSound(null, worldPosition, SoundEvents.NOTE_BLOCK_BIT.value(), SoundSource.BLOCKS, 0.6f, 1.5f);
+        refreshPanels();
     }
 
     private void readPanels() {
@@ -318,6 +351,7 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
         ItemStack taken = modules[start];
         modules[start] = ItemStack.EMPTY;
         pages[start] = 0;
+        linkTests[start] = null;
         modulesChanged();
         return taken;
     }

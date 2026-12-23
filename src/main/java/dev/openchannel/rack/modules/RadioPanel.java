@@ -57,14 +57,9 @@ public final class RadioPanel {
                             ModuleRadio.stateOf(rack, bay).setOn(!ModuleRadio.isOn(rack.moduleAt(bay)));
                             return true;
                         }))
-                .button("Band", 3f, 3.5f, new Link(stack -> 0.0,
-                        stack -> BandPlan.DEFAULT.band(ModuleRadio.frequencyOf(stack)).name(),
-                        (rack, bay, steps) -> ModuleRadio.nextBand(rack, bay)))
-                .knob("Tune", 6.3f, 3.8f, new Link(
-                        stack -> (double) ModuleRadio.frequencyOf(stack).hundredths() / coarse(stack),
-                        RadioPanel::shown, (rack, bay, steps) -> tune(rack, bay, steps, coarse(rack.moduleAt(bay)))))
-                .knob("Fine", 9.7f, 3.8f, new Link(stack -> (double) ModuleRadio.frequencyOf(stack).hundredths(),
-                        RadioPanel::shown, (rack, bay, steps) -> tune(rack, bay, steps, 1)));
+                .button("Band", 3f, 3.5f, bandButton())
+                .knob("Tune", 6.3f, 3.8f, tuneKnob())
+                .knob("Fine", 9.7f, 3.8f, fineKnob());
         for (int i = 0; i < RadioPresets.SLOTS; i++) {
             int slot = i;
             float u = FIRST_PRESET + slot * PRESET_SPACING;
@@ -74,6 +69,21 @@ public final class RadioPanel {
                             (stack, status) -> Lamp.working(status) && ModuleRadio.activePreset(stack) == slot);
         }
         return panel;
+    }
+
+    static ControlLink bandButton() {
+        return new Link(stack -> 0.0, stack -> BandPlan.DEFAULT.band(ModuleRadio.frequencyOf(stack)).name(),
+                (rack, bay, steps) -> ModuleRadio.nextBand(rack, bay));
+    }
+
+    static ControlLink tuneKnob() {
+        return new Link(stack -> (double) ModuleRadio.frequencyOf(stack).hundredths() / coarse(stack),
+                RadioPanel::shown, (rack, bay, steps) -> tune(rack, bay, steps, coarse(rack.moduleAt(bay))));
+    }
+
+    static ControlLink fineKnob() {
+        return new Link(stack -> (double) ModuleRadio.frequencyOf(stack).hundredths(),
+                RadioPanel::shown, (rack, bay, steps) -> tune(rack, bay, steps, 1));
     }
 
     public static int coarse(ItemStack stack) {

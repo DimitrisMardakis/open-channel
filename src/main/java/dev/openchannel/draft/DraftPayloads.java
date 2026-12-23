@@ -16,6 +16,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -34,15 +35,18 @@ public final class DraftPayloads {
     public static final int SHEETS_AT_ONCE = 16;
     private static final double REACH = 8.0;
     private static final int COARSE_KEPT_TICKS = 600;
+    private static final int LOADED_KEPT_TICKS = 200;
     private static final int COARSE_KEPT = 512;
     private static final CommandRateLimiter EDITS = new CommandRateLimiter(40, 2.0);
     private static final CommandRateLimiter SHEETS = new CommandRateLimiter(160, 2.0);
-    private static final Map<CoarseKey, Coarse> COARSE = new HashMap<>();
+    private static final Map<SheetKey, Coarse> COARSE = new HashMap<>();
+    private static final Map<SheetKey, Long> REMEMBERED = new HashMap<>();
 
     public static Consumer<Plan> planShown = plan -> {};
     public static Consumer<GroundSheet> groundShown = sheet -> {};
+    public static Consumer<Towers> towersShown = towers -> {};
 
-    private record CoarseKey(ResourceKey<Level> dimension, GroundSheet.Key key) {}
+    private record SheetKey(ResourceKey<Level> dimension, GroundSheet.Key key) {}
 
     private record Coarse(GroundSheet sheet, long tick) {}
 
@@ -51,6 +55,7 @@ public final class DraftPayloads {
     public static void register(PayloadRegistrar registrar) {
         registrar.playToClient(Plan.TYPE, Plan.STREAM_CODEC, (plan, context) -> planShown.accept(plan))
                 .playToClient(Ground.TYPE, Ground.STREAM_CODEC, (ground, context) -> groundShown.accept(ground.sheet()))
+                .playToClient(Towers.TYPE, Towers.STREAM_CODEC, (towers, context) -> towersShown.accept(towers))
                 .playToServer(Put.TYPE, Put.STREAM_CODEC, Put::handle)
                 .playToServer(Remove.TYPE, Remove.STREAM_CODEC, Remove::handle)
                 .playToServer(Ask.TYPE, Ask.STREAM_CODEC, Ask::handle);
@@ -62,11 +67,36 @@ public final class DraftPayloads {
             EDITS.clear();
             SHEETS.clear();
             COARSE.clear();
+            REMEMBERED.clear();
         });
     }
 
     public static void open(ServerPlayer player, DraftingTableBlockEntity table) {
         PacketDistributor.sendToPlayer(player, new Plan(table.getBlockPos(), table.pins(), true));
+        PacketDistributor.sendToPlayer(player, new Towers(table.getBlockPos(),
+                DraftTower.of(player.serverLevel(), player.getUUID(), player.position())));
+    }
+
+    public static void survey(ServerLevel level, TerrainMemory memory, GroundSheet.Key key, Consumer<GroundSheet> then) {
+        if (key.scale() == 0) rememberLoaded(level, memory, key);
+        memory.survey(key.x() * key.tiles(), key.z() * key.tiles(), key.tiles(), GroundSheet.CELLS,
+                heights -> then.accept(new GroundSheet(key, heights)));
+    }
+
+    private static void rememberLoaded(ServerLevel level, TerrainMemory memory, GroundSheet.Key key) {
+        SheetKey sheet = new SheetKey(level.dimension(), key);
+        Long before = REMEMBERED.get(sheet);
+        long now = level.getGameTime();
+        if (before != null && now - before < LOADED_KEPT_TICKS) return;
+        if (REMEMBERED.size() >= COARSE_KEPT) REMEMBERED.clear();
+        REMEMBERED.put(sheet, now);
+        int firstX = key.x() * TerrainMemory.TILE_CHUNKS, firstZ = key.z() * TerrainMemory.TILE_CHUNKS;
+        for (int x = firstX; x < firstX + TerrainMemory.TILE_CHUNKS; x++) {
+            for (int z = firstZ; z < firstZ + TerrainMemory.TILE_CHUNKS; z++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(x, z);
+                if (chunk != null) memory.remember(chunk);
+            }
+        }
     }
 
     @Nullable
@@ -100,6 +130,23 @@ public final class DraftPayloads {
 
         @Override
         public Type<Plan> type() {
+            return TYPE;
+        }
+    }
+
+    public record Towers(BlockPos at, List<DraftTower> towers) implements CustomPacketPayload {
+        public static final Type<Towers> TYPE = new Type<>(OpenChannel.id("draft_towers"));
+        public static final StreamCodec<ByteBuf, Towers> STREAM_CODEC = StreamCodec.composite(
+                BlockPos.STREAM_CODEC, Towers::at,
+                DraftTower.STREAM_CODEC.apply(ByteBufCodecs.list(DraftTower.MOST_TOWERS)), Towers::towers,
+                Towers::new);
+
+        public Towers {
+            towers = List.copyOf(towers);
+        }
+
+        @Override
+        public Type<Towers> type() {
             return TYPE;
         }
     }
@@ -183,21 +230,19 @@ public final class DraftPayloads {
                 PacketDistributor.sendToPlayer(player, new Ground(new GroundSheet(key, new short[0])));
                 return;
             }
-            CoarseKey coarse = new CoarseKey(level.dimension(), key);
+            SheetKey coarse = new SheetKey(level.dimension(), key);
             Coarse had = key.scale() == 0 ? null : COARSE.get(coarse);
             if (had != null && level.getGameTime() - had.tick() < COARSE_KEPT_TICKS) {
                 PacketDistributor.sendToPlayer(player, new Ground(had.sheet()));
                 return;
             }
-            memory.survey(key.x() * key.tiles(), key.z() * key.tiles(), key.tiles(), GroundSheet.CELLS,
-                    heights -> level.getServer().execute(() -> {
-                        GroundSheet sheet = new GroundSheet(key, heights);
-                        if (key.scale() > 0) {
-                            if (COARSE.size() >= COARSE_KEPT) COARSE.clear();
-                            COARSE.put(coarse, new Coarse(sheet, level.getGameTime()));
-                        }
-                        if (!player.hasDisconnected()) PacketDistributor.sendToPlayer(player, new Ground(sheet));
-                    }));
+            survey(level, memory, key, sheet -> level.getServer().execute(() -> {
+                if (key.scale() > 0) {
+                    if (COARSE.size() >= COARSE_KEPT) COARSE.clear();
+                    COARSE.put(coarse, new Coarse(sheet, level.getGameTime()));
+                }
+                if (!player.hasDisconnected()) PacketDistributor.sendToPlayer(player, new Ground(sheet));
+            }));
         }
     }
 }

@@ -45,7 +45,7 @@ public final class Repeaters {
 
     public record Output(ResourceKey<Level> dimension, UUID antenna, Frequency frequency) {}
 
-    private record Offer<S>(S source, Relay.Ear ear, float heard, float pitch, List<AudioStep> audio,
+    private record Offer<S>(int turn, S source, Relay.Ear ear, float heard, float pitch, List<AudioStep> audio,
                             ScrambleCode code, @Nullable Carry<S> before) {}
 
     private Repeaters() {}
@@ -54,12 +54,13 @@ public final class Repeaters {
         if (relay.circuits().translators().isEmpty() || starts.isEmpty()) return List.of();
         PriorityQueue<Offer<S>> queue = new PriorityQueue<>(Comparator
                 .comparingDouble((Offer<S> offer) -> -offer.heard())
-                .thenComparingInt(offer -> offer.ear().order()));
+                .thenComparingInt(Offer::turn));
+        int turn = 0;
         for (Start<S> start : starts) {
             for (Relay.Ear ear : relay.earsOn(start.frequency())) {
                 float heard = start.reach().at(ear.antenna());
                 if (heard > 0f) {
-                    queue.add(new Offer<>(start.source(), ear, heard, start.pitch(), start.audio(),
+                    queue.add(new Offer<>(turn++, start.source(), ear, heard, start.pitch(), start.audio(),
                             start.code(), null));
                 }
             }
@@ -82,7 +83,7 @@ public final class Repeaters {
                 if (carried.contains(ear.order())) continue;
                 float heard = offer.heard() * onward.at(ear.antenna());
                 if (heard > 0f) {
-                    queue.add(new Offer<>(offer.source(), ear, heard, carry.pitch(), carry.audio(), carry.code(),
+                    queue.add(new Offer<>(turn++, offer.source(), ear, heard, carry.pitch(), carry.audio(), carry.code(),
                             carry));
                 }
             }

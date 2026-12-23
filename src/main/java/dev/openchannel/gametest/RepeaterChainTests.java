@@ -237,6 +237,65 @@ public final class RepeaterChainTests {
     }
 
     @GameTest(template = "empty")
+    public static void everyOutputOfARepeaterCarriesTheSameStation(GameTestHelper helper) {
+        int away = 400;
+        Tower west = tower(-away), east = tower(away);
+        Tower north = tower(new Vec3(0, 64, -away), UUID.randomUUID(), UUID.randomUUID());
+        Tower middle = tower(0), beside = tower(20);
+        Relay relay = relay(List.of(west, east, north, middle, beside),
+                List.of(repeater(1, middle, A, B), output(1, middle, beside, A, C)));
+        List<RadioDevice> ends = List.of(radio(UUID.randomUUID(), 20, B), radio(UUID.randomUUID(), 20, C));
+        List<StationRouting.Airing> all = List.of(airing(station(west, A), west, List.of()),
+                airing(station(east, A), east, List.of()), airing(station(north, A), north, List.of()));
+        for (List<StationRouting.Airing> sending : List.of(all.subList(0, 2), all.subList(0, 2).reversed(), all, all.reversed())) {
+            Map<UUID, List<Link>> heard = StationRouting.everywhere(snapshot(ends, relay), sending);
+            check(helper, heard.get(sending.getFirst().station().id()).size() == 2,
+                    "equally strong, so the first one goes out on both: " + heard.values().stream().map(List::size).toList());
+        }
+        helper.succeed();
+    }
+
+    private static SiteCircuits.Translator output(int number, Tower ear, Tower mouth, Frequency hears, Frequency sends) {
+        BlockPos rack = new BlockPos(number, 64, 0);
+        return new SiteCircuits.Translator(mouth.mouth().cabled().siteId(), new ModuleNode.Id(rack, 2), hears,
+                ear.ear().id(), new ModuleNode.Id(rack.above(), 0), sends, mouth.mouth().id());
+    }
+
+    @GameTest(template = "empty")
+    public static void repeatersWithTwoOutputsInACircleStillEnd(GameTestHelper helper) {
+        Tower one = tower(0), two = tower(APART);
+        List<Tower> towers = List.of(one, two);
+        UUID talker = UUID.randomUUID();
+        RadioDevice mine = radio(talker, -40, A);
+
+        Relay itself = relay(towers, List.of(repeater(1, one, A, B), output(1, one, one, A, A)));
+        RadioDevice onA = radio(UUID.randomUUID(), 40, A), onB = radio(UUID.randomUUID(), 40, B);
+        List<Link> links = snapshot(List.of(mine, onA, onB), itself).linksOf(talker);
+        check(helper, to(onA, links).size() == 1 && to(onB, links).size() == 1 && carriedOn(itself, mine) == 2,
+                "one that hears its own second output carries it once on each");
+
+        Relay circle = relay(towers, List.of(repeater(1, one, A, B), output(1, one, one, A, C),
+                repeater(2, two, B, A), output(2, two, two, B, C)));
+        UUID both = UUID.randomUUID();
+        RadioDevice first = radio(both, APART / 2.0, B), second = radio(both, APART / 2.0, C);
+        RadioDevice far = radio(UUID.randomUUID(), APART + 40, A);
+        Snapshot snapshot = snapshot(List.of(mine, first, second, far), circle);
+        links = snapshot.linksOf(talker);
+        check(helper, carriedOn(circle, mine) == 4, "two that feed each other end after four: " + carriedOn(circle, mine));
+        check(helper, to(first, links).size() == 1 && to(second, links).size() == 1 && to(far, links).size() == 1
+                && to(mine, links).isEmpty(), "every radio gets it once, and the talker doesn't: " + links.size());
+        check(helper, dev.openchannel.voice.AudioRouting.fromLinks(snapshot, links, talker, 24).inEar().keySet()
+                .equals(Set.of(both, far.holder())), "somebody with two radios hears it in one ear");
+        helper.succeed();
+    }
+
+    private static int carriedOn(Relay relay, RadioDevice from) {
+        Relay.Reach reach = relay.reachWithPath(List.of(from.position()), from.frequency(), mast -> 0.0);
+        return Repeaters.carry(relay, List.of(new Repeaters.Start<>(from.holder(), from.frequency(), reach, 1f, List.of())))
+                .size();
+    }
+
+    @GameTest(template = "empty")
     public static void aBigNetworkOfRepeatersStaysCheap(GameTestHelper helper) {
         Random random = new Random(41);
         Bench.Ids ids = new Bench.Ids(41);

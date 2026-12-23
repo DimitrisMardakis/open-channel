@@ -6,6 +6,7 @@ import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.rack.Cabling;
 import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.rack.circuit.ModuleNode;
+import dev.openchannel.rack.circuit.SiteCircuits;
 import dev.openchannel.rack.circuit.Wire;
 import dev.openchannel.rack.modules.Combiner;
 import dev.openchannel.rack.modules.Diplexer;
@@ -14,10 +15,12 @@ import dev.openchannel.rack.modules.LandlineRack;
 import dev.openchannel.rack.modules.ModuleRadio;
 import dev.openchannel.rack.modules.Receiver;
 import dev.openchannel.rack.modules.RobotVoice;
+import dev.openchannel.rack.modules.Scrambler;
 import dev.openchannel.rack.modules.Transmitter;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.RadioNetwork;
+import dev.openchannel.radio.ScrambleCode;
 import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.registry.ModItems;
 import dev.openchannel.signal.PathLosses;
@@ -53,6 +56,7 @@ import static dev.openchannel.gametest.Checks.check;
 import static dev.openchannel.gametest.RebroadcastTests.CABINET;
 import static dev.openchannel.gametest.RebroadcastTests.FAR_FOOT;
 import static dev.openchannel.gametest.RebroadcastTests.FAR_LINE;
+import static dev.openchannel.gametest.RebroadcastTests.HEAR;
 import static dev.openchannel.gametest.RebroadcastTests.LOWER;
 import static dev.openchannel.gametest.RebroadcastTests.NEAR_FOOT;
 import static dev.openchannel.gametest.RebroadcastTests.NEAR_LINE;
@@ -328,6 +332,91 @@ public final class SimulcastTests {
         });
     }
 
+    private static void repeaterSite(GameTestHelper helper) {
+        site(helper);
+        RebroadcastTests.tower(helper, FAR_FOOT);
+        RebroadcastTests.farLine(helper);
+        RackBlockEntity extra = rack(helper, EXTRA);
+        extra.insert(0, new ItemStack(ModItems.RECEIVER.get()));
+        extra.insert(2, new ItemStack(ModItems.SCRAMBLER.get()));
+        extra.insert(3, new ItemStack(ModItems.ROBOT_VOICE.get()));
+    }
+
+    private static void repeater(GameTestHelper helper) {
+        ModuleRadio.stateOf((RackBlockEntity) helper.getBlockEntity(EXTRA), 0).setFrequency(HEAR);
+        cable(helper, line(helper, FAR_LINE), port(helper, EXTRA, 0, Receiver.behaviour(), "RF"), "a tower to the receiver");
+        cable(helper, port(helper, EXTRA, 0, Receiver.behaviour(), "Audio"), split(helper, "In"), "and into the splitter");
+        for (int i = 0; i < 2; i++) {
+            tune(helper, i, USED[i]);
+            cable(helper, split(helper, "Out " + (i + 1)), audio(helper, i), "the splitter into transmitter " + i);
+            cable(helper, rf(helper, i), diplexer(helper, i == 0 ? "A" : "B"), "transmitter " + i + " into the diplexer");
+        }
+        cable(helper, diplexer(helper, "Common"), line(helper, NEAR_LINE), "and up the other tower");
+    }
+
+    private static List<Frequency> repeated(GameTestHelper helper) {
+        return RebroadcastTests.translatorsHere(helper).stream().map(SiteCircuits.Translator::sends).toList();
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void aReceiverRepeatsOnEveryTransmitter(GameTestHelper helper) {
+        repeaterSite(helper);
+        helper.runAfterDelay(10, () -> {
+            repeater(helper);
+            check(helper, repeated(helper).equals(List.of(FM, AM)), "on both frequencies: " + repeated(helper));
+            UUID talker = UUID.randomUUID(), both = UUID.randomUUID();
+            Vec3 near = Vec3.atCenterOf(helper.absolutePos(FAR_FOOT)).add(-10, 0, 0);
+            RadioNetwork.RadioDevice caller = new RadioNetwork.RadioDevice(UUID.randomUUID(), talker,
+                    helper.getLevel().dimension(), near, HEAR, true, true);
+            RadioNetwork.RadioDevice fm = hand(helper, both, FM), am = hand(helper, both, AM);
+            RadioNetwork.Snapshot snapshot = snapshot(helper, caller, fm, am);
+            List<RadioNetwork.Link> links = snapshot.linksOf(talker);
+            check(helper, links.size() == 2 && links.stream().map(link -> link.receiver().id()).toList()
+                    .containsAll(List.of(fm.id(), am.id())), "a caller is heard on both: " + links.size());
+            AudioRouting.Plan plan = AudioRouting.fromLinks(snapshot, links, talker, 24);
+            check(helper, plan.inEar().keySet().equals(java.util.Set.of(both)) && plan.speakers().isEmpty(),
+                    "and once by somebody with both radios");
+
+            RackBlockEntity radios = (RackBlockEntity) helper.getBlockEntity(LOWER);
+            ModuleRadio.stateOf(radios, 0).setOn(false);
+            check(helper, repeated(helper).equals(List.of(AM)), "with FM off, AM keeps going: " + repeated(helper));
+            ModuleRadio.stateOf(radios, 0).setOn(true);
+            Cabling.unplug(helper.getLevel(), rf(helper, 1));
+            check(helper, repeated(helper).equals(List.of(FM)), "with AM off its tower, FM does: " + repeated(helper));
+            cable(helper, rf(helper, 1), diplexer(helper, "B"), "AM back");
+            Cabling.unplug(helper.getLevel(), split(helper, "Out 1"));
+            check(helper, repeated(helper).equals(List.of(AM)), "without Out 1 only AM is left: " + repeated(helper));
+            Cabling.unplug(helper.getLevel(), split(helper, "In"));
+            check(helper, repeated(helper).isEmpty(), "without In nothing is: " + repeated(helper));
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void aRepeatersEffectsStayOnTheirOwnOutput(GameTestHelper helper) {
+        repeaterSite(helper);
+        helper.runAfterDelay(10, () -> {
+            ScramblerTests.turn(helper, EXTRA, 2, "1234");
+            repeater(helper);
+            Cabling.unplug(helper.getLevel(), split(helper, "Out 1"));
+            Cabling.unplug(helper.getLevel(), split(helper, "Out 2"));
+            cable(helper, split(helper, "Out 1"), port(helper, EXTRA, 2, Scrambler.behaviour(), "A"), "Out 1 to a scrambler");
+            cable(helper, port(helper, EXTRA, 2, Scrambler.behaviour(), "B"), audio(helper, 0), "and on to FM");
+            cable(helper, split(helper, "Out 2"), port(helper, EXTRA, 3, RobotVoice.behaviour(), "A"), "Out 2 to a robot voice");
+            cable(helper, port(helper, EXTRA, 3, RobotVoice.behaviour(), "B"), audio(helper, 1), "and on to AM");
+            List<SiteCircuits.Translator> found = RebroadcastTests.translatorsHere(helper);
+            check(helper, found.size() == 2, "both are repeated: " + found);
+            for (SiteCircuits.Translator one : found) {
+                boolean fm = one.sends().equals(FM);
+                check(helper, one.unlocks().equals(fm ? List.of(new ScrambleCode(1234)) : List.of()),
+                        "only FM opens the code: " + one);
+                check(helper, one.audio().stream().anyMatch(step -> step.item().equals(OpenChannel.id("robot_voice"))) != fm,
+                        "only AM is a robot: " + one);
+            }
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "tall", timeoutTicks = 100)
     public static void aStationStopsAtTheMostTransmittersItMayHave(GameTestHelper helper) {
         site(helper);
@@ -338,7 +427,10 @@ public final class SimulcastTests {
         RackBlockEntity upper = (RackBlockEntity) helper.getBlockEntity(UPPER);
         upper.removeAt(0);
         upper.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
+        upper.insert(2, new ItemStack(ModItems.RECEIVER.get()));
         rack(helper, SIDE).insert(0, new ItemStack(ModItems.COMBINER.get()));
+        RebroadcastTests.tower(helper, FAR_FOOT);
+        RebroadcastTests.farLine(helper);
         helper.runAfterDelay(10, () -> {
             int most = OpenChannelConfig.stationTransmitters();
             check(helper, most == 4, "this test counts on the default of 4: " + most);
@@ -363,6 +455,13 @@ public final class SimulcastTests {
                     .equals(List.of(USED[4], USED[0], USED[1], USED[2])), "the screen shows the nearest four");
             check(helper, frequencies(helper).equals(List.of(USED[0], USED[1], USED[2])),
                     "and the fifth doesn't play, although it has a tower: " + frequencies(helper));
+
+            Cabling.unplug(helper.getLevel(), plug(helper));
+            ModuleRadio.stateOf(upper, 2).setFrequency(HEAR);
+            cable(helper, port(helper, UPPER, 2, Receiver.behaviour(), "RF"), line(helper, FAR_LINE), "a tower to a receiver");
+            cable(helper, port(helper, UPPER, 2, Receiver.behaviour(), "Audio"), split(helper, "In"), "and that instead");
+            check(helper, repeated(helper).equals(List.of(USED[0], USED[1], USED[2])),
+                    "a repeater has the same limit: " + repeated(helper));
             helper.succeed();
         });
     }

@@ -306,8 +306,9 @@ public final class OpenChannelConfig {
                         "Cables already plugged in are left alone.")
                 .defineInRange("patchCableBlocks", DEFAULT_PATCH_CABLE_BLOCKS, 1, 256);
         STATION_TRANSMITTERS = builder
-                .comment("How many transmitters one radio station plays on at once, through splitters. Any more are left",
-                        "out, and the station's screen says so. Every transmitter costs the server a little each tick.")
+                .comment("How many transmitters one radio station plays on at once, through splitters, and how many one",
+                        "receiver repeats on. The nearest ones play and any more are left out. A station's screen says so.",
+                        "Every transmitter costs the server a little each tick.")
                 .defineInRange("stationTransmitters", DEFAULT_STATION_TRANSMITTERS, 1, MOST_STATION_TRANSMITTERS);
         ANCHOR_THIN_CABLES = builder
                 .comment("How many patch cables or thin coax cables one cable anchor holds. Different cables share the",

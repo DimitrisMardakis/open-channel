@@ -1,10 +1,12 @@
 package dev.openchannel.signal;
 
 import dev.openchannel.OpenChannel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -150,13 +152,26 @@ public final class TerrainMemory {
                 for (int ox = 0; ox < cellBlocks; ox++) {
                     for (int oz = 0; oz < cellBlocks; oz++) {
                         int x = baseX + (cx << cellShift) + ox, z = baseZ + (cz << cellShift) + oz;
-                        top = Math.max(top, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) + 1);
+                        if (chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) + 1 > top) {
+                            top = Math.max(top, groundOf(chunk, x, z));
+                        }
                     }
                 }
                 cells[cx * perChunk + cz] = (short) Math.clamp(top, Short.MIN_VALUE + 1, Short.MAX_VALUE);
             }
         }
         submit(() -> store(baseX, baseZ, perChunk, cells));
+    }
+
+    public static int groundOf(ChunkAccess chunk, int x, int z) {
+        int top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos(x, top, z);
+        if (top < chunk.getMinBuildHeight() || !chunk.getBlockState(at).is(BlockLoss.IGNORE)) return top + 1;
+        while (--top >= chunk.getMinBuildHeight()) {
+            BlockState state = chunk.getBlockState(at.setY(top));
+            if (!state.is(BlockLoss.IGNORE) && Heightmap.Types.MOTION_BLOCKING.isOpaque().test(state)) break;
+        }
+        return top + 1;
     }
 
     public void survey(int firstTileX, int firstTileZ, int tilesAcross, int cellsAcross, Consumer<short[]> then) {

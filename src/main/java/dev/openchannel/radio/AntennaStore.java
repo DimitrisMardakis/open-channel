@@ -1,5 +1,6 @@
 package dev.openchannel.radio;
 
+import dev.openchannel.signal.CutAntenna;
 import dev.openchannel.block.PanelAim;
 import dev.openchannel.block.AntennaMast;
 import dev.openchannel.OpenChannel;
@@ -295,9 +296,18 @@ public final class AntennaStore extends SavedData {
             return fmDipole || collinear != null || !panels.isEmpty();
         }
 
-        public boolean outsideCollinear(@Nullable Frequency frequency) {
-            return collinear != null && !fmDipole && panels.isEmpty() && AntennaMatching.fmBroadcast(frequency)
-                    && !collinear.carries(frequency);
+        public boolean outsideAntenna(@Nullable Frequency frequency) {
+            if (!AntennaMatching.fmBroadcast(frequency) || !hasTopElement() || fmDipole) return false;
+            for (AntennaMast.MountedPanel panel : panels) {
+                if (panel.yagi() == null || panel.yagi().carries(frequency)) return false;
+            }
+            return collinear == null || !collinear.carries(frequency);
+        }
+
+        @Nullable
+        public CutAntenna onlyCut() {
+            if (fmDipole || panels.size() + (collinear == null ? 0 : 1) != 1) return null;
+            return collinear != null ? collinear : panels.getFirst().yagi();
         }
     }
 
@@ -482,7 +492,8 @@ public final class AntennaStore extends SavedData {
         north = north.lengthSqr() < 1e-9 ? new Vec3(0, 0, -1) : north.normalize();
         List<Antenna.Panel> out = new ArrayList<>(entry.panels().size());
         for (AntennaMast.MountedPanel panel : entry.panels()) {
-            out.add(Antenna.Panel.of(north, up, PanelAim.bearingOf(panel), PanelAim.tiltOf(panel)));
+            out.add(Antenna.Panel.of(north, up, PanelAim.bearingOf(panel), PanelAim.tiltOf(panel))
+                    .withYagi(panel.yagi()));
         }
         return out;
     }

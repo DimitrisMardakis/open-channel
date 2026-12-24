@@ -30,7 +30,7 @@ public record StationView(BlockPos at, String name, List<Outlet> outlets, int le
                           boolean running, long positionMillis, long lengthMillis,
                           PlayMode mode, List<Links.Link> links, boolean mayAddLinks, String folder)
         implements CustomPacketPayload {
-    public enum Status { OFF, NO_SOURCE, MISSING, NOT_CONNECTED, LEFT_OFF, QUIET, ON_AIR, NO_POWER, NO_DIPOLE, OFF_TUNE, OUTSIDE_COLLINEAR }
+    public enum Status { OFF, NO_SOURCE, MISSING, NOT_CONNECTED, LEFT_OFF, QUIET, ON_AIR, NO_POWER, NO_DIPOLE, OFF_TUNE, OUTSIDE_ANTENNA }
 
     public record Outlet(Frequency frequency, Transmitter.Status route, String via, @Nullable Status problem) {
         private static final StreamCodec<ByteBuf, Outlet> STREAM_CODEC = StreamCodec.composite(
@@ -183,7 +183,7 @@ public record StationView(BlockPos at, String name, List<Outlet> outlets, int le
                 if (via.length() > VIA_LIMIT) via = via.substring(0, VIA_LIMIT);
                 problem = siteProblem(level, station.site(), route.base());
                 if (problem == null && lacksDipole(level, route.base(), sending)) problem = Status.NO_DIPOLE;
-                if (problem == null && outsideCollinear(level, route.base(), sending)) problem = Status.OUTSIDE_COLLINEAR;
+                if (problem == null && outsideAntenna(level, route.base(), sending)) problem = Status.OUTSIDE_ANTENNA;
                 if (problem == null && offTune(level, route.base(), sending)) problem = Status.OFF_TUNE;
             }
             out.add(new Outlet(sending, route.status(), via, problem));
@@ -196,9 +196,9 @@ public record StationView(BlockPos at, String name, List<Outlet> outlets, int le
         return tower != null && !tower.hasTopElement() && AntennaMatching.fmBroadcast(sending);
     }
 
-    public static boolean outsideCollinear(ServerLevel level, BlockPos base, @Nullable Frequency sending) {
+    public static boolean outsideAntenna(ServerLevel level, BlockPos base, @Nullable Frequency sending) {
         AntennaStore.Snapshot tower = AntennaStore.of(level).snapshotOf(base);
-        return tower != null && tower.outsideCollinear(sending);
+        return tower != null && tower.outsideAntenna(sending);
     }
 
     public static boolean offTune(ServerLevel level, BlockPos base, @Nullable Frequency sending) {

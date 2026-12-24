@@ -428,7 +428,7 @@ public class DraftScreen extends Screen {
         boolean here = pin != null;
         nameBox.visible = frequencyBox.visible = heightBox.visible = here;
         antennaButton.visible = cableButton.visible = here;
-        aimSlider.visible = here && pin.antenna() == DraftAntenna.PANEL;
+        aimSlider.visible = here && pin.antenna().aims();
         removeButton.active = here;
         newButton.active = !full();
         newButton.setTooltip(tip(full() ? "draft_full" : "draft_new_hint"));
@@ -596,7 +596,7 @@ public class DraftScreen extends Screen {
         String unit = DraftPin.frequencyOf(frequencyBox.getValue()).map(AntennaMatching::mediumWave)
                 .orElse(AntennaMatching.mediumWave(pin.frequency())) ? "kHz" : "MHz";
         graphics.drawString(font, unit, sideX + SIDE - 21, y + ROW * 2 + 4, LABEL, false);
-        if (pin.antenna() == DraftAntenna.PANEL) {
+        if (pin.antenna().aims()) {
             graphics.drawString(font, Component.translatable("screen.openchannel.draft_aim"), sideX, y + ROW * 5 + 4,
                     LABEL, false);
         } else if (AntennaMatching.mediumWave(pin.frequency())) {
@@ -835,7 +835,7 @@ public class DraftScreen extends Screen {
         if (spot instanceof DraftTower tower) {
             for (Antenna.Panel panel : tower.antenna().panels()) {
                 Vec3 aim = panel.boresight();
-                renderBeam(graphics, x, y, Math.toDegrees(Math.atan2(aim.x, -aim.z)));
+                renderBeam(graphics, x, y, Math.toDegrees(Math.atan2(aim.x, -aim.z)), panel.beamDegrees());
             }
             line(graphics, x + 0.5, y - 12, x - 2.5, y + 1, 1, colour, BEAM, 0);
             line(graphics, x + 0.5, y - 12, x + 3.5, y + 1, 1, colour, BEAM, 0);
@@ -844,16 +844,18 @@ public class DraftScreen extends Screen {
             graphics.fill(x - 1, y - 13, x + 2, y - 11, colour);
             return;
         }
-        if (spot instanceof DraftPin pin && pin.antenna() == DraftAntenna.PANEL) renderBeam(graphics, x, y, pin.aimDegrees());
+        if (spot instanceof DraftPin pin && pin.antenna().aims()) {
+            renderBeam(graphics, x, y, pin.aimDegrees(), pin.antenna().beamDegrees());
+        }
         graphics.fill(x, y - 5, x + 1, y + 1, colour);
         graphics.fill(x - 2, y - 11, x + 3, y - 4, colour);
         graphics.fill(x - 3, y - 10, x + 4, y - 5, colour);
         graphics.fill(x - 1, y - 9, x + 1, y - 7, WHITE);
     }
 
-    private static void renderBeam(GuiGraphics graphics, int x, int y, double aimDegrees) {
+    private static void renderBeam(GuiGraphics graphics, int x, int y, double aimDegrees, double beamDegrees) {
         for (int side = -1; side <= 1; side += 2) {
-            double angle = Math.toRadians(aimDegrees + side * PanelPattern.BEAMWIDTH_DEGREES / 2);
+            double angle = Math.toRadians(aimDegrees + side * beamDegrees / 2);
             line(graphics, x + 0.5, y, x + 0.5 + Math.sin(angle) * BEAM, y - Math.cos(angle) * BEAM, 1, BEAM_COLOUR,
                     BEAM, 1);
         }

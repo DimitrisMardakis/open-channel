@@ -1,12 +1,10 @@
 package dev.openchannel.signal;
 
 import dev.openchannel.radio.Frequency;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
-import java.util.Locale;
 
-public record Collinear(int sections, int cut) {
+public record Collinear(int sections, int cut) implements CutAntenna {
     public static final int MOST_SECTIONS = 3;
     public static final List<Integer> CUTS_MEGAHERTZ = List.of(90, 94, 98, 102, 106);
     public static final int USUAL_CUT = 2;
@@ -27,25 +25,14 @@ public record Collinear(int sections, int cut) {
         return new Collinear(sections, nearest);
     }
 
-    public double lowestMegahertz() {
-        return CUTS_MEGAHERTZ.get(cut) * (1.0 - SPREAD / sections);
+    @Override
+    public int cutMegahertz() {
+        return CUTS_MEGAHERTZ.get(cut);
     }
 
-    public double highestMegahertz() {
-        return CUTS_MEGAHERTZ.get(cut) * (1.0 + SPREAD / sections);
-    }
-
-    public boolean carries(@Nullable Frequency frequency) {
-        return AntennaMatching.fmBroadcast(frequency) && frequency.megahertz() >= lowestMegahertz()
-                && frequency.megahertz() <= highestMegahertz();
-    }
-
-    public String lowest() {
-        return String.format(Locale.ROOT, "%.1f", Math.max(88.0, Math.ceil(lowestMegahertz() * 10.0 - 1e-6) / 10.0));
-    }
-
-    public String highest() {
-        return String.format(Locale.ROOT, "%.1f", Math.min(108.0, Math.floor(highestMegahertz() * 10.0 + 1e-6) / 10.0));
+    @Override
+    public double spread() {
+        return SPREAD / sections;
     }
 
     public double elevationBeamDegrees() {

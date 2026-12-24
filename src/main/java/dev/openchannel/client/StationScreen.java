@@ -383,7 +383,7 @@ public class StationScreen extends Screen {
                     .withStyle(ChatFormatting.RED);
             case NO_DIPOLE -> Component.translatable("screen.openchannel.station_status_no_dipole")
                     .withStyle(ChatFormatting.RED);
-            case OUTSIDE_COLLINEAR -> Component.translatable("screen.openchannel.station_status_outside_collinear")
+            case OUTSIDE_ANTENNA -> Component.translatable("screen.openchannel.station_status_outside_antenna")
                     .withStyle(ChatFormatting.RED);
             case OFF_TUNE -> Component.translatable("screen.openchannel.station_status_off_tune")
                     .withStyle(ChatFormatting.RED);

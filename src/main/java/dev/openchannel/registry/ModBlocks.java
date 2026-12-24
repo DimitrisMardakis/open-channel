@@ -1,5 +1,6 @@
 package dev.openchannel.registry;
 
+import dev.openchannel.signal.YagiSize;
 import dev.openchannel.item.CollinearItem;
 import dev.openchannel.item.StyledBlockItem;
 import dev.openchannel.OpenChannel;
@@ -106,6 +107,14 @@ public final class ModBlocks {
                     .sound(SoundType.METAL)
                     .noOcclusion());
 
+    public static final DeferredBlock<YagiBlock> YAGI = BLOCKS.registerBlock("yagi",
+            YagiBlock::new,
+            BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_BLACK)
+                    .strength(1.0f)
+                    .sound(SoundType.METAL)
+                    .noOcclusion());
+
     public static final DeferredBlock<PanelBlock> SECTOR_PANEL = BLOCKS.registerBlock("sector_panel",
             PanelBlock::new,
             BlockBehaviour.Properties.of()
@@ -188,6 +197,9 @@ public final class ModBlocks {
     public static final DeferredItem<CollinearItem> COLLINEAR_DIPOLES_ITEM = collinearItem("collinear_dipoles", CollinearStyle.DIPOLES);
     public static final DeferredItem<CollinearItem> COLLINEAR_WHIP_ITEM = collinearItem("collinear_whip", CollinearStyle.WHIP);
 
+    public static final DeferredItem<StyledBlockItem> YAGI_ITEM = yagiItem("yagi", YagiSize.SHORT);
+    public static final DeferredItem<StyledBlockItem> YAGI_LONG_ITEM = yagiItem("yagi_long", YagiSize.LONG);
+
     public static final DeferredItem<BlockItem> SECTOR_PANEL_ITEM =
             ITEMS.registerSimpleBlockItem("sector_panel", SECTOR_PANEL, new Item.Properties());
 
@@ -261,6 +273,15 @@ public final class ModBlocks {
 
     public static Item dipoleItem(DipoleStyle style) {
         return style == DipoleStyle.RING ? FM_DIPOLE_RING_ITEM.get() : FM_DIPOLE_ITEM.get();
+    }
+
+    private static DeferredItem<StyledBlockItem> yagiItem(String name, YagiSize size) {
+        return ITEMS.registerItem(name, properties -> new StyledBlockItem(YAGI.get(),
+                state -> state.setValue(YagiBlock.SIZE, size), size == YagiSize.SHORT, properties));
+    }
+
+    public static Item yagiItem(YagiSize size) {
+        return size == YagiSize.LONG ? YAGI_LONG_ITEM.get() : YAGI_ITEM.get();
     }
 
     private static DeferredItem<CollinearItem> collinearItem(String name, CollinearStyle style) {

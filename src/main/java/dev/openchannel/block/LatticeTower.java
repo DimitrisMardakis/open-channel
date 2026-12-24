@@ -86,7 +86,7 @@ public final class LatticeTower {
             BlockState state = level.getBlockState(at);
             if (!(state.getBlock() instanceof TestLatticeBlock)) break;
             if (state.getValue(TestLatticeBlock.CABLE) == LatticeCable.NONE) cabled = false;
-            if (sides && collinearBeside(level, at)) hung = at.immutable();
+            if (sides && cutAntennaBeside(level, at)) hung = at.immutable();
             at.move(0, 1, 0);
         }
         if (level.getBlockState(at).getBlock() instanceof FmDipoleBlock) {
@@ -100,9 +100,10 @@ public final class LatticeTower {
         };
     }
 
-    private static boolean collinearBeside(LevelReader level, BlockPos lattice) {
+    private static boolean cutAntennaBeside(LevelReader level, BlockPos lattice) {
         for (Direction side : Direction.Plane.HORIZONTAL) {
-            if (CollinearBlock.hangsOn(level.getBlockState(lattice.relative(side)), side)) return true;
+            BlockState state = level.getBlockState(lattice.relative(side));
+            if (CollinearBlock.hangsOn(state, side) || YagiBlock.hangsOn(state, side)) return true;
         }
         return false;
     }

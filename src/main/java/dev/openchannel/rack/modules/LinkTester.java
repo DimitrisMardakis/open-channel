@@ -1,5 +1,6 @@
 package dev.openchannel.rack.modules;
 
+import dev.openchannel.block.AntennaMast;
 import dev.openchannel.block.PanelAim;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.rack.ControlAction;
@@ -328,13 +329,13 @@ public final class LinkTester {
     private static Component advice(ServerLevel level, Own own, UUID target, Frequency tuned) {
         AntennaStore.Snapshot tower = AntennaStore.of(level).snapshotOf(own.base());
         Antenna mine = towerOf(own.relay(), own.tower()), other = towerOf(own.relay(), target);
-        if (tower == null || mine == null || other == null || tower.panels().isEmpty()
-                || !AntennaMatching.fmBroadcast(tuned)) {
-            return null;
-        }
+        if (tower == null || mine == null || other == null || !AntennaMatching.fmBroadcast(tuned)) return null;
+        List<AntennaMast.MountedPanel> aimed = tower.panels().stream()
+                .filter(panel -> panel.yagi() == null || panel.yagi().carries(tuned)).toList();
+        if (aimed.isEmpty()) return null;
         Vec3 foot = BlockAnchors.current().worldPosition(level, own.base());
         if (foot == null || foot.distanceToSqr(own.base().getCenter()) > 1) return null;
-        PanelAim.Advice advice = PanelAim.best(tower.panels(), PanelAim.bearing(mine.tip(), other.tip()),
+        PanelAim.Advice advice = PanelAim.best(aimed, PanelAim.bearing(mine.tip(), other.tip()),
                 PanelAim.elevation(mine.tip(), other.tip()));
         if (!advice.reachable()) {
             return Component.translatable(KEY + "panel_face", Component.translatable(KEY + advice.betterFace().getName()));

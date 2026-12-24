@@ -475,9 +475,9 @@ public final class TransmitterTests {
                 check(helper, shown == (works ? FmDipole.WORKS : FmDipole.OUTSIDE), "the landline rack on " + on + ": " + shown);
                 check(helper, (Checks.reading(helper, LINE).warning() == null) == works, "and its display");
                 check(helper, !StationView.lacksDipole(helper.getLevel(), base, on)
-                        && StationView.outsideCollinear(helper.getLevel(), base, on) != works, "the station on " + on);
+                        && StationView.outsideAntenna(helper.getLevel(), base, on) != works, "the station on " + on);
                 check(helper, StationView.outletsOf(studio).getFirst().problem() == (works ? null
-                        : StationView.Status.OUTSIDE_COLLINEAR), "its screen on " + on);
+                        : StationView.Status.OUTSIDE_ANTENNA), "its screen on " + on);
                 check(helper, heard(helper, studio.station().tunedTo(on), on).isEmpty() != works, "on the radio on " + on);
             }
             helper.succeed();

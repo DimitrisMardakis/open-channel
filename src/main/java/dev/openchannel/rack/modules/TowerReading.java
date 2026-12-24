@@ -1,5 +1,7 @@
 package dev.openchannel.rack.modules;
 
+import dev.openchannel.signal.CutAntenna;
+import dev.openchannel.signal.Yagi;
 import dev.openchannel.block.AntennaBaseBlockEntity;
 import dev.openchannel.block.PanelAim;
 import dev.openchannel.block.PanelBlock;
@@ -52,7 +54,7 @@ public record TowerReading(@Nullable BlockPos bound, @Nullable AntennaStore.Snap
 
     private static FmDipole dipoleOf(ServerLevel level, ModuleNode.Id landlineRack, AntennaStore.Snapshot tower) {
         List<Frequency> used = RackModuleStore.of(level).fmOn(landlineRack);
-        if (used.stream().anyMatch(tower::outsideCollinear)) return FmDipole.OUTSIDE;
+        if (used.stream().anyMatch(tower::outsideAntenna)) return FmDipole.OUTSIDE;
         if (tower.hasTopElement() || used.isEmpty()) return FmDipole.WORKS;
         return level.isLoaded(tower.at()) && level.getBlockEntity(tower.at()) instanceof AntennaBaseBlockEntity antenna
                 ? antenna.dipole() : FmDipole.MISSING;
@@ -69,8 +71,10 @@ public record TowerReading(@Nullable BlockPos bound, @Nullable AntennaStore.Snap
         if (!onSite) return Component.translatable(KEY + "bound_offsite");
         if (!powered) return Component.translatable(KEY + "no_power");
         if (leftOff) return Component.translatable(KEY + "left_off");
-        if (dipole == FmDipole.OUTSIDE && tower.collinear() != null) {
-            return Component.translatable(dipole.translationKey(), tower.collinear().lowest(), tower.collinear().highest());
+        if (dipole == FmDipole.OUTSIDE) {
+            CutAntenna only = tower.onlyCut();
+            return only == null ? Component.translatable(dipole.translationKey() + "_all")
+                    : Component.translatable(dipole.translationKey(), only.lowest(), only.highest());
         }
         if (dipole != FmDipole.WORKS) return Component.translatable(dipole.translationKey());
         return clash != TowerClash.NONE ? Component.translatable(clash.translationKey()) : null;
@@ -107,8 +111,14 @@ public record TowerReading(@Nullable BlockPos bound, @Nullable AntennaStore.Snap
         int many = tower.panels().size();
         List<String> aims = tower.panels().stream().map(PanelAim::bearingOf).sorted().map(PanelBlock::degrees)
                 .distinct().map(bearing -> bearing + "\u00b0").toList();
-        if (aims.size() > MOST_AIMS) return Component.translatable(KEY + "fm_many_panels", Integer.toString(many));
-        return Component.translatable(KEY + (many == 1 ? "fm_panel" : "fm_panels"),
+        long yagis = tower.panels().stream().filter(panel -> panel.yagi() != null).count();
+        if (yagis == 1 && many == 1) {
+            Yagi yagi = tower.panels().getFirst().yagi();
+            return Component.translatable(KEY + "fm_yagi", aims.getFirst(), yagi.lowest(), yagi.highest());
+        }
+        String kind = yagis == 0 ? "panels" : yagis == many ? "yagis" : "mixed";
+        if (aims.size() > MOST_AIMS) return Component.translatable(KEY + "fm_many_" + kind, Integer.toString(many));
+        return Component.translatable(KEY + (many == 1 ? "fm_panel" : "fm_" + kind),
                 aims.stream().collect(Collectors.joining(", ")), Integer.toString(many));
     }
 

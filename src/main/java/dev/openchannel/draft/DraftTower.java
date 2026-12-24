@@ -1,5 +1,8 @@
 package dev.openchannel.draft;
 
+import dev.openchannel.signal.Yagi;
+import dev.openchannel.signal.YagiSize;
+import org.jetbrains.annotations.Nullable;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.rack.RackModuleStore;
@@ -93,7 +96,11 @@ public record DraftTower(Antenna antenna, List<Frequency> sends, List<Frequency>
     }
 
     public DraftAntenna kind() {
-        if (!antenna.panels().isEmpty()) return DraftAntenna.PANEL;
+        if (!antenna.panels().isEmpty()) {
+            Yagi yagi = onlyYagi();
+            return yagi == null ? DraftAntenna.PANEL
+                    : yagi.size() == YagiSize.LONG ? DraftAntenna.YAGI_LONG : DraftAntenna.YAGI_SHORT;
+        }
         if (antenna.fmDipole()) return DraftAntenna.DIPOLE;
         if (antenna.collinear() == null) return DraftAntenna.TOWER;
         return switch (antenna.collinear().sections()) {
@@ -103,7 +110,19 @@ public record DraftTower(Antenna antenna, List<Frequency> sends, List<Frequency>
         };
     }
 
+    @Nullable
+    private Yagi onlyYagi() {
+        return antenna.panels().size() == 1 ? antenna.panels().getFirst().yagi() : null;
+    }
+
     public Component antennaName() {
+        Yagi yagi = onlyYagi();
+        if (yagi != null) {
+            return Component.translatable("screen.openchannel.draft_tower_yagi", yagi.size().rods(), yagi.lowest(), yagi.highest());
+        }
+        if (antenna.panels().stream().anyMatch(panel -> panel.yagi() != null)) {
+            return Component.translatable("screen.openchannel.draft_tower_aimed", antenna.panels().size());
+        }
         Collinear collinear = antenna.panels().isEmpty() && !antenna.fmDipole() ? antenna.collinear() : null;
         return collinear == null ? Component.translatable(kind().translationKey())
                 : Component.translatable("screen.openchannel.draft_tower_collinear", collinear.sections(),
@@ -135,7 +154,11 @@ public record DraftTower(Antenna antenna, List<Frequency> sends, List<Frequency>
         buffer.writeByte(antenna.collinear() == null ? 0 : antenna.collinear().sections());
         buffer.writeByte(antenna.collinear() == null ? 0 : antenna.collinear().cut());
         ByteBufCodecs.VAR_INT.encode(buffer, antenna.panels().size());
-        for (Antenna.Panel panel : antenna.panels()) write(buffer, panel.boresight());
+        for (Antenna.Panel panel : antenna.panels()) {
+            write(buffer, panel.boresight());
+            buffer.writeByte(panel.yagi() == null ? 0 : panel.yagi().size().ordinal() + 1);
+            if (panel.yagi() != null) buffer.writeByte(panel.yagi().cut());
+        }
         write(buffer, antenna.match());
         FREQUENCIES.encode(buffer, antenna.tuning());
         ByteBufCodecs.VAR_INT.encode(buffer, antenna.branches().size());
@@ -165,7 +188,11 @@ public record DraftTower(Antenna antenna, List<Frequency> sends, List<Frequency>
         boolean duplexed = buffer.readBoolean(), diplexed = buffer.readBoolean(), fmDipole = buffer.readBoolean();
         int sections = buffer.readByte(), cut = buffer.readByte();
         List<Antenna.Panel> panels = new ArrayList<>();
-        for (int left = ByteBufCodecs.VAR_INT.decode(buffer); left > 0; left--) panels.add(new Antenna.Panel(readPoint(buffer)));
+        for (int left = ByteBufCodecs.VAR_INT.decode(buffer); left > 0; left--) {
+            Vec3 boresight = readPoint(buffer);
+            int size = Math.clamp(buffer.readByte(), 0, YagiSize.values().length);
+            panels.add(new Antenna.Panel(boresight, size == 0 ? null : new Yagi(YagiSize.values()[size - 1], buffer.readByte())));
+        }
         AntennaMatch match = readOne(buffer, AntennaMatch.values());
         List<Frequency> tuning = FREQUENCIES.decode(buffer);
         List<Antenna.Branch> branches = new ArrayList<>();

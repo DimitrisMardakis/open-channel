@@ -95,7 +95,7 @@ public final class Transmitter {
         dev.openchannel.radio.Frequency sending = ModuleRadio.frequencyOf(stack);
         return StationView.siteProblem(level, site, route.base()) == null
                 && !StationView.lacksDipole(level, route.base(), sending)
-                && !StationView.outsideCollinear(level, route.base(), sending)
+                && !StationView.outsideAntenna(level, route.base(), sending)
                 && !StationView.offTune(level, route.base(), sending);
     }
 

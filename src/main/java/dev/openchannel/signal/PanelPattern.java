@@ -14,7 +14,11 @@ public final class PanelPattern {
     }
 
     public static double relativeDb(double azimuthOffDegrees, double elevationOffDegrees) {
-        double across = BeamGain.fallOffDb(azimuthOffDegrees, BEAMWIDTH_DEGREES, FRONT_TO_BACK_DB);
+        return relativeDb(azimuthOffDegrees, elevationOffDegrees, BEAMWIDTH_DEGREES);
+    }
+
+    public static double relativeDb(double azimuthOffDegrees, double elevationOffDegrees, double beamDegrees) {
+        double across = BeamGain.fallOffDb(azimuthOffDegrees, beamDegrees, FRONT_TO_BACK_DB);
         double upDown = BeamGain.fallOffDb(elevationOffDegrees, ELEVATION_BEAMWIDTH_DEGREES, ELEVATION_SIDE_LOBE_DB);
         return -Math.min(across + upDown, FRONT_TO_BACK_DB);
     }

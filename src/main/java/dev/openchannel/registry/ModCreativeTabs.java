@@ -35,6 +35,8 @@ public final class ModCreativeTabs {
                         output.accept(ModBlocks.COLLINEAR_DIPOLES_ITEM.get());
                         output.accept(ModBlocks.COLLINEAR_WHIP_ITEM.get());
                         output.accept(ModBlocks.SECTOR_PANEL_ITEM.get());
+                        output.accept(ModBlocks.YAGI_ITEM.get());
+                        output.accept(ModBlocks.YAGI_LONG_ITEM.get());
                         output.accept(ModBlocks.STATION_ITEM.get());
                         output.accept(ModBlocks.LANDLINE_ITEM.get());
                         output.accept(ModBlocks.SHIELDED_LANDLINE_ITEM.get());

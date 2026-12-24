@@ -222,7 +222,7 @@ public final class CollinearTests {
             check(helper, built(helper).sections() == 3, "until the gap is closed");
 
             helper.setBlock(FOOT.above(5), ModBlocks.FM_DIPOLE.get());
-            check(helper, store.snapshotOf(base).fmDipole() && !store.snapshotOf(base).outsideCollinear(FAR_OFF),
+            check(helper, store.snapshotOf(base).fmDipole() && !store.snapshotOf(base).outsideAntenna(FAR_OFF),
                     "with a dipole on top the dipole counts");
             helper.setBlock(FOOT.above(5), Blocks.AIR);
             helper.setBlock(FOOT.above(3).east(), Blocks.AIR);

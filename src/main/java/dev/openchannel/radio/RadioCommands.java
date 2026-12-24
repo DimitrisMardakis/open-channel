@@ -89,7 +89,7 @@ public final class RadioCommands {
         MinecraftServer server = player.level().getServer();
         Lookup lookup = find(player, target);
         if (lookup.radio().isEmpty()) return lookup.failure();
-        if (server == null) return Result.INVALID;
+        if (server == null || code.isChain()) return Result.INVALID;
         lookup.radio().get().setSealedCode(ScrambleSeal.of(server).close(code));
         return Result.OK;
     }

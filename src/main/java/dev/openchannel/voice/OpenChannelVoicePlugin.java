@@ -1,5 +1,6 @@
 package dev.openchannel.voice;
 
+import dev.openchannel.radio.Decoding;
 import de.maxhenkel.voicechat.api.ForgeVoicechatPlugin;
 import de.maxhenkel.voicechat.api.VoicechatApi;
 import de.maxhenkel.voicechat.api.VoicechatConnection;
@@ -29,7 +30,9 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -118,26 +121,27 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
         VoicechatServerApi api = event.getVoicechat();
         AudioRouting.Plan plan = AudioRouting.planFor(RadioNetwork.snapshot(), senderId, api.getVoiceChatDistance());
         if (plan.isEmpty()) return;
-        passOn(api, event.getPacket(), senderId, plan, Garble.inPlaceOf(event.getPacket().getOpusEncodedData()));
+        passOn(api, event.getPacket(), senderId, plan, Garble.of(api, event.getPacket().getOpusEncodedData()));
     }
 
     public static void passOn(VoicechatServerApi api, MicrophonePacket microphone, UUID senderId, AudioRouting.Plan plan,
-                              @Nullable byte[] garble) {
+                              Function<ScrambleCode, byte[]> garble) {
         long now = System.currentTimeMillis();
         byte[] voice = microphone.getOpusEncodedData();
-        Map<ScrambleCode, byte[]> transformed = new java.util.HashMap<>();
 
         if (!plan.inEar().isEmpty()) {
             UUID channel = radioChannelOf(senderId);
             StaticSoundPacket clear = plan.inEarGarbled().size() == plan.inEar().size() ? null
                     : inEarPacket(microphone, channel, voice);
+            Map<byte[], StaticSoundPacket> scrambled = new IdentityHashMap<>();
             for (Map.Entry<UUID, Float> receiver : plan.inEar().entrySet()) {
                 StaticSoundPacket packet = clear;
                 if (plan.inEarGarbled().contains(receiver.getKey())) {
-                    byte[] sound = garbled(api, voice, plan.inEarCode().get(receiver.getKey()), garble,
-                            transformed);
+                    ScrambleCode code = plan.inEarCode().getOrDefault(receiver.getKey(), ScrambleCode.NONE);
+                    byte[] sound = Decoding.letsThrough(plan.inEarInterceptors()
+                            .getOrDefault(receiver.getKey(), List.of()), code, now) ? voice : garble.apply(code);
                     if (sound == null) continue;
-                    packet = inEarPacket(microphone, channel, sound);
+                    packet = scrambled.computeIfAbsent(sound, made -> inEarPacket(microphone, channel, made));
                 }
                 VoicechatConnection connection = usableConnection(api, receiver.getKey());
                 if (connection == null || packet == null) continue;
@@ -156,8 +160,8 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
         for (AudioRouting.SpeakerOutput speaker : plan.speakers()) {
             float volume = BlockRadioRegistry.volumeOf(speaker.radioId());
             if (volume <= 0f) continue;
-            byte[] sound = speaker.garbled()
-                    ? garbled(api, voice, speaker.code(), garble, transformed) : voice;
+            byte[] sound = speaker.garbled() && !Decoding.letsThrough(speaker.interceptors(), speaker.code(), now)
+                    ? garble.apply(speaker.code()) : voice;
             if (sound == null) continue;
             Vec3 at = speaker.position();
             UUID channel = speakerChannelOf(senderId, speaker.radioId());
@@ -178,18 +182,6 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                 SignalSync.REPORTS.reportFilter(listener, channel, speaker.modulation(), now);
             }
         }
-    }
-
-    @Nullable
-    private static byte[] garbled(VoicechatServerApi api, byte[] voice, @Nullable ScrambleCode code,
-                                  @Nullable byte[] fallback, Map<ScrambleCode, byte[]> cache) {
-        if (code == null || code.isNone()) return fallback;
-        byte[] had = cache.get(code);
-        if (had != null) return had;
-        byte[] made = ScrambleAudio.transform(api, voice, code);
-        if (made == null) return fallback;
-        cache.put(code, made);
-        return made;
     }
 
     private static StaticSoundPacket inEarPacket(MicrophonePacket microphone, UUID channel, byte[] sound) {

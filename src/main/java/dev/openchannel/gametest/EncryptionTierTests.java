@@ -2,6 +2,7 @@ package dev.openchannel.gametest;
 
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.RackBlockEntity;
+import dev.openchannel.block.RadioBlockEntity;
 import dev.openchannel.block.MainframeBlockEntity;
 import dev.openchannel.draft.DraftLive;
 import dev.openchannel.draft.DraftPayloads;
@@ -15,6 +16,7 @@ import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.ScrambleCode;
 import dev.openchannel.radio.ScrambleSeal;
 import dev.openchannel.radio.RadioNetwork;
+import dev.openchannel.voice.Garble;
 import dev.openchannel.voice.ScrambleAudio;
 import dev.openchannel.voice.AudioRouting;
 import dev.openchannel.signal.SignalModel;
@@ -254,5 +256,86 @@ public final class EncryptionTierTests {
         check(helper, plan.equals(DraftPayloads.Plan.STREAM_CODEC.decode(buffer)) && !buffer.isReadable(),
                 "live radios and stations survive the plan packet");
         helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void everyTierHasItsOwnReadyMadeGarble(GameTestHelper helper) {
+        short[] scrambler = Garble.samples(ScrambleCode.SCRAMBLER), cipher = Garble.samples(ScrambleCode.CIPHER),
+                rsa = Garble.samples(ScrambleCode.RSA);
+        check(helper, java.util.Arrays.equals(scrambler, Garble.samples()), "the scrambler keeps its garble");
+        check(helper, !java.util.Arrays.equals(scrambler, cipher) && !java.util.Arrays.equals(cipher, rsa),
+                "the others sound different");
+        double loud = Garble.loudness(scrambler);
+        check(helper, Garble.loudness(cipher) < loud * 1.05 && Garble.loudness(rsa) < loud * 1.05
+                && Garble.loudness(rsa) > loud * 0.8, "and none is louder: " + Garble.loudness(rsa) + " of " + loud);
+        check(helper, Garble.tierOf(ScrambleCode.chained(List.of(ScrambleCode.scrambler(1), ScrambleCode.cipher(1))))
+                == ScrambleCode.CIPHER && Garble.tierOf(null) == ScrambleCode.SCRAMBLER, "a chain sounds like its last one");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void codesFromBeforeTheTiersStillOpen(GameTestHelper helper) throws Exception {
+        byte[] key = new byte[16];
+        new java.util.Random(7).nextBytes(key);
+        CompoundTag saved = new CompoundTag();
+        saved.putByteArray("key", key);
+        ScrambleSeal seal = ScrambleSeal.load(saved, helper.getLevel().registryAccess());
+        javax.crypto.Cipher aes = javax.crypto.Cipher.getInstance("AES/ECB/NoPadding");
+        aes.init(javax.crypto.Cipher.ENCRYPT_MODE, new javax.crypto.spec.SecretKeySpec(key, "AES"));
+        for (int code : new int[]{1, 1_234, 9_999}) {
+            var plain = java.nio.ByteBuffer.allocate(16).putLong(99).putInt(0x0C5C4A3B).putInt(code);
+            var old = java.nio.ByteBuffer.wrap(aes.doFinal(plain.array()));
+            ScrambleCode opened = seal.open(new UUID(old.getLong(), old.getLong()));
+            check(helper, opened.equals(ScrambleCode.scrambler(code)), "an old " + code + " is still set: " + opened.digits());
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aChainFromAPacketHasALimit(GameTestHelper helper) {
+        for (int count : new int[]{0, -1, ScrambleCode.MOST_CHAINED + 1, Integer.MAX_VALUE}) {
+            var buffer = io.netty.buffer.Unpooled.buffer();
+            buffer.writeByte(ScrambleCode.CHAIN);
+            net.minecraft.network.codec.ByteBufCodecs.VAR_INT.encode(buffer, count);
+            check(helper, refused(buffer), "a chain of " + count + " is refused");
+        }
+        var nested = io.netty.buffer.Unpooled.buffer();
+        for (int i = 0; i < 1_000; i++) nested.writeByte(ScrambleCode.CHAIN).writeByte(1);
+        check(helper, refused(nested), "and so is a chain in a chain");
+        helper.succeed();
+    }
+
+    private static boolean refused(io.netty.buffer.ByteBuf buffer) {
+        try {
+            ScrambleCode.STREAM_CODEC.decode(buffer);
+            return false;
+        } catch (io.netty.handler.codec.DecoderException expected) {
+            return true;
+        }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void theMapOnlyShowsYourOwnRadiosAndStations(GameTestHelper helper) {
+        BlockPos at = new BlockPos(1, 2, 1), studio = new BlockPos(3, 2, 3);
+        UUID owner = UUID.randomUUID(), stranger = UUID.randomUUID();
+        helper.setBlock(at, ModBlocks.RADIO.get());
+        RadioBlockEntity radio = (RadioBlockEntity) helper.getBlockEntity(at);
+        radio.setOn(true);
+        radio.placedBy(owner);
+        helper.setBlock(studio, ModBlocks.STATION.get());
+        BlockPos real = helper.absolutePos(at), station = helper.absolutePos(studio);
+        helper.succeedWhen(() -> {
+            check(helper, shown(helper, owner, real), "whoever placed the radio sees it");
+            check(helper, !shown(helper, stranger, real), "nobody else does");
+            check(helper, !shown(helper, owner, station) && !shown(helper, stranger, station),
+                    "a station on nobody's site is on nobody's map");
+            check(helper, !radio.getUpdateTag(helper.getLevel().registryAccess()).contains("owner"),
+                    "and players are not told who owns it");
+        });
+    }
+
+    private static boolean shown(GameTestHelper helper, UUID player, BlockPos at) {
+        return DraftPayloads.live(helper.getLevel(), player).stream()
+                .anyMatch(one -> one.x() == at.getX() && one.z() == at.getZ());
     }
 }

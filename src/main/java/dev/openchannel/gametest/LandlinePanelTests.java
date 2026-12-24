@@ -1,5 +1,6 @@
 package dev.openchannel.gametest;
 
+import com.mojang.authlib.GameProfile;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.AntennaBaseBlockEntity;
 import dev.openchannel.block.LatticeCable;
@@ -207,6 +208,61 @@ public final class LandlinePanelTests {
         LandlineRack.placedBy(taken, stranger.getUUID());
         check(helper, owner.getUUID().equals(LandlineRack.owner(taken)), "a locked one keeps its owner when it moves");
         helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aNameTagSharesALandlineRack(GameTestHelper helper) {
+        RackBlockEntity rack = Checks.landlineRack(helper, LINE);
+        Player owner = player(helper), stranger = player(helper);
+        GameProfile friend = new GameProfile(UUID.randomUUID(), "Radio_Friend");
+        check(helper, said(shared(helper, owner, friend), "nobodys"), "one without an owner can't be shared");
+        LandlineRack.placedBy(rack.moduleAt(0), owner.getUUID());
+        check(helper, said(shared(helper, stranger, friend), "not_yours"), "a stranger can't share it");
+        check(helper, said(shared(helper, owner, null), "nobody"), "nor can it go to somebody who isn't there");
+        check(helper, said(shared(helper, owner, new GameProfile(owner.getUUID(), "Me")), "yourself"), "or to its owner");
+        check(helper, LandlineRack.trusted(rack.moduleAt(0)).isEmpty(), "none of that shared it");
+        check(helper, said(shared(helper, owner, friend), "shared")
+                && LandlineRack.belongsTo(rack.moduleAt(0), friend.getId()), "the owner shares it");
+        check(helper, said(shared(helper, friend.getId(), friend), "not_yours"), "the friend can't pass it on");
+        check(helper, use(helper, "Lock", owner) && LandlineRack.mayChange(rack.moduleAt(0), friend.getId())
+                && !LandlineRack.mayChange(rack.moduleAt(0), stranger.getUUID()), "and may change it while it is locked");
+        check(helper, said(shared(helper, owner, null), "stopped")
+                && !LandlineRack.belongsTo(rack.moduleAt(0), friend.getId()), "it can be taken back while they are away");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aNameTagOnTheFrontIsKeptAndNeedsAName(GameTestHelper helper) {
+        RackBlockEntity rack = Checks.landlineRack(helper, LINE);
+        Player owner = player(helper);
+        LandlineRack.placedBy(rack.moduleAt(0), owner.getUUID());
+        BlockPos at = helper.absolutePos(LINE);
+        Direction front = helper.getBlockState(LINE).getValue(RackBlock.FACING);
+        ItemStack tag = new ItemStack(net.minecraft.world.item.Items.NAME_TAG);
+        for (String name : new String[]{null, "Nobody_Here"}) {
+            if (name != null) tag.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal(name));
+            owner.setItemInHand(InteractionHand.MAIN_HAND, tag);
+            for (Direction side : List.of(front, front.getOpposite())) {
+                var done = helper.getBlockState(LINE).useItemOn(tag, helper.getLevel(), owner, InteractionHand.MAIN_HAND,
+                        new BlockHitResult(RackFace.point(at, side, 1.2, 9, 0), side, at, false));
+                check(helper, done.consumesAction() == (side == front), "only the front takes a name tag: " + done);
+            }
+        }
+        check(helper, tag.getCount() == 1 && LandlineRack.trusted(rack.moduleAt(0)).isEmpty(), "the tag stays, nobody was added");
+        helper.succeed();
+    }
+
+    private static Component shared(GameTestHelper helper, Player by, GameProfile online) {
+        return shared(helper, by.getUUID(), online);
+    }
+
+    private static Component shared(GameTestHelper helper, UUID by, GameProfile online) {
+        return LandlineRack.share(helper.getLevel(), helper.absolutePos(LINE), 0, by, "radio_friend", online);
+    }
+
+    private static boolean said(Component message, String key) {
+        return message.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents text
+                && text.getKey().equals("message.openchannel.share_" + key);
     }
 
     @GameTest(template = "empty")

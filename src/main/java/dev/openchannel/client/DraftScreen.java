@@ -683,7 +683,6 @@ public class DraftScreen extends Screen {
             graphics.fill(x - 1, y - 1, x + 2, y + 2, colour);
             String text = one.name();
             if (text.isBlank()) text = switch (one.kind()) {
-                case ANTENNA -> "Antenna";
                 case STATION -> "Station";
                 case RADIO -> "Radio";
             };
@@ -698,7 +697,6 @@ public class DraftScreen extends Screen {
     private static int liveColour(DraftLive one) {
         if (!one.active()) return 0xFF777777;
         return switch (one.kind()) {
-            case ANTENNA -> 0xFF1F6B3A;
             case STATION -> 0xFF1F4F8B;
             case RADIO -> 0xFF6A3D9A;
         };

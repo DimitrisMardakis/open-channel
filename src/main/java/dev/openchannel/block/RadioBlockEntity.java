@@ -41,6 +41,7 @@ public class RadioBlockEntity extends BlockEntity implements RadioState {
     private static final String TAG_FREQUENCY = "frequency";
     private static final String TAG_PRESETS = "presets";
     private static final String TAG_ON = "on";
+    private static final String TAG_OWNER = "owner";
     private static final String TAG_CODE = "sealed_code";
     private static final String TAG_ACTIVE = "active_preset";
     private static final String TAG_VOLUME = "volume";
@@ -52,6 +53,8 @@ public class RadioBlockEntity extends BlockEntity implements RadioState {
 
     @Nullable
     private UUID radioId;
+    @Nullable
+    private UUID owner;
     private Frequency frequency = Frequency.ofHundredths(0);
     private RadioPresets presets = RadioPresets.EMPTY;
     private boolean on;
@@ -65,6 +68,15 @@ public class RadioBlockEntity extends BlockEntity implements RadioState {
 
     public RadioBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlocks.RADIO_BLOCK_ENTITY.get(), pos, state);
+    }
+
+    public void placedBy(UUID player) {
+        owner = player;
+        setChanged();
+    }
+
+    public boolean belongsTo(UUID player) {
+        return player.equals(owner);
     }
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, RadioBlockEntity radio) {
@@ -260,6 +272,7 @@ public class RadioBlockEntity extends BlockEntity implements RadioState {
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
         if (radioId != null) tag.putUUID(TAG_ID, radioId);
+        if (owner != null) tag.putUUID(TAG_OWNER, owner);
         tag.putInt(TAG_FREQUENCY, frequency.hundredths());
         RadioPresets.CODEC.encodeStart(NbtOps.INSTANCE, presets).ifSuccess(value -> tag.put(TAG_PRESETS, value));
         tag.putBoolean(TAG_ON, on);
@@ -272,6 +285,7 @@ public class RadioBlockEntity extends BlockEntity implements RadioState {
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         radioId = tag.hasUUID(TAG_ID) ? tag.getUUID(TAG_ID) : null;
+        owner = tag.hasUUID(TAG_OWNER) ? tag.getUUID(TAG_OWNER) : null;
         frequency = Frequency.ofHundredths(Math.max(0, tag.getInt(TAG_FREQUENCY)));
         presets = tag.contains(TAG_PRESETS)
                 ? RadioPresets.CODEC.parse(NbtOps.INSTANCE, tag.get(TAG_PRESETS)).result().orElse(RadioPresets.EMPTY)
@@ -315,6 +329,7 @@ public class RadioBlockEntity extends BlockEntity implements RadioState {
     @Override
     public void removeComponentsFromTag(CompoundTag tag) {
         tag.remove(TAG_ID);
+        tag.remove(TAG_OWNER);
         tag.remove(TAG_FREQUENCY);
         tag.remove(TAG_PRESETS);
         tag.remove(TAG_ON);
@@ -326,6 +341,7 @@ public class RadioBlockEntity extends BlockEntity implements RadioState {
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         CompoundTag tag = saveCustomOnly(registries);
+        tag.remove(TAG_OWNER);
         tag.putInt(TAG_HEARING, hearing);
         return tag;
     }

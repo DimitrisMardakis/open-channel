@@ -9,7 +9,6 @@ public record DraftLive(int x, int z, String name, Kind kind, String detail, boo
     public static final int DETAIL_LIMIT = 32;
 
     public enum Kind {
-        ANTENNA,
         STATION,
         RADIO
     }

@@ -1,5 +1,7 @@
 package dev.openchannel.station;
 
+import java.util.function.Function;
+import dev.openchannel.radio.Decoding;
 import de.maxhenkel.voicechat.api.Position;
 import de.maxhenkel.voicechat.api.VoicechatConnection;
 import de.maxhenkel.voicechat.api.VoicechatServerApi;
@@ -16,7 +18,6 @@ import dev.openchannel.signal.SignalSync;
 import dev.openchannel.voice.AudioRouting;
 import dev.openchannel.voice.Garble;
 import dev.openchannel.voice.OpenChannelVoicePlugin;
-import dev.openchannel.voice.ScrambleAudio;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -41,10 +42,11 @@ public final class StationBroadcaster {
     private static final int TICKS_BETWEEN_CLEANUPS = 20 * 30;
 
     private record Ear(UUID player, UUID channel, VoicechatConnection connection,
-                       de.maxhenkel.voicechat.api.ServerLevel level, boolean garbled, ScrambleCode code) {}
+                       de.maxhenkel.voicechat.api.ServerLevel level, boolean garbled, ScrambleCode code,
+                       List<Decoding.Place> interceptors) {}
 
     private record Speaker(UUID channel, de.maxhenkel.voicechat.api.ServerLevel level, Position position,
-                           boolean garbled, ScrambleCode code) {}
+                           boolean garbled, ScrambleCode code, List<Decoding.Place> interceptors) {}
 
     private record Key(UUID channel, @Nullable UUID listener) {}
 
@@ -163,7 +165,8 @@ public final class StationBroadcaster {
                 continue;
             }
             ears.add(new Ear(player, inEar, connection, api.fromServerLevel(online.serverLevel()),
-                    plan.inEarGarbled().contains(player), plan.inEarCode().getOrDefault(player, ScrambleCode.NONE)));
+                    plan.inEarGarbled().contains(player), plan.inEarCode().getOrDefault(player, ScrambleCode.NONE),
+                    plan.inEarInterceptors().getOrDefault(player, List.of())));
             SignalSync.REPORTS.report(player, inEar, heard.getValue(),
                     plan.inEarSpareDb().getOrDefault(player, 0f), now);
             SignalSync.REPORTS.reportPitch(player, inEar, plan.inEarPitch().getOrDefault(player, 1f), now);
@@ -179,7 +182,7 @@ public final class StationBroadcaster {
             Vec3 at = speaker.position();
             UUID channel = OpenChannelVoicePlugin.speakerChannelOf(station.id(), speaker.radioId());
             speakers.add(new Speaker(channel, api.fromServerLevel(level), api.createPosition(at.x, at.y, at.z),
-                    speaker.garbled(), speaker.code()));
+                    speaker.garbled(), speaker.code(), speaker.interceptors()));
             for (UUID listener : speaker.listeners()) {
                 SignalSync.REPORTS.reportSpeaker(listener, channel, speaker.quality(), volume, now);
                 SignalSync.REPORTS.reportPitch(listener, channel, speaker.pitch(), now);
@@ -304,6 +307,7 @@ public final class StationBroadcaster {
 
     private static void send(VoicechatServerApi api, List<OnAir> now, long frame) {
         double hearing = api.getVoiceChatDistance();
+        long heardAt = System.currentTimeMillis();
         for (OnAir station : now) {
             byte[] opus;
             if (station.stream() != null) {
@@ -314,10 +318,10 @@ public final class StationBroadcaster {
                 if (!station.wraps() && (index < 0 || index >= station.clip().length())) continue;
                 opus = station.clip().frame(index);
             }
-            byte[] garble = Garble.inPlaceOf(opus);
-            Map<ScrambleCode, byte[]> transformed = new HashMap<>();
+            Function<ScrambleCode, byte[]> garble = Garble.of(api, opus);
             for (Ear ear : station.ears()) {
-                byte[] sound = ear.garbled() ? garbled(api, opus, ear.code(), garble, transformed) : opus;
+                byte[] sound = ear.garbled() && !Decoding.letsThrough(ear.interceptors(), ear.code(), heardAt)
+                        ? garble.apply(ear.code()) : opus;
                 if (sound == null) continue;
                 Key id = new Key(ear.channel(), ear.player());
                 Held held = CHANNELS.get(id);
@@ -332,8 +336,8 @@ public final class StationBroadcaster {
                 held.channel.send(sound);
             }
             for (Speaker speaker : station.speakers()) {
-                byte[] sound = speaker.garbled()
-                        ? garbled(api, opus, speaker.code(), garble, transformed) : opus;
+                byte[] sound = speaker.garbled() && !Decoding.letsThrough(speaker.interceptors(), speaker.code(), heardAt)
+                        ? garble.apply(speaker.code()) : opus;
                 if (sound == null) continue;
                 Key id = new Key(speaker.channel(), null);
                 Held held = CHANNELS.get(id);
@@ -354,17 +358,5 @@ public final class StationBroadcaster {
                 located.send(sound);
             }
         }
-    }
-
-    @Nullable
-    private static byte[] garbled(VoicechatServerApi api, byte[] opus, @Nullable ScrambleCode code,
-                                  @Nullable byte[] fallback, Map<ScrambleCode, byte[]> cache) {
-        if (code == null || code.isNone()) return fallback;
-        byte[] had = cache.get(code);
-        if (had != null) return had;
-        byte[] made = ScrambleAudio.transform(api, opus, code);
-        if (made == null) return fallback;
-        cache.put(code, made);
-        return made;
     }
 }

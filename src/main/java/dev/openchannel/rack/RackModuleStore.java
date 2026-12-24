@@ -1,5 +1,7 @@
 package dev.openchannel.rack;
 
+import dev.openchannel.rack.modules.Interceptor;
+import dev.openchannel.radio.Decoding;
 import dev.openchannel.block.Landline;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.AntennaBaseBlockEntity;
@@ -966,12 +968,19 @@ public final class RackModuleStore extends SavedData {
         List<dev.openchannel.rack.circuit.AudioStep> audio = new ArrayList<>(Transmitter.audioOf(path.before()));
         audio.addAll(route.audio());
         return new SiteCircuits.Translator(site, receiver, hears, listensOn, path.transmitter(), sends, sendsFrom,
-                shaped.pitch() * leaving.pitch(), audio, Scrambler.codesOf(level, path.before()));
+                shaped.pitch() * leaving.pitch(), audio, Scrambler.codesOf(level, path.before()), interceptorsOn(path));
     }
 
-    public record StationPath(ModuleNode.Id transmitter, List<ItemStack> before) {
+    private List<Decoding.Place> interceptorsOn(StationPath path) {
+        if (level == null) return List.of();
+        return path.through().stream().filter(id -> Interceptor.isInterceptor(moduleAt(id)))
+                .map(id -> new Decoding.Place(level.dimension(), id)).toList();
+    }
+
+    public record StationPath(ModuleNode.Id transmitter, List<ItemStack> before, List<ModuleNode.Id> through) {
         public StationPath {
             before = List.copyOf(before);
+            through = List.copyOf(through);
         }
     }
 
@@ -1056,14 +1065,16 @@ public final class RackModuleStore extends SavedData {
             if (stack == null) continue;
             if (goal.test(at)) {
                 List<ItemStack> before = new ArrayList<>();
+                List<ModuleNode.Id> through = new ArrayList<>();
                 for (ModuleNode.Id step = at; ; ) {
                     ModuleNode.Id parent = cameFrom.get(step);
                     if (parent == null || parent.equals(step)) break;
                     ItemStack passed = moduleAt(parent);
                     if (passed != null) before.addFirst(passed);
+                    through.addFirst(parent);
                     step = parent;
                 }
-                out.add(new StationPath(at, before));
+                out.add(new StationPath(at, before, through));
                 continue;
             }
             if (LandlineRack.isLandlineRack(stack) || Receiver.isReceiver(stack) || Transmitter.isTransmitter(stack)) {
@@ -1270,6 +1281,17 @@ public final class RackModuleStore extends SavedData {
         return out;
     }
 
+    public Set<UUID> sitesWith(Predicate<ItemStack> modules) {
+        Set<UUID> out = new java.util.HashSet<>();
+        for (var entry : byPos.values()) {
+            if (entry.site() == null || out.contains(entry.site())) continue;
+            for (Installed installed : entry.modules()) {
+                if (modules.test(installed.stack())) out.add(entry.site());
+            }
+        }
+        return out;
+    }
+
     public List<Found> installedEverywhere() {
         List<Found> out = new ArrayList<>();
         byPos.forEach((at, entry) -> {
@@ -1447,7 +1469,8 @@ public final class RackModuleStore extends SavedData {
         if (!Objects.equals(a.site(), b.site()) || a.modules().size() != b.modules().size()) return false;
         for (int i = 0; i < a.modules().size(); i++) {
             Installed x = a.modules().get(i), y = b.modules().get(i);
-            if (x.bay() != y.bay() || !ItemStack.isSameItemSameComponents(x.stack(), y.stack())) return false;
+            if (x.bay() != y.bay() || !ItemStack.isSameItemSameComponents(x.stack(), y.stack())
+                    && !Interceptor.onlySearchedOn(x.stack(), y.stack())) return false;
         }
         return true;
     }

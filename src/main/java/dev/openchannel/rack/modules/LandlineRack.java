@@ -1,5 +1,6 @@
 package dev.openchannel.rack.modules;
 
+import com.mojang.authlib.GameProfile;
 import dev.openchannel.signal.Feeder;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.compat.PowerGridSupport;
@@ -21,6 +22,7 @@ import dev.openchannel.rack.circuit.Cables;
 import dev.openchannel.rack.circuit.Wire;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.registry.ModItems;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
@@ -42,6 +44,7 @@ public final class LandlineRack {
     private static final String TAG_BOUND = "bound";
     private static final String TAG_OWNER = "owner";
     private static final String TAG_TRUSTED = "trusted";
+    private static final String TAG_TRUSTED_NAMES = "trusted_names";
     private static final String TAG_LOCKED = "locked";
     private static final String TAG_ANSWERS = "answers";
     public static final int NAME_LIMIT = AntennaStore.NAME_LIMIT;
@@ -290,6 +293,7 @@ public final class LandlineRack {
         if (tag.getBoolean(TAG_LOCKED) && tag.hasUUID(TAG_OWNER)) return;
         tag.putUUID(TAG_OWNER, player);
         tag.remove(TAG_TRUSTED);
+        tag.remove(TAG_TRUSTED_NAMES);
         store(stack, tag);
     }
 
@@ -305,6 +309,47 @@ public final class LandlineRack {
             tag.put(TAG_TRUSTED, list);
         }
         store(stack, tag);
+    }
+
+    public static Component share(ServerLevel level, BlockPos rackAt, int bay, UUID by, String name) {
+        var online = level.getServer().getPlayerList().getPlayerByName(name);
+        return share(level, rackAt, bay, by, name, online == null ? null : online.getGameProfile());
+    }
+
+    public static Component share(ServerLevel level, BlockPos rackAt, int bay, UUID by, String name,
+                                  @Nullable GameProfile online) {
+        Unit unit = unitAt(level, rackAt, bay);
+        if (unit == null) return Component.empty();
+        UUID owner = owner(unit.stack());
+        if (owner == null) return sharing("nobodys", ChatFormatting.RED);
+        if (!owner.equals(by)) return sharing("not_yours", ChatFormatting.RED);
+        UUID known = online == null ? null : online.getId();
+        String shown = online == null ? name : online.getName();
+        if (known == null) {
+            CompoundTag names = tagOf(unit.stack()).getCompound(TAG_TRUSTED_NAMES);
+            for (UUID one : trusted(unit.stack())) {
+                String kept = names.getString(one.toString());
+                if (!kept.equalsIgnoreCase(name)) continue;
+                known = one;
+                shown = kept;
+            }
+        }
+        if (known == null) return sharing("nobody", ChatFormatting.RED, name);
+        if (known.equals(owner)) return sharing("yourself", ChatFormatting.RED);
+        toggleTrusted(unit.stack(), known);
+        boolean shared = trusted(unit.stack()).contains(known);
+        CompoundTag tag = tagOf(unit.stack()), names = tag.getCompound(TAG_TRUSTED_NAMES);
+        if (shared) names.putString(known.toString(), shown);
+        else names.remove(known.toString());
+        if (names.isEmpty()) tag.remove(TAG_TRUSTED_NAMES);
+        else tag.put(TAG_TRUSTED_NAMES, names);
+        store(unit.stack(), tag);
+        unit.rack().moduleChanged();
+        return sharing(shared ? "shared" : "stopped", ChatFormatting.GREEN, shown);
+    }
+
+    private static Component sharing(String key, ChatFormatting color, Object... with) {
+        return Component.translatable("message.openchannel.share_" + key, with).withStyle(color);
     }
 
     public static Result setLocked(ServerLevel level, BlockPos rackAt, int bay, UUID player, boolean locked) {

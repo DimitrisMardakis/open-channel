@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "openchannel:rsa_key_card"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:rsa_key_card"
+  }
+}

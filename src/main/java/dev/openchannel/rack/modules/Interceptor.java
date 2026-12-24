@@ -26,6 +26,7 @@ import java.util.UUID;
 public final class Interceptor {
     private static final String TARGET = "target";
     private static final String CRACKED = "cracked";
+    private static final String LAST = "last";
     private static final String ATTEMPTS = "attempts";
     private static final String TIER = "tier";
     private static final String MOST = "most";
@@ -97,6 +98,10 @@ public final class Interceptor {
             if (targetTier(stack) != 0 || cracked(stack) != null) update(stack, null, 0, 0, 0, null);
             return;
         }
+        ScrambleCode last = lastCode(level.getServer(), stack);
+        if (last != null && !last.equals(heard)) {
+            CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> tag.remove(LAST));
+        }
         if (heard.isChain()) {
             if (targetTier(stack) != ScrambleCode.CHAIN) update(stack, null, ScrambleCode.CHAIN, 0, 0, null);
             return;
@@ -132,6 +137,14 @@ public final class Interceptor {
     }
 
     @Nullable
+    private static ScrambleCode lastCode(MinecraftServer server, ItemStack stack) {
+        CompoundTag tag = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+        if (!tag.hasUUID(LAST)) return null;
+        ScrambleCode code = ScrambleSeal.of(server).open(tag.getUUID(LAST));
+        return code.isNone() ? null : code;
+    }
+
+    @Nullable
     public static ScrambleCode storedTarget(MinecraftServer server, ItemStack stack) {
         UUIDHolder holder = read(stack);
         return holder.target() == null ? null : ScrambleSeal.of(server).open(holder.target());
@@ -148,9 +161,14 @@ public final class Interceptor {
         return codes;
     }
 
-    private static String label(ItemStack stack) {
+    private static String label(MinecraftServer server, ItemStack stack) {
         UUIDHolder holder = read(stack);
-        if (holder.cracked() != null) return "OPEN";
+        if (holder.cracked() != null) {
+            ScrambleCode code = crackedCode(server, stack);
+            return code == null ? "OPEN" : "OPEN " + code.digits();
+        }
+        ScrambleCode last = lastCode(server, stack);
+        if (last != null) return "LAST " + last.digits();
         if (holder.tier() == ScrambleCode.CHAIN) return "CHAIN";
         if (holder.tier() == ScrambleCode.RSA) return "RSA";
         if (holder.target() == null) return "NO SIGNAL";
@@ -163,7 +181,7 @@ public final class Interceptor {
         UUIDHolder holder = read(stack);
         int status = Lamp.WORKING | (int) (shareOf(stack) * PROGRESS_LAMPS) << PROGRESS_SHIFT
                 | (holder.cracked() != null ? OPEN : holder.target() != null ? SEARCHING : 0);
-        List<Component> lines = List.of(Component.literal(label(stack)));
+        List<Component> lines = List.of(Component.literal(label(level.getServer(), stack)));
         return new ModulePanel.Shown(status, lines);
     }
 
@@ -177,7 +195,10 @@ public final class Interceptor {
             if (target == null) tag.remove(TARGET);
             else tag.putUUID(TARGET, target);
             if (cracked == null) tag.remove(CRACKED);
-            else tag.putUUID(CRACKED, cracked);
+            else {
+                tag.putUUID(CRACKED, cracked);
+                tag.putUUID(LAST, cracked);
+            }
             tag.putInt(TIER, tier);
             tag.putInt(MOST, most);
             tag.putInt(ATTEMPTS, attempts);

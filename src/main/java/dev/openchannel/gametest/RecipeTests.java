@@ -1,11 +1,14 @@
 package dev.openchannel.gametest;
 
 import dev.openchannel.OpenChannel;
+import dev.openchannel.item.RsaKeyCardItem;
 import dev.openchannel.registry.ModBlocks;
+import dev.openchannel.registry.ModDataComponents;
 import dev.openchannel.registry.ModItems;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
@@ -81,6 +84,19 @@ public final class RecipeTests {
         ItemStack stack = ingredient.getItems()[0];
         check(helper, !stack.is(Items.BARRIER), "every ingredient has items");
         return stack.copy();
+    }
+
+    @GameTest(template = "empty")
+    public static void craftingAKeyCardEmptiesIt(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ItemStack card = new ItemStack(ModItems.RSA_KEY_CARD.get());
+        card.set(ModDataComponents.RSA_KEY.get(), UUID.randomUUID());
+        CraftingInput grid = CraftingInput.of(1, 1, List.of(card));
+        ItemStack made = level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, grid, level)
+                .map(recipe -> recipe.value().assemble(grid, level.registryAccess())).orElse(ItemStack.EMPTY);
+        check(helper, made.is(ModItems.RSA_KEY_CARD.get()) && made.getCount() == 1 && !RsaKeyCardItem.hasKey(made),
+                "a card with a key turns into one empty card: " + made);
+        helper.succeed();
     }
 
     @GameTest(template = "empty")

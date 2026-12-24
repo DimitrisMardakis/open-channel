@@ -245,7 +245,28 @@ public final class EncryptionTierTests {
             for (int i = 0; i < 89; i++) Interceptor.step(rack, 2, source);
             interceptorShows(helper, rack, 9, Interceptor.SEARCHING, "SEARCHING 99%");
             for (int i = 0; i < 2; i++) Interceptor.step(rack, 2, source);
-            interceptorShows(helper, rack, Interceptor.PROGRESS_LAMPS, Interceptor.OPEN, "OPEN");
+            interceptorShows(helper, rack, Interceptor.PROGRESS_LAMPS, Interceptor.OPEN, "OPEN 0007");
+            for (ScrambleCode quiet : new ScrambleCode[]{null, ScrambleCode.NONE}) {
+                Interceptor.step(rack, 2, quiet);
+                interceptorShows(helper, rack, 0, 0, "LAST 0007");
+            }
+            Interceptor.step(rack, 2, source);
+            interceptorShows(helper, rack, 0, Interceptor.SEARCHING, "LAST 0007");
+            Interceptor.step(rack, 2, ScrambleCode.scrambler(8));
+            interceptorShows(helper, rack, 0, Interceptor.SEARCHING, "SEARCHING 0%");
+            Interceptor.step(rack, 2, null);
+            interceptorShows(helper, rack, 0, 0, "NO SIGNAL");
+            ScrambleCode letters = ScrambleCode.cipher(27);
+            UUID token = ScrambleSeal.of(helper.getLevel().getServer()).close(letters);
+            CustomData.update(net.minecraft.core.component.DataComponents.CUSTOM_DATA, rack.moduleAt(2), tag -> {
+                tag.putUUID("target", token);
+                tag.putUUID("cracked", token);
+                tag.putInt("tier", ScrambleCode.CIPHER);
+                tag.putInt("most", ScrambleCode.CIPHER_MOST + 1);
+                tag.putInt("attempts", ScrambleCode.CIPHER_MOST + 1);
+            });
+            Interceptor.step(rack, 2, letters);
+            interceptorShows(helper, rack, Interceptor.PROGRESS_LAMPS, Interceptor.OPEN, "OPEN AAABB");
             for (int i = 0; i < 9; i++) Interceptor.step(rack, 2, ScrambleCode.rsa(UUID.randomUUID()));
             interceptorShows(helper, rack, 0, Interceptor.SEARCHING, "RSA");
             helper.succeed();

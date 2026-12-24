@@ -134,9 +134,7 @@ public class DraftScreen extends Screen {
     private int left, top, panelWidth, panelHeight, mapX, mapY, mapWidth, mapHeight, sideX, listY, listHeight, cutY, cutHeight;
     private EditBox nameBox, frequencyBox, heightBox;
     private Button antennaButton, cableButton, newButton, removeButton;
-    private Button rangeButton;
     private Aim aimSlider;
-    private boolean handheldRange = true;
     private boolean filling;
 
     private DraftScreen(DraftPayloads.Plan plan) {
@@ -243,25 +241,11 @@ public class DraftScreen extends Screen {
                 b -> add(centreX, centreZ)).bounds(sideX, listY - 18, SIDE / 2 - 1, 16).build());
         removeButton = addRenderableWidget(Button.builder(Component.translatable("screen.openchannel.draft_remove"),
                 b -> remove()).bounds(sideX + SIDE / 2 + 1, listY - 18, SIDE / 2 - 1, 16).build());
-        rangeButton = addRenderableWidget(Button.builder(Component.empty(), b -> {
-            handheldRange = !handheldRange;
-            updateRangeButton();
-        }).bounds(left + panelWidth / 2 - 75, top + 1, 130, 16)
-                .tooltip(tip("draft_handheld_range_hint")).build());
-        updateRangeButton();
         addRenderableWidget(Button.builder(hearingText(), b -> {
             showHearing = !showHearing;
             b.setMessage(hearingText());
         }).bounds(mapX + mapWidth + 1 - HEARING_WIDTH, top + 4, HEARING_WIDTH, 13).tooltip(tip("draft_hearing_hint")).build());
         fill(true);
-    }
-
-    private void updateRangeButton() {
-        if (rangeButton != null) {
-            rangeButton.setMessage(Component.translatable(handheldRange
-                    ? "screen.openchannel.draft_handheld_range_on"
-                    : "screen.openchannel.draft_handheld_range_off"));
-        }
     }
 
     private static Component hearingText() {
@@ -653,7 +637,6 @@ public class DraftScreen extends Screen {
         renderGrid(graphics, small);
         DraftSpot pin = spot(picked), under = onMap(mouseX, mouseY) ? spotAt(mouseX, mouseY) : null;
         List<DraftSpot> spots = spots();
-        if (handheldRange && pin instanceof DraftPin rangePin) renderHandheldRange(graphics, rangePin);
         renderLive(graphics);
         List<ScreenRectangle> taken = new ArrayList<>();
         List<Drawn> names = new ArrayList<>();
@@ -699,28 +682,6 @@ public class DraftScreen extends Screen {
             case STATION -> 0xFF1F4F8B;
             case RADIO -> 0xFF6A3D9A;
         };
-    }
-
-    private void renderHandheldRange(GuiGraphics graphics, DraftPin pin) {
-        double range = OpenChannelConfig.HANDHELD_RANGE_BLOCKS.get();
-        double radius = range / blocks();
-        if (radius <= 0) return;
-        double x = screenX(pin.x() + 0.5), y = screenY(pin.z() + 0.5);
-        int from = Math.max(mapY, (int) Math.floor(y - radius));
-        int to = Math.min(mapY + mapHeight - 1, (int) Math.ceil(y + radius));
-        for (int row = from; row <= to; row++) {
-            double dy = row + 0.5 - y;
-            double half = Math.sqrt(Math.max(0, radius * radius - dy * dy));
-            int left = Math.max(mapX, (int) Math.floor(x - half));
-            int right = Math.min(mapX + mapWidth, (int) Math.ceil(x + half));
-            if (right > left) graphics.fill(left, row, right, row + 1, 0x402F8B4F);
-        }
-        int segments = 72;
-        for (int i = 0; i < segments; i++) {
-            double a0 = Math.PI * 2 * i / segments, a1 = Math.PI * 2 * (i + 1) / segments;
-            line(graphics, x + Math.cos(a0) * radius, y + Math.sin(a0) * radius,
-                    x + Math.cos(a1) * radius, y + Math.sin(a1) * radius, 1, 0xB02F8B4F, 4, 2);
-        }
     }
 
     private void small(GuiGraphics graphics, String text, float x, float y, float scale, int back, int colour) {

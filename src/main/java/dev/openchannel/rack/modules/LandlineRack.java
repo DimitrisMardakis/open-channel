@@ -3,7 +3,6 @@ package dev.openchannel.rack.modules;
 import com.mojang.authlib.GameProfile;
 import dev.openchannel.signal.Feeder;
 import dev.openchannel.signal.Antenna;
-import dev.openchannel.compat.PowerGridSupport;
 import dev.openchannel.block.Landline;
 import java.util.function.Predicate;
 import dev.openchannel.block.AntennaBaseBlockEntity;
@@ -386,17 +385,6 @@ public final class LandlineRack {
     }
 
     @Nullable
-    private static Landline.Reach reach(ServerLevel level, BlockPos base, Predicate<BlockPos> wanted) {
-        Landline.Reach down = Landline.reach(level, base, wanted);
-        if (down != null || !PowerGridSupport.isEnabled()) return down;
-        BlockPos best = null;
-        for (BlockPos at : PowerGridSupport.wiredTo(level, Set.of(base))) {
-            if (wanted.test(at) && (best == null || at.compareTo(best) < 0)) best = at.immutable();
-        }
-        return best == null ? null : new Landline.Reach(best, Feeder.NONE, 0);
-    }
-
-    @Nullable
     public static Antenna.Cabled plugIn(ServerLevel level, BlockPos base) {
         RackModuleStore store = RackModuleStore.of(level);
         Wire laid = store.coaxAt(base);
@@ -408,10 +396,10 @@ public final class LandlineRack {
         RackModuleStore.Feed had = store.feedOf(base);
         BlockPos hadAt = had == null ? null : had.landlineRack().rack();
         Landline.Reach found = hadAt == null ? null
-                : reach(level, base, at -> at.equals(hadAt) && takes(store, at));
+                : Landline.reach(level, base, at -> at.equals(hadAt) && takes(store, at));
         if (found == null) {
             if (hadAt != null) unplug(level, base, hadAt);
-            found = reach(level, base, at -> free(store, at));
+            found = Landline.reach(level, base, at -> free(store, at));
             if (found == null) return null;
             BlockPos at = found.at().immutable();
             store.addWire(store.siteOf(at), coaxWire(new ModuleNode.Id(at, 0), base.immutable()));

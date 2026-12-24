@@ -94,39 +94,6 @@ public final class TransmitterTests {
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)
-    public static void aMainframeWithoutPowerKeepsTheStationOffAirAndSaysSo(GameTestHelper helper) {
-        helper.setBlock(FOOT, ModBlocks.ANTENNA_BASE.get());
-        for (int i = 1; i <= 4; i++) helper.setBlock(FOOT.above(i), lattice(LatticeCable.HARDLINE));
-        helper.setBlock(FOOT.above(5), ModBlocks.FM_DIPOLE.get());
-        helper.setBlock(CABLE, ModBlocks.SHIELDED_LANDLINE.get());
-        helper.setBlock(CABINET, ModBlocks.MAINFRAME.get());
-        helper.setBlock(RACK, ModBlocks.EQUIPMENT_RACK.get());
-        Checks.landlineRack(helper, LINE);
-        helper.setBlock(STATION, ModBlocks.STATION.get());
-        helper.runAfterDelay(10, () -> {
-            if (!dev.openchannel.compat.PowerGridSupport.isEnabled()) {
-                helper.succeed();
-                return;
-            }
-            RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
-            StationBlockEntity studio = (StationBlockEntity) helper.getBlockEntity(STATION);
-            studio.apply("Jazz", F, "jazz.mp3", true);
-            rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
-            BlockPos rackAt = helper.absolutePos(RACK);
-            ModuleNode.Id transmitter = new ModuleNode.Id(rackAt, 0);
-            Checks.feedTransmitter(helper, STATION, RACK);
-            Checks.feedLandlineRack(helper, RACK, LINE);
-            check(helper, RackModuleStore.of(helper.getLevel()).routeOf(transmitter).status()
-                    == Transmitter.Status.ON_AIR, "the rack route is complete");
-            check(helper, heard(helper, studio.station()).isEmpty(),
-                    "but with the mainframe unpowered no radio hears the station");
-            check(helper, StationView.siteProblem(helper.getLevel(), studio.site(), helper.absolutePos(FOOT))
-                    == StationView.Status.NO_POWER, "and the station screen says the mainframe has no power");
-            helper.succeed();
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 100)
     public static void switchingATransmitterOffSilencesItsStation(GameTestHelper helper) {
         site(helper);
         helper.runAfterDelay(10, () -> {

@@ -323,9 +323,7 @@ public final class OpenChannelConfig {
                 .defineInRange("anchorHardlineCables", DEFAULT_ANCHOR_HARDLINE_CABLES, 1, 64);
         builder.pop();
 
-        builder.comment("Mains power, only used when Create: Power Grid is installed. Devices such as the mainframe",
-                "then need FE fed into them, from a Power Grid device connector or anything else that supplies FE,",
-                "and switch off without it. Without Power Grid they always run.").push("power");
+        builder.comment("Mains power, not used at the moment. Mainframes, racks and antennas always run.").push("power");
         MAINS_VOLTAGE = builder
                 .comment("RMS voltage of the mains supply, in volts")
                 .defineInRange("voltage", DEFAULT_MAINS_VOLTAGE, 1.0, 1_000_000.0);
@@ -340,14 +338,12 @@ public final class OpenChannelConfig {
                 .defineInRange("mainframeWatts", DEFAULT_MAINFRAME_WATTS, 0.0, 1_000_000.0);
         MAINFRAME_WATTS_PER_RACK = builder
                 .comment("What each equipment rack draws, in watts. Racks placed against each other draw as one group,",
-                        "through the mainframe when the group touches one or is wired to one over Power Grid cable",
-                        "(Device Connectors at both ends), otherwise through Device Connectors on any of its racks.")
+                        "through the mainframe when the group touches one.")
                 .defineInRange("mainframeWattsPerRack", DEFAULT_MAINFRAME_WATTS_PER_RACK, 0.0, 1_000_000.0);
         ANTENNA_WATTS = builder
                 .comment("What an antenna with one block of mast draws, in watts. The draw grows with the square of the",
                         "mast: 3 blocks draw 9 times this, 5 blocks 25 times. Antennas on a site draw through its",
-                        "mainframe, which pays for all of them; an antenna on no site draws through its own Device",
-                        "Connector.")
+                        "mainframe, which pays for all of them.")
                 .defineInRange("antennaWatts", DEFAULT_ANTENNA_WATTS, 0.0, 1_000_000.0);
         ANTENNAS_NEED_POWER = builder
                 .comment("Whether antennas need mains power and draw power from their site or own feed. Turn off",

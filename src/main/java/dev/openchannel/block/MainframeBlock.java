@@ -100,13 +100,13 @@ public class MainframeBlock extends BaseEntityBlock {
         int local = racksAt(level, mainframe);
         if (!(level.getBlockEntity(mainframe) instanceof MainframeBlockEntity cabinet)) return local;
         if (!cabinet.powered()) return 0;
-        return Math.min(OpenChannelConfig.rackCapacity(), local + cabinet.wiredRacks() + cabinet.joinedRacks());
+        return Math.min(OpenChannelConfig.rackCapacity(), local + cabinet.joinedRacks());
     }
 
     public static int racksFor(LevelReader level, BlockPos mainframe) {
         int local = racksAt(level, mainframe);
         if (!(level.getBlockEntity(mainframe) instanceof MainframeBlockEntity cabinet)) return local;
-        return Math.min(OpenChannelConfig.rackCapacity(), local + cabinet.wiredRacks() + cabinet.joinedRacks());
+        return Math.min(OpenChannelConfig.rackCapacity(), local + cabinet.joinedRacks());
     }
 
     static boolean overLimit(LevelReader level, BlockPos mainframe, int others) {

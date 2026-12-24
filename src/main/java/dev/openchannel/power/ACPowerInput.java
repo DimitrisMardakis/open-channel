@@ -1,6 +1,5 @@
 package dev.openchannel.power;
 
-import dev.openchannel.compat.PowerGridSupport;
 import dev.openchannel.config.OpenChannelConfig;
 import net.minecraft.SharedConstants;
 import net.minecraft.nbt.CompoundTag;
@@ -13,7 +12,6 @@ public final class ACPowerInput {
     private static final String TAG_STORED = "stored";
     private static final String TAG_POWERED = "powered";
     private static final int RESERVE_TICKS = 20;
-    private static final int RESTART_TICKS = 2;
     private static final int CATCH_UP = 2;
 
     private final ACDevice device;
@@ -22,7 +20,7 @@ public final class ACPowerInput {
     private int stored;
     private int takenThisTick;
     private int takenLastTick;
-    private boolean powered = !PowerGridSupport.isEnabled();
+    private boolean powered = true;
 
     private final IEnergyStorage energy = new IEnergyStorage() {
         @Override
@@ -99,14 +97,7 @@ public final class ACPowerInput {
         int before = stored;
         boolean was = powered;
         stored = Math.min(stored, capacity());
-        if (!PowerGridSupport.isEnabled() || demandFe == 0) {
-            powered = true;
-        } else if (stored >= demandFe && (powered || stored >= demandFe * RESTART_TICKS)) {
-            stored -= demandFe;
-            powered = true;
-        } else {
-            powered = false;
-        }
+        powered = true;
         takenLastTick = takenThisTick;
         takenThisTick = 0;
         if (powered != was) device.onPowerChanged(powered);
@@ -133,6 +124,5 @@ public final class ACPowerInput {
         if (!tag.contains(TAG_POWER)) return;
         CompoundTag power = tag.getCompound(TAG_POWER);
         stored = Math.max(0, power.getInt(TAG_STORED));
-        powered = power.getBoolean(TAG_POWERED) || !PowerGridSupport.isEnabled();
     }
 }

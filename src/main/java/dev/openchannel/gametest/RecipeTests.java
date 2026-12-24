@@ -44,7 +44,7 @@ public final class RecipeTests {
     }
 
     @GameTest(template = "empty")
-    public static void everyItemButThePlaceholdersHasARecipe(GameTestHelper helper) {
+    public static void everyItemButThePlaceholdersAndLandlinesHasARecipe(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         Set<Item> made = new HashSet<>();
         for (RecipeHolder<?> recipe : ours(level)) {
@@ -52,13 +52,14 @@ public final class RecipeTests {
                 made.add(recipe.value().getResultItem(level.registryAccess()).getItem());
             }
         }
-        Set<Item> placeholders = Set.of(ModItems.QUARTER_MODULE.get(), ModItems.HALF_MODULE.get(),
-                ModItems.FULL_MODULE.get(), ModItems.AUTO_TUNE_MOTOR.get());
+        Set<Item> without = Set.of(ModItems.QUARTER_MODULE.get(), ModItems.HALF_MODULE.get(),
+                ModItems.FULL_MODULE.get(), ModItems.AUTO_TUNE_MOTOR.get(), ModBlocks.LANDLINE_ITEM.get(),
+                ModBlocks.SHIELDED_LANDLINE_ITEM.get(), ModBlocks.HARDLINE_LANDLINE_ITEM.get());
         Set<String> wrong = BuiltInRegistries.ITEM.stream()
                 .filter(item -> BuiltInRegistries.ITEM.getKey(item).getNamespace().equals(OpenChannel.MOD_ID))
-                .filter(item -> made.contains(item) == placeholders.contains(item))
+                .filter(item -> made.contains(item) == without.contains(item))
                 .map(Item::toString).collect(Collectors.toSet());
-        check(helper, wrong.isEmpty(), "a recipe for everything but the placeholders, wrong: " + wrong);
+        check(helper, wrong.isEmpty(), "a recipe for everything but the placeholders and landlines, wrong: " + wrong);
         helper.succeed();
     }
 

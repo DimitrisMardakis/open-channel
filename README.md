@@ -20,7 +20,7 @@ was lowkey built for the portolan modpack but we decided it was good enough to b
 A handheld radio can reach so far until it falls off completely. Build antennas to cover more ground and link distant places together.
 - **Lattice towers:** build a lattice on top of an antenna base. The taller the tower, the longer it reaches effectively. On AM the height has to fit the frequency.
 - **Tower cables:** thin, shielded and hardline (tiered) cables lose different amounts of signal on the way up the tower.
-- **Landline rack:** a landline, or a thin, shielded or hardline cable plugged in at both ends, up to 100 blocks long, runs from the antenna base to a landline rack, a module that fills a whole equipment rack. One rack per antenna, and its panel names the tower and shows what it is doing. Everything else plugs in with patch cables of up to 16 blocks.
+- **Landline rack:** a thin, shielded or hardline cable plugged in at both ends, up to 100 blocks long, runs from the antenna base to a landline rack, a module that fills a whole equipment rack. One rack per antenna, and its panel names the tower and shows what it is doing. Everything else plugs in with patch cables of up to 16 blocks.
 - **Cable anchors:** put them on a ceiling, wall or floor and hang cables over them. Plug in one end, click the anchors on the way, then the other end. Cables on the same anchor sit side by side. Hold a carpet and right-click any cable to give it that colour.
 - **What you connect decides what a tower does:**
   - **A transmitter** makes it send, for example your own radio station.
@@ -38,7 +38,7 @@ A handheld radio can reach so far until it falls off completely. Build antennas 
 
 ## Radio stations
 Run your own station and broadcast music across the network.
-- **A station block** connects to a site's mainframe and goes on air through a patch cable to a transmitter, on the transmitter's frequency. Switch the transmitter off and the station goes silent.
+- **A station block** has to touch a site's mainframe and goes on air through a patch cable to a transmitter, on the transmitter's frequency. Switch the transmitter off and the station goes silent.
 - **Several transmitters at once:** cable the station into a splitter's `In` and the outputs into up to 4 transmitters, for example one on FM and one on AM, on one tower or on several. An effect after the splitter only changes that output. The Frequencies page on the station's screen shows every frequency and what is wrong with it.
 - **Scrambler:** a module between the station and the transmitter. Only radios with the same code hear the station. A Scrambler has a four-digit code, a Cipher has five letters and RSA uses a key card. Without the right code a Scrambler sounds like the real voice cut up and shuffled. It is the weak one: a changed client could get some of it back. A Cipher and RSA only send garble, never the real sound. Behind a receiver these modules open a scrambled signal again. Multiple rack encryption modules can be chained, and their order matters.
 - **Interceptor:** a module that breaks a Scrambler or Cipher code without knowing it. Cable it between a receiver and a transmitter, like a Scrambler, and listen on the frequency of that transmitter. While it searches you hear more and more short pieces of the real sound between the garble, and at 100% all of it. RSA and chained codes stay garbled. It starts over when the signal stops or the code changes.

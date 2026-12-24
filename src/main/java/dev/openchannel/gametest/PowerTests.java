@@ -2,13 +2,11 @@ package dev.openchannel.gametest;
 
 import dev.openchannel.block.MainframeFront;
 import dev.openchannel.OpenChannel;
-import dev.openchannel.block.AntennaBaseBlockEntity;
 import dev.openchannel.block.LatticeCable;
 import dev.openchannel.block.MainframeBlock;
 import dev.openchannel.block.MainframeBlockEntity;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.block.TestLatticeBlock;
-import dev.openchannel.compat.PowerGridSupport;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.power.ACPower;
 import dev.openchannel.power.ACPowerInput;
@@ -22,12 +20,10 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import static dev.openchannel.gametest.Checks.check;
 
@@ -97,7 +93,7 @@ public final class PowerTests {
                         && mainframe.panel().limit() == limit, "a rack clears the fault: " + mainframe.panel()))
                 .thenExecute(() -> {
                     store.forget(foot);
-                    check(helper, PowerGridSupport.isEnabled() == mainframe.panel().watts() > 0, "watts only with Power Grid");
+                    check(helper, mainframe.panel().watts() == 0, "it asks for no power");
                     var registries = helper.getLevel().registryAccess();
                     MainframeBlockEntity client = new MainframeBlockEntity(BlockPos.ZERO, mainframe.getBlockState());
                     client.loadWithComponents(mainframe.getUpdateTag(registries), registries);
@@ -155,32 +151,14 @@ public final class PowerTests {
     }
 
     @GameTest(template = "tall", timeoutTicks = 200)
-    public static void anUnfedMainframeShutsDownOnlyWithPowerGrid(GameTestHelper helper) {
+    public static void anUnfedMainframeRuns(GameTestHelper helper) {
         BlockPos cabinet = new BlockPos(1, 1, 1);
         helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
         helper.setBlock(cabinet.above(), ModBlocks.EQUIPMENT_RACK.get());
-        AtomicBoolean feeding = new AtomicBoolean();
-        helper.onEachTick(() -> {
-            if (feeding.get()) Checks.feed(helper, cabinet);
-        });
         helper.runAfterDelay(30, () -> {
             int room = MainframeBlock.capacityAt(helper.getLevel(), helper.absolutePos(cabinet));
-            if (!PowerGridSupport.isEnabled()) {
-                check(helper, room == 1, "without power grid a mainframe runs unfed: " + room);
-                helper.succeed();
-                return;
-            }
-            check(helper, room == 0, "with power grid an unfed mainframe has no room: " + room);
-            feeding.set(true);
-            helper.runAfterDelay(5, () -> {
-                MainframeBlockEntity mainframe = (MainframeBlockEntity) helper.getBlockEntity(cabinet);
-                check(helper, mainframe.powered(), "fed, it starts up");
-                check(helper, MainframeBlock.capacityAt(helper.getLevel(), helper.absolutePos(cabinet)) == 1,
-                        "and its rack counts again");
-                check(helper, near(mainframe.power().supply().realPower(), 300),
-                        "running on 200 W plus 100 W a rack: " + mainframe.power().supply().realPower());
-                helper.succeed();
-            });
+            check(helper, room == 1, "a mainframe runs unfed: " + room);
+            helper.succeed();
         });
     }
 
@@ -213,45 +191,6 @@ public final class PowerTests {
             }
             check(helper, near(drawn, 300), "and the group draws 100 W a rack, once: " + drawn);
             helper.succeed();
-        });
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 300)
-    public static void racksWiredOverCableRunOffTheMainframe(GameTestHelper helper) {
-        if (!PowerGridSupport.isEnabled()) {
-            helper.succeed();
-            return;
-        }
-        BlockPos cabinet = new BlockPos(1, 1, 1), plug = new BlockPos(0, 1, 1);
-        BlockPos low = new BlockPos(1, 10, 1), high = low.above(), farPlug = new BlockPos(0, 10, 1);
-        helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
-        helper.setBlock(low, ModBlocks.EQUIPMENT_RACK.get());
-        helper.setBlock(high, ModBlocks.EQUIPMENT_RACK.get());
-        PowerGridTestKit.deviceConnector(helper, plug, Direction.EAST);
-        PowerGridTestKit.deviceConnector(helper, farPlug, Direction.EAST);
-        AtomicBoolean feeding = new AtomicBoolean(true);
-        helper.onEachTick(() -> {
-            if (feeding.get()) Checks.feed(helper, cabinet);
-        });
-        helper.runAfterDelay(5, () -> {
-            check(helper, PowerGridTestKit.wire(helper, plug, farPlug), "a wire between the two connectors");
-            helper.runAfterDelay(45, () -> {
-                int room = MainframeBlock.capacityAt(helper.getLevel(), helper.absolutePos(cabinet));
-                check(helper, room == 2, "both racks of the unfed wired group count: " + room);
-                RackBlockEntity far = (RackBlockEntity) helper.getBlockEntity(high);
-                check(helper, far.powered(), "running on the mainframe's power");
-                check(helper, near(far.requestedWatts(), 0), "and drawing nothing of their own");
-                MainframeBlockEntity mainframe = (MainframeBlockEntity) helper.getBlockEntity(cabinet);
-                check(helper, near(mainframe.requestedWatts(), 200 + 2 * 100),
-                        "the mainframe pays for them: " + mainframe.requestedWatts());
-                feeding.set(false);
-                helper.runAfterDelay(60, () -> {
-                    int left = MainframeBlock.capacityAt(helper.getLevel(), helper.absolutePos(cabinet));
-                    check(helper, left == 0, "and they go down with the mainframe: " + left);
-                    check(helper, !far.powered(), "the far racks too");
-                    helper.succeed();
-                });
-            });
         });
     }
 
@@ -310,54 +249,5 @@ public final class PowerTests {
         }
         check(helper, near(store.wattsWiredTo(site), watts), "and switching it back on pays again: " + store.wattsWiredTo(site));
         helper.succeed();
-    }
-
-    @GameTest(template = "tall", timeoutTicks = 200)
-    public static void aSiteWithoutPowerTakesItsAntennasOffTheSite(GameTestHelper helper) {
-        if (!PowerGridSupport.isEnabled()) {
-            helper.succeed();
-            return;
-        }
-        BlockPos cabinet = new BlockPos(2, 1, 0), cable = new BlockPos(1, 1, 0), foot = new BlockPos(0, 1, 0);
-        tower(helper, foot, 4);
-        helper.setBlock(cable, ModBlocks.SHIELDED_LANDLINE.get());
-        helper.setBlock(cabinet, ModBlocks.MAINFRAME.get());
-        helper.setBlock(cabinet.above(), ModBlocks.EQUIPMENT_RACK.get());
-        Checks.landlineRack(helper, cable.above());
-        BlockPos base = helper.absolutePos(foot);
-        AtomicBoolean feeding = new AtomicBoolean();
-        helper.onEachTick(() -> {
-            if (feeding.get()) Checks.feed(helper, cabinet);
-        });
-
-        helper.runAfterDelay(30, () -> {
-            check(helper, ((AntennaBaseBlockEntity) helper.getBlockEntity(foot)).cabled() != null,
-                    "the tower still knows which site it is wired to");
-            AntennaStore store = AntennaStore.of(helper.getLevel());
-            check(helper, store.leftOffSite(helper.getLevel(), base),
-                    "an unpowered site leaves its tower off the site");
-            Antenna standing = null;
-            for (Antenna antenna : store.antennas(helper.getLevel())) {
-                if (antenna.controller().distanceToSqr(Vec3.atCenterOf(base)) < 1.0e-6) standing = antenna;
-            }
-            check(helper, standing != null && standing.cabled() == null,
-                    "and the network sees it standing alone");
-
-            feeding.set(true);
-            helper.runAfterDelay(30, () -> {
-                check(helper, !store.leftOffSite(helper.getLevel(), base),
-                        "fed, the tower is back on its site");
-                Antenna powered = null;
-                for (Antenna antenna : store.antennas(helper.getLevel())) {
-                    if (antenna.controller().distanceToSqr(Vec3.atCenterOf(base)) < 1.0e-6) powered = antenna;
-                }
-                check(helper, powered != null && powered.cabled() != null,
-                        "and the network has it wired again");
-                UUID site = MainframeBlock.siteIdAt(helper.getLevel().dimension(), helper.absolutePos(cabinet));
-                double watts = store.wattsWiredTo(site);
-                check(helper, watts > 0, "paying for it again: " + watts);
-                helper.succeed();
-            });
-        });
     }
 }

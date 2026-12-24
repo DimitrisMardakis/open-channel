@@ -1,6 +1,5 @@
 package dev.openchannel.block;
 
-import dev.openchannel.compat.PowerGridSupport;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.power.ACDevice;
 import dev.openchannel.power.ACPowerInput;
@@ -19,8 +18,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
-import java.util.HashSet;
-import java.util.Set;
 import java.util.UUID;
 
 public class MainframeBlockEntity extends BlockEntity implements ACDevice {
@@ -30,7 +27,6 @@ public class MainframeBlockEntity extends BlockEntity implements ACDevice {
 
     private final ACPowerInput power = new ACPowerInput(this, POWER_FACTOR);
     private int racks = -1;
-    private int wiredRacks;
     private int antennas;
     private double antennaWatts;
     private MainframeFront.Panel panel = MainframeFront.Panel.DARK;
@@ -45,7 +41,6 @@ public class MainframeBlockEntity extends BlockEntity implements ACDevice {
         if (recount) {
             mainframe.racks = MainframeBlock.racksAt(level, pos);
             if (level instanceof ServerLevel server) {
-                mainframe.findWiredRacks(server);
                 mainframe.countAntennas(server);
                 if (first) AntennaStore.of(server).siteChanged();
             }
@@ -55,12 +50,12 @@ public class MainframeBlockEntity extends BlockEntity implements ACDevice {
     }
 
     private void refreshPanel(ServerLevel level) {
-        int limit = OpenChannelConfig.rackCapacity(), all = Math.min(limit, Math.max(0, racks) + wiredRacks + joinedRacks());
+        int limit = OpenChannelConfig.rackCapacity(), all = Math.min(limit, Math.max(0, racks) + joinedRacks());
         UUID site = MainframeBlock.siteIdAt(level.dimension(), worldPosition);
         MainframeFront.Panel now = new MainframeFront.Panel(powered(), all, limit,
-                PowerGridSupport.isEnabled() ? (int) Math.round(requestedWatts()) : 0,
+                0,
                 powered() && antennas > all ? Math.max(0, AntennaStore.of(level).runningOn(site) - all) : 0,
-                powered() && all >= limit && MainframeBlock.overLimit(level, worldPosition, wiredRacks + joinedRacks()));
+                powered() && all >= limit && MainframeBlock.overLimit(level, worldPosition, joinedRacks()));
         if (now.equals(panel)) return;
         panel = now;
         level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
@@ -82,42 +77,6 @@ public class MainframeBlockEntity extends BlockEntity implements ACDevice {
         return ClientboundBlockEntityDataPacket.create(this);
     }
 
-    private void findWiredRacks(ServerLevel level) {
-        int found = 0;
-        if (PowerGridSupport.isEnabled()) {
-            Set<BlockPos> site = new HashSet<>(MainframeBlock.localRacks(level, worldPosition));
-            site.add(worldPosition);
-            Set<BlockPos> ports = Set.copyOf(site);
-            int room = OpenChannelConfig.rackCapacity() - racks;
-            while (!ports.isEmpty() && found < room) {
-                Set<BlockPos> next = new HashSet<>();
-                for (BlockPos at : PowerGridSupport.wiredTo(level, ports)) {
-                    if (site.contains(at) || !(level.getBlockEntity(at) instanceof RackBlockEntity rack)) continue;
-                    RackGroup group = rack.group();
-                    if (group.mainframe() != null || joinedElsewhere(level, at)) continue;
-                    site.addAll(group.racks());
-                    if (!(level.getBlockEntity(group.lead()) instanceof RackBlockEntity lead)) continue;
-                    BlockPos other = lead.servedBy();
-                    if (other != null && !other.equals(worldPosition)) continue;
-                    lead.serveFrom(worldPosition, level.getGameTime() + RECOUNT_TICKS * 2L + 5);
-                    found += group.size();
-                    next.addAll(group.racks());
-                }
-                ports = next;
-            }
-            found = Math.min(found, Math.max(0, room));
-        }
-        if (found != wiredRacks) {
-            wiredRacks = found;
-            Landline.networkChangedAt(level, worldPosition);
-        }
-    }
-
-    private boolean joinedElsewhere(ServerLevel level, BlockPos rack) {
-        UUID joined = RackModuleStore.of(level).joinedSiteOf(rack);
-        return joined != null && !joined.equals(MainframeBlock.siteIdAt(level.dimension(), worldPosition));
-    }
-
     private void countAntennas(ServerLevel level) {
         UUID site = MainframeBlock.siteIdAt(level.dimension(), worldPosition);
         antennas = AntennaStore.of(level).wiredTo(site);
@@ -130,10 +89,6 @@ public class MainframeBlockEntity extends BlockEntity implements ACDevice {
 
     public int antennas() {
         return antennas;
-    }
-
-    public int wiredRacks() {
-        return wiredRacks;
     }
 
     public int joinedRacks() {
@@ -160,7 +115,7 @@ public class MainframeBlockEntity extends BlockEntity implements ACDevice {
             UUID site = MainframeBlock.siteIdAt(server.dimension(), worldPosition);
             if (RackModuleStore.of(server).hasActiveRsa(site)) antennaPower *= 2.0;
         }
-        return OpenChannelConfig.mainframeWatts(Math.max(0, racks) + wiredRacks + joinedRacks())
+        return OpenChannelConfig.mainframeWatts(Math.max(0, racks) + joinedRacks())
                 + antennaPower + modules;
     }
 

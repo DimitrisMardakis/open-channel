@@ -84,9 +84,6 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
     private final ACPowerInput power = new ACPowerInput(this, POWER_FACTOR);
     @Nullable
     private RackGroup group;
-    @Nullable
-    private BlockPos servedBy;
-    private long servedUntil;
     private final ItemStack[] modules = emptyBays();
     private List<Wire> clientWires = List.of();
     private int lamps;
@@ -383,16 +380,6 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
         sendWheels();
     }
 
-    void serveFrom(BlockPos mainframe, long until) {
-        servedBy = mainframe.immutable();
-        servedUntil = until;
-    }
-
-    @Nullable
-    BlockPos servedBy() {
-        return level != null && servedBy != null && level.getGameTime() <= servedUntil ? servedBy : null;
-    }
-
     @Nullable
     BlockPos siteMainframe() {
         BlockPos direct = directMainframe();
@@ -403,10 +390,7 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
 
     @Nullable
     private BlockPos directMainframe() {
-        RackGroup now = group();
-        if (now.mainframe() != null || level == null) return now.mainframe();
-        if (now.lead().equals(worldPosition)) return servedBy();
-        return level.getBlockEntity(now.lead()) instanceof RackBlockEntity lead ? lead.servedBy() : null;
+        return group().mainframe();
     }
 
     @Nullable

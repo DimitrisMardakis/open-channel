@@ -197,18 +197,17 @@ public final class ModuleLampTests {
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)
-    public static void withoutPowerEveryLampIsDark(GameTestHelper helper) {
+    public static void aRackWithoutAMainframeKeepsItsLamps(GameTestHelper helper) {
         ItemLike radio = ModItems.TRANSMITTER.get();
         station(helper, ModItems.COMBINER.get(), radio, radio);
         helper.runAfterDelay(10, () -> {
             set(helper, 0, FM, true);
             cable(helper, rf(helper, 0), port(helper, UPPER, 0, "In 1"), "one");
-            shows(helper, UPPER, "In 1 GREEN", "with power");
+            shows(helper, UPPER, "In 1 GREEN", "with a mainframe");
             costs(helper, 0, 1);
             helper.setBlock(CABINET, Blocks.AIR);
             helper.runAfterDelay(5, () -> {
-                shows(helper, UPPER, "", "without");
-                costs(helper, 0, 0);
+                shows(helper, UPPER, "In 1 GREEN", "without one");
                 helper.succeed();
             });
         });

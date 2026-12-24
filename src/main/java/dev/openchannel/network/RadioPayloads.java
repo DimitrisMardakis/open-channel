@@ -219,7 +219,6 @@ public final class RadioPayloads {
                     BandPlan.DEFAULT.format(band.minimum()), BandPlan.DEFAULT.format(band.maximum()));
             case NO_PRESETS -> Component.translatable("message.openchannel.no_presets");
             case INVALID -> Component.translatable("message.openchannel.invalid");
-            case TOO_FAR -> Component.translatable("message.openchannel.too_far");
             case NO_RSA_KEY -> Component.translatable("message.openchannel.no_rsa_key");
             case OK, RADIO_NOT_FOUND -> null;
         };

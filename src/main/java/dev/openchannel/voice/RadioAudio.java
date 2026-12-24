@@ -29,6 +29,15 @@ public final class RadioAudio {
         return filter.apply(processed);
     }
 
+    public static short[] atVolume(short[] audio, float start, float end) {
+        if (start == 1f && end == 1f) return audio;
+        short[] out = new short[audio.length];
+        for (int i = 0; i < audio.length; i++) {
+            out[i] = (short) Math.round(audio[i] * (start + (end - start) * i / audio.length));
+        }
+        return out;
+    }
+
     public static void clear() {
         FILTERS.clear();
     }

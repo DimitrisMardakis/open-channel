@@ -1,10 +1,14 @@
 package dev.openchannel.radio;
 
+import dev.openchannel.block.YagiBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import dev.openchannel.block.AntennaBaseBlockEntity;
+import dev.openchannel.block.CollinearBlock;
 import dev.openchannel.block.FmDipoleBlock;
 import dev.openchannel.block.SurgeProtectionBlock;
 import dev.openchannel.block.TestLatticeBlock;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
@@ -48,12 +52,21 @@ public final class AntennaLightning {
 
     public static void destroy(ServerLevel level, BlockPos base) {
         BlockPos.MutableBlockPos at = base.above().mutable();
-        while (level.getBlockState(at).getBlock() instanceof TestLatticeBlock) {
-            level.setBlock(at.immutable(), Blocks.AIR.defaultBlockState(), 3);
-            at.move(0, 1, 0);
-        }
+        while (level.getBlockState(at).getBlock() instanceof TestLatticeBlock) at.move(0, 1, 0);
         if (level.getBlockState(at).getBlock() instanceof FmDipoleBlock) {
             level.setBlock(at.immutable(), Blocks.AIR.defaultBlockState(), 3);
+        }
+        at.set(base.above());
+        while (level.getBlockState(at).getBlock() instanceof TestLatticeBlock) {
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                BlockPos beside = at.relative(side);
+                BlockState hung = level.getBlockState(beside);
+                if (CollinearBlock.hangsOn(hung, side) || YagiBlock.hangsOn(hung, side)) {
+                    level.setBlock(beside, Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+            level.setBlock(at.immutable(), Blocks.AIR.defaultBlockState(), 3);
+            at.move(0, 1, 0);
         }
         level.setBlock(base, Blocks.AIR.defaultBlockState(), 3);
         AntennaStore.of(level).forget(base);

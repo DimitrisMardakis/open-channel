@@ -1,6 +1,5 @@
 package dev.openchannel.radio;
 
-import dev.openchannel.block.RadioBlockEntity;
 import dev.openchannel.item.RsaKeyCardItem;
 import dev.openchannel.registry.ModDataComponents;
 import net.minecraft.server.MinecraftServer;
@@ -14,7 +13,7 @@ public final class RadioCommands {
     public static final int MAX_STEPS = 10_000;
     public static final double PLACED_REACH_ALLOWANCE = 4.0;
 
-    public enum Result { OK, RADIO_NOT_FOUND, TOO_FAR, OUT_OF_BAND, INVALID, NO_PRESETS, NO_RSA_KEY }
+    public enum Result { OK, RADIO_NOT_FOUND, OUT_OF_BAND, INVALID, NO_PRESETS, NO_RSA_KEY }
 
     private record Lookup(Optional<RadioState> radio, Result failure) {
         static Lookup found(RadioState radio) {
@@ -41,14 +40,6 @@ public final class RadioCommands {
             case RadioTarget.Carried carried -> {
                 ItemStack stack = findCarried(player, carried.radioId());
                 yield stack.isEmpty() ? Lookup.failed(Result.RADIO_NOT_FOUND) : Lookup.found(RadioState.of(stack));
-            }
-            case RadioTarget.Placed placed -> {
-                if (!(player.level().getBlockEntity(placed.pos()) instanceof RadioBlockEntity radio)
-                        || !placed.radioId().equals(radio.radioId())) {
-                    yield Lookup.failed(Result.RADIO_NOT_FOUND);
-                }
-                yield player.canInteractWithBlock(placed.pos(), PLACED_REACH_ALLOWANCE)
-                        ? Lookup.found(radio) : Lookup.failed(Result.TOO_FAR);
             }
         };
     }
@@ -98,7 +89,7 @@ public final class RadioCommands {
         MinecraftServer server = player.level().getServer();
         Lookup lookup = find(player, target);
         if (lookup.radio().isEmpty()) return lookup.failure();
-        if (server == null) return Result.INVALID;
+        if (server == null || code.isChain()) return Result.INVALID;
         lookup.radio().get().setSealedCode(ScrambleSeal.of(server).close(code));
         return Result.OK;
     }

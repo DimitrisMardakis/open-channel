@@ -14,12 +14,15 @@ public final class SignalStrength {
 
     public record Frame(float start, float end) {
         public static final Frame CLEAR = new Frame(1f, 1f);
+        public static final Frame SILENT = new Frame(0f, 0f);
     }
 
     private static final class Stream {
         volatile float target;
         volatile float spareDb = Float.NaN;
         float current = Float.NaN;
+        volatile float volume = 1f;
+        float loudness = Float.NaN;
     }
 
     private SignalStrength() {}
@@ -33,6 +36,20 @@ public final class SignalStrength {
         set(channel, quality);
         Stream stream = BY_CHANNEL.get(channel);
         if (stream != null) stream.spareDb = spareDb;
+    }
+
+    public static void setVolume(UUID channel, float volume) {
+        Stream stream = BY_CHANNEL.get(channel);
+        if (stream != null) stream.volume = volume;
+    }
+
+    public static Frame nextVolume(UUID channel) {
+        Stream stream = BY_CHANNEL.get(channel);
+        if (stream == null) return Frame.SILENT;
+        float start = Float.isNaN(stream.loudness) ? stream.volume : stream.loudness;
+        float end = step(start, stream.volume);
+        stream.loudness = end;
+        return new Frame(start, end);
     }
 
     public static float spareDb(UUID channel) {

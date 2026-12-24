@@ -55,6 +55,7 @@ public final class TransmitterTests {
     private static final BlockPos RACK = new BlockPos(2, 2, 0);
     private static final BlockPos LINE = new BlockPos(1, 2, 0);
     private static final BlockPos STATION = new BlockPos(3, 1, 0);
+    private static final net.minecraft.core.Direction COLLINEAR_SIDE = net.minecraft.core.Direction.SOUTH;
     private static final Frequency F = Frequency.ofHundredths(9835);
     private static final Frequency AM = Frequency.ofHundredths(100);
 
@@ -448,6 +449,37 @@ public final class TransmitterTests {
             dipoleIs(helper, studio, F, FmDipole.NOT_CABLED, "a gap in the cable cuts it off");
             helper.setBlock(FOOT.above(3), lattice(LatticeCable.HARDLINE));
             dipoleIs(helper, studio, F, FmDipole.WORKS, "and closing the gap brings it back");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void aCollinearCarriesItsPartOfTheBandAndTheScreensSayWhich(GameTestHelper helper) {
+        site(helper);
+        helper.runAfterDelay(10, () -> {
+            RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
+            StationBlockEntity studio = (StationBlockEntity) helper.getBlockEntity(STATION);
+            studio.apply("Jazz", F, "jazz.mp3", true);
+            rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
+            Checks.feedTransmitter(helper, STATION, RACK);
+            Checks.feedLandlineRack(helper, RACK, LINE);
+            helper.setBlock(FOOT.above(5), Blocks.AIR);
+            for (int i = 2; i <= 4; i++) helper.setBlock(FOOT.above(i).relative(COLLINEAR_SIDE), ModBlocks.COLLINEAR.get()
+                    .defaultBlockState().setValue(dev.openchannel.block.CollinearBlock.FACING, COLLINEAR_SIDE));
+            BlockPos base = helper.absolutePos(FOOT);
+            for (int hundredths : new int[]{9_800, 8_900}) {
+                Frequency on = Frequency.ofHundredths(hundredths);
+                boolean works = hundredths == 9_800;
+                ModuleRadio.stateOf(rack, 0).setFrequency(on);
+                FmDipole shown = Checks.reading(helper, LINE).dipole();
+                check(helper, shown == (works ? FmDipole.WORKS : FmDipole.OUTSIDE), "the landline rack on " + on + ": " + shown);
+                check(helper, (Checks.reading(helper, LINE).warning() == null) == works, "and its display");
+                check(helper, !StationView.lacksDipole(helper.getLevel(), base, on)
+                        && StationView.outsideAntenna(helper.getLevel(), base, on) != works, "the station on " + on);
+                check(helper, StationView.outletsOf(studio).getFirst().problem() == (works ? null
+                        : StationView.Status.OUTSIDE_ANTENNA), "its screen on " + on);
+                check(helper, heard(helper, studio.station().tunedTo(on), on).isEmpty() != works, "on the radio on " + on);
+            }
             helper.succeed();
         });
     }

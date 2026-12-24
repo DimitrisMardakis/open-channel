@@ -11,6 +11,7 @@ import dev.openchannel.registry.ModDataComponents;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -59,16 +60,22 @@ public final class ModuleRadio {
     }
 
     public static boolean nextBand(RackBlockEntity rack, int bay) {
+        Frequency next = nextBand(frequencyOf(rack.moduleAt(bay)));
+        if (next == null) return false;
+        stateOf(rack, bay).setFrequency(next);
+        return true;
+    }
+
+    @Nullable
+    public static Frequency nextBand(Frequency was) {
         FrequencyBand allowed = OpenChannelConfig.bandOrDefault();
-        Frequency was = frequencyOf(rack.moduleAt(bay));
         BandPlan.Band here = BandPlan.DEFAULT.band(was);
         List<BandPlan.Band> others = BandPlan.DEFAULT.bands().stream()
                 .filter(band -> band != here && band.contains(allowed.clamp(band.minimum()))).toList();
-        if (others.isEmpty()) return false;
+        if (others.isEmpty()) return null;
         BandPlan.Band next = others.stream().filter(band -> band.minimum().compareTo(was) > 0).findFirst()
                 .orElse(others.getFirst());
-        stateOf(rack, bay).setFrequency(allowed.clamp(next.minimum()));
-        return true;
+        return allowed.clamp(next.minimum());
     }
 
     public static RadioState stateOf(ItemStack stack) {

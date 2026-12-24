@@ -1,0 +1,50 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:alternatives",
+          "children": [
+            {
+              "type": "minecraft:item",
+              "name": "openchannel:surge_protector_cabinet",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "openchannel:surge_protector",
+                  "properties": {
+                    "style": "cabinet"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "openchannel:surge_protector_gap",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "openchannel:surge_protector",
+                  "properties": {
+                    "style": "gap"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "openchannel:surge_protector"
+            }
+          ]
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ]
+    }
+  ]
+}

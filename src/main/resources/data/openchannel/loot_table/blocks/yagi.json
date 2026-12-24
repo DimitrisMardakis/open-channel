@@ -1,0 +1,37 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:alternatives",
+          "children": [
+            {
+              "type": "minecraft:item",
+              "name": "openchannel:yagi_long",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "openchannel:yagi",
+                  "properties": {
+                    "size": "long"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "openchannel:yagi"
+            }
+          ]
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ]
+    }
+  ]
+}

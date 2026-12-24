@@ -1,3 +1,12 @@
 {
-  "parent": "openchannel:block/rack_module_quarter"
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:separate_transforms",
+  "base": {
+    "parent": "openchannel:block/robot_voice_item"
+  },
+  "perspectives": {
+    "none": {
+      "parent": "openchannel:block/robot_voice"
+    }
+  }
 }

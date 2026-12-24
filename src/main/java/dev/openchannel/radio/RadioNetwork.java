@@ -85,9 +85,15 @@ public final class RadioNetwork {
     public record Listener(UUID player, ResourceKey<Level> dimension, Vec3 position) {}
 
     public record Link(RadioDevice receiver, float quality, float pitch, List<AudioStep> audio, float spareDb,
-                       ScrambleCode code) {
+                       ScrambleCode code, List<Decoding.Place> interceptors) {
         public Link {
             audio = List.copyOf(audio);
+            interceptors = List.copyOf(interceptors);
+        }
+
+        public Link(RadioDevice receiver, float quality, float pitch, List<AudioStep> audio, float spareDb,
+                    ScrambleCode code) {
+            this(receiver, quality, pitch, audio, spareDb, code, List.of());
         }
 
         public Link(RadioDevice receiver, float quality, float pitch, List<AudioStep> audio, float spareDb) {
@@ -403,6 +409,7 @@ public final class RadioNetwork {
         MAST_LOSSES.clear();
         MotionTracker.clear();
         Hearing.clear();
+        PlacedHearing.clear();
     }
 
     public static Snapshot build(Collection<? extends Player> players, FrequencyBand band, int rangeBlocks) {

@@ -1,5 +1,6 @@
 package dev.openchannel.rack.modules;
 
+import dev.openchannel.radio.Decoding;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.rack.Lamp;
 import dev.openchannel.rack.ModuleBehaviour;
@@ -36,6 +37,8 @@ public final class Interceptor {
 
     public static ModuleBehaviour behaviour() {
         return ModuleBehaviour.builder()
+                .jack("Audio In", 2.5f, 2f, 0, 1)
+                .jack("Audio Out", 13.5f, 2f, 1, 0)
                 .monitor(8f, 4f, lines -> lines)
                 .lamp("State", 13f, 7f, (stack, status) -> (status & OPEN) != 0
                         ? dev.openchannel.rack.Lamp.Color.GREEN
@@ -62,8 +65,26 @@ public final class Interceptor {
     }
 
     public static void step(RackBlockEntity rack, int bay, @Nullable ScrambleCode heard) {
+        if (!isInterceptor(rack.moduleAt(bay)) || !(rack.getLevel() instanceof ServerLevel level)) return;
+        search(level, rack, bay, heard);
+        Decoding.Place place = new Decoding.Place(level.dimension(), new ModuleNode.Id(rack.getBlockPos(), bay));
+        float share = heard == null || heard.isNone() ? 0f : shareOf(rack.moduleAt(bay));
+        if (share > 0f) Decoding.found(place, heard, share, System.currentTimeMillis());
+        else Decoding.stop(place);
+    }
+
+    private static float shareOf(ItemStack stack) {
+        UUIDHolder holder = read(stack);
+        if (holder.cracked() != null) return 1f;
+        return holder.most() <= 0 ? 0f : Math.min(1f, holder.attempts() / (float) holder.most());
+    }
+
+    public static boolean onlySearchedOn(ItemStack was, ItemStack now) {
+        return isInterceptor(was) && isInterceptor(now) && java.util.Objects.equals(cracked(was), cracked(now));
+    }
+
+    private static void search(ServerLevel level, RackBlockEntity rack, int bay, @Nullable ScrambleCode heard) {
         ItemStack stack = rack.moduleAt(bay);
-        if (!isInterceptor(stack) || !(rack.getLevel() instanceof ServerLevel level)) return;
         if (heard == null || heard.isNone()) {
             if (targetTier(stack) != 0 || cracked(stack) != null) update(stack, null, 0, 0, 0, null);
             return;

@@ -28,6 +28,10 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
     private static final String TAG_SINCE = "since";
     private static final String TAG_HELD = "held";
     private static final String TAG_MODE = "mode";
+    private static final int PRESSED = 1;
+    private static final int REFRESH_TICKS = 20;
+    private static final int MARK_TICKS = 160;
+    private static final double SEEN_FROM = 32;
     private static final java.util.random.RandomGenerator RANDOM = new java.util.Random();
 
     @Nullable
@@ -42,6 +46,16 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
     @Nullable
     private Antenna.Cabled site;
     private List<ModuleNode.Id> transmitters = List.of();
+    private int page;
+    private String marked = "";
+    private long markedUntil;
+    private boolean stale;
+    private final java.util.Map<Integer, Sent> sent = new java.util.HashMap<>();
+    @Nullable
+    private StationPanel panel;
+    private long panelAt;
+
+    private record Sent(StationPanel panel, long at) {}
 
     public StationBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlocks.STATION_BLOCK_ENTITY.get(), pos, state);
@@ -112,6 +126,186 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
             return;
         }
         StationStore.of(server).remember(station.feeding(transmitters));
+    }
+
+    public net.minecraft.core.Direction facing() {
+        return getBlockState().getValue(StationBlock.FACING);
+    }
+
+    @Nullable
+    public StationPanel panel() {
+        return panel;
+    }
+
+    void show(StationPanel fresh) {
+        panel = fresh;
+        panelAt = net.minecraft.Util.getMillis();
+        page = Math.clamp(fresh.page(), 0, StationPanel.PAGES - 1);
+        marked = fresh.marked();
+    }
+
+    public int page() {
+        return page;
+    }
+
+    public String marked() {
+        return marked;
+    }
+
+    public String playingSource() {
+        return panel == null ? source : panel.view().source();
+    }
+
+    public boolean runningNow() {
+        return panel == null ? on && playback.running() : panel.playing();
+    }
+
+    public long lengthNow() {
+        if (panel != null) return panel.view().lengthMillis();
+        if (source.isBlank() || !(level instanceof ServerLevel server)) return -1;
+        return StationStore.of(server.getServer()).isLive(source) ? StationView.LIVE : StationClips.lengthMillis(source);
+    }
+
+    public long positionNow() {
+        if (panel != null) return panel.positionAfter(net.minecraft.Util.getMillis() - panelAt);
+        long at = playback.positionAt(System.currentTimeMillis()), length = lengthNow();
+        return length > 0 ? at % length : at;
+    }
+
+    private List<String> entries() {
+        if (panel != null) return panel.entries();
+        return level instanceof ServerLevel server
+                ? StationStore.of(server.getServer()).entries(StationClips.availableRecently()) : List.of();
+    }
+
+    public String title(String entry) {
+        return panel == null ? entry : panel.title(entry);
+    }
+
+    public double markedIndex() {
+        return Math.max(0, entries().indexOf(marked.isEmpty() ? playingSource() : marked));
+    }
+
+    private boolean offNow(@Nullable net.minecraft.world.entity.player.Player player) {
+        if (on) return false;
+        dev.openchannel.rack.Controls.refuse(player,
+                net.minecraft.network.chat.Component.translatable("message.openchannel.station_is_off"));
+        return true;
+    }
+
+    private boolean nothingToPlay(@Nullable net.minecraft.world.entity.player.Player player) {
+        if (!entries().isEmpty()) return false;
+        dev.openchannel.rack.Controls.refuse(player,
+                net.minecraft.network.chat.Component.translatable("message.openchannel.station_nothing_to_play"));
+        return true;
+    }
+
+    boolean pressPower() {
+        marked = "";
+        apply(name, frequency(), source, !on);
+        return true;
+    }
+
+    boolean pressSkip(boolean forward, @Nullable net.minecraft.world.entity.player.Player player) {
+        if (offNow(player) || nothingToPlay(player)) return false;
+        marked = "";
+        skip(forward);
+        return true;
+    }
+
+    boolean pressPlay(@Nullable net.minecraft.world.entity.player.Player player) {
+        if (offNow(player)) return false;
+        String next = marked;
+        marked = "";
+        if (next.isEmpty() && !source.isBlank()) {
+            control(!playback.running(), positionNow());
+            return true;
+        }
+        if (nothingToPlay(player)) return false;
+        play(entries().contains(next) ? next : entries().getFirst(), Playback.runningFrom(0, System.currentTimeMillis()));
+        warm();
+        return true;
+    }
+
+    boolean pressMode(PlayMode wanted) {
+        if (mode == wanted) return false;
+        setMode(wanted);
+        return true;
+    }
+
+    boolean turnPage() {
+        if (!on) return false;
+        page = (page + 1) % StationPanel.PAGES;
+        marked = "";
+        refresh();
+        return true;
+    }
+
+    boolean mark(int steps, @Nullable net.minecraft.world.entity.player.Player player) {
+        if (offNow(player) || nothingToPlay(player) || level == null) return false;
+        List<String> entries = entries();
+        int at = entries.indexOf(marked.isEmpty() ? source : marked);
+        String next = entries.get(at < 0 ? steps > 0 ? 0 : entries.size() - 1 : Math.floorMod(at + steps, entries.size()));
+        marked = next.equals(source) ? "" : next;
+        markedUntil = level.getGameTime() + MARK_TICKS;
+        refresh();
+        return true;
+    }
+
+    boolean seek(long millis, @Nullable net.minecraft.world.entity.player.Player player) {
+        long length = lengthNow();
+        if (offNow(player) || length <= 0) return false;
+        control(playback.running(), Math.clamp(positionNow() + millis, 0, length - 1));
+        return true;
+    }
+
+    public void rename(String name) {
+        apply(name, frequency(), source, on);
+    }
+
+    public void controlPressed(int control) {
+        if (level != null) level.blockEvent(worldPosition, getBlockState().getBlock(), PRESSED, control);
+    }
+
+    @Override
+    public boolean triggerEvent(int id, int what) {
+        if (id != PRESSED) return super.triggerEvent(id, what);
+        if (level != null && level.isClientSide) {
+            StationBlock.controlPressed.accept(new dev.openchannel.rack.Controls.Place(worldPosition, 0, what));
+        }
+        return true;
+    }
+
+    public void refresh() {
+        stale = true;
+    }
+
+    static void serverTick(net.minecraft.world.level.Level level, BlockPos pos, BlockState state, StationBlockEntity station) {
+        if (level instanceof ServerLevel server) station.tick(server);
+    }
+
+    private void tick(ServerLevel server) {
+        long now = server.getGameTime();
+        if (!marked.isEmpty() && now >= markedUntil) {
+            marked = "";
+            stale = true;
+        }
+        if (!stale && Math.floorMod(now + worldPosition.hashCode(), REFRESH_TICKS) != 0) return;
+        stale = false;
+        List<net.minecraft.server.level.ServerPlayer> near = server.players().stream()
+                .filter(player -> dev.openchannel.world.BlockAnchors.within(player, worldPosition, SEEN_FROM)).toList();
+        sent.keySet().retainAll(near.stream().map(net.minecraft.world.entity.Entity::getId).toList());
+        if (near.isEmpty()) return;
+        java.util.Map<Boolean, StationPanel> panels = new java.util.HashMap<>();
+        long millis = System.currentTimeMillis();
+        for (net.minecraft.server.level.ServerPlayer player : near) {
+            StationPanel fresh = panels.computeIfAbsent(player.hasPermissions(2), operator -> new StationPanel(
+                    StationView.of(this, server.getServer(), StationClips.availableRecently(), operator), page, marked));
+            Sent had = sent.get(player.getId());
+            if (had != null && had.panel().stillShows(fresh, millis - had.at())) continue;
+            sent.put(player.getId(), new Sent(fresh, millis));
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player, fresh);
+        }
     }
 
     public Frequency frequency() {
@@ -241,6 +435,7 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
     }
 
     void write() {
+        stale = true;
         if (!(level instanceof ServerLevel server)) return;
         if (id == null) {
             id = UUID.randomUUID();

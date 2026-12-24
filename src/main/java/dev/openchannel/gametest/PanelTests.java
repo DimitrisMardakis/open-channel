@@ -438,4 +438,30 @@ public final class PanelTests {
         }
         return null;
     }
+
+    @GameTest(template = "empty")
+    public static void thePanelLeansTheWayItPoints(GameTestHelper helper) {
+        BlockPos at = helper.absolutePos(FOOT);
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            for (int tilt = 0; tilt <= 4; tilt++) {
+                BlockState state = ModBlocks.SECTOR_PANEL.get().defaultBlockState().setValue(PanelBlock.FACING, side)
+                        .setValue(PanelBlock.TILT, tilt);
+                var shape = state.getShape(helper.getLevel(), at);
+                double top = ahead(shape, side, 0.65), bottom = ahead(shape, side, 0.32);
+                check(helper, tilt < 2 ? top > bottom + 0.1 : tilt > 2 ? bottom > top + 0.1 : Math.abs(top - bottom) < 1e-6,
+                        side + " tilt " + tilt + ": top " + top + ", bottom " + bottom);
+                String key = ((net.minecraft.network.chat.contents.TranslatableContents) PanelBlock.lean(
+                        PanelAim.tiltOf(AntennaMast.MountedPanel.of(state))).getContents()).getKey();
+                check(helper, key.endsWith(tilt < 2 ? "_down" : tilt > 2 ? "_up" : "_level"), "and it says so: " + key);
+            }
+        }
+        helper.succeed();
+    }
+
+    private static double ahead(net.minecraft.world.phys.shapes.VoxelShape shape, Direction side, double y) {
+        return shape.toAabbs().stream().filter(box -> box.minY <= y && box.maxY >= y).mapToDouble(box -> {
+            double x = side.getStepX() > 0 ? box.maxX : 1 - box.minX, z = side.getStepZ() > 0 ? box.maxZ : 1 - box.minZ;
+            return side.getAxis() == Direction.Axis.X ? x : z;
+        }).max().orElse(0);
+    }
 }

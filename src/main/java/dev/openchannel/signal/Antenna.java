@@ -15,13 +15,38 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
                       boolean passesEverything,
                       Feeder feeder, @Nullable Cabled cabled, boolean duplexed, List<Panel> panels,
                       AntennaMatch match, boolean diplexed, boolean fmDipole, List<Frequency> tuning,
-                      List<Branch> branches, int combined) {
+                      List<Branch> branches, int combined, @Nullable Collinear collinear) {
     private static final Vec3 UP = new Vec3(0, 1, 0);
 
-    public record Panel(Vec3 boresight) {
+    public record Panel(Vec3 boresight, @Nullable Yagi yagi) {
         public Panel {
             double length = boresight.length();
             boresight = length < 1e-9 ? new Vec3(0, 0, -1) : boresight.scale(1.0 / length);
+        }
+
+        public Panel(Vec3 boresight) {
+            this(boresight, null);
+        }
+
+        public Panel withYagi(@Nullable Yagi yagi) {
+            return new Panel(boresight, yagi);
+        }
+
+        public boolean carries(@Nullable Frequency frequency) {
+            return frequency == null || yagi == null || yagi.carries(frequency);
+        }
+
+        public double beamDegrees() {
+            return yagi == null ? PanelPattern.BEAMWIDTH_DEGREES : yagi.size().beamDegrees();
+        }
+
+        private double boresightDb() {
+            return yagi == null ? PanelPattern.boresightDb() : yagi.boresightDb();
+        }
+
+        private double relativeDb(double azimuthOffDegrees, double elevationOffDegrees) {
+            return yagi == null ? PanelPattern.relativeDb(azimuthOffDegrees, elevationOffDegrees)
+                    : yagi.relativeDb(azimuthOffDegrees, elevationOffDegrees);
         }
 
         public static Panel upright(double bearingDegrees, double tiltDegrees) {
@@ -90,13 +115,13 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
                    Feeder feeder, @Nullable Cabled cabled, boolean duplexed, List<Panel> panels, AntennaMatch match,
                    boolean diplexed, boolean fmDipole) {
         this(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked, passesEverything, feeder,
-                cabled, duplexed, panels, match, diplexed, fmDipole, List.of(), List.of(), 0);
+                cabled, duplexed, panels, match, diplexed, fmDipole, List.of(), List.of(), 0, null);
     }
 
     public Antenna withRole(AntennaRole role) {
         return role == this.role ? this : new Antenna(id, dimension, name, role, controller, tip, mastBlocks,
                 frequencies, blocked, passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole,
-                tuning, branches, combined);
+                tuning, branches, combined, collinear);
     }
 
     @Nullable
@@ -111,47 +136,47 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     public Antenna tunedTo(List<Frequency> tuning) {
         return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
                 passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches,
-                combined);
+                combined, collinear);
     }
 
     public Antenna cabledTo(UUID siteId, Feeder cable, int runBlocks) {
         return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked, passesEverything,
                 feeder, new Cabled(siteId, cable, runBlocks), duplexed, panels, match, diplexed, fmDipole, tuning, branches,
-                combined);
+                combined, collinear);
     }
 
     public Antenna withPanels(List<Panel> panels) {
         return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked, passesEverything,
-                feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches, combined);
+                feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches, combined, collinear);
     }
 
     public Antenna withDuplexer() {
         return duplexed ? this : new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
-                passesEverything, feeder, cabled, true, panels, match, diplexed, fmDipole, tuning, branches, combined);
+                passesEverything, feeder, cabled, true, panels, match, diplexed, fmDipole, tuning, branches, combined, collinear);
     }
 
     public Antenna withMatch(AntennaMatch match) {
         return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
                 passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches,
-                combined);
+                combined, collinear);
     }
 
     public Antenna withDiplexer() {
         return diplexed ? this : new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies,
                 blocked, passesEverything, feeder, cabled, duplexed, panels, match, true, fmDipole, tuning, branches,
-                combined);
+                combined, collinear);
     }
 
     public Antenna withDiplexer(Branch a, Branch b) {
         return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
                 passesEverything, feeder, cabled, duplexed, panels, match, true, fmDipole, tuning, List.of(a, b),
-                combined);
+                combined, collinear);
     }
 
     public Antenna withCombiner(int inputs) {
         return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
                 passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches,
-                inputs);
+                inputs, collinear);
     }
 
     public boolean autoTuned() {
@@ -161,7 +186,13 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     public Antenna withFmDipole() {
         return fmDipole ? this : new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies,
                 blocked, passesEverything, feeder, cabled, duplexed, panels, match, diplexed, true, tuning, branches,
-                combined);
+                combined, collinear);
+    }
+
+    public Antenna withCollinear(@Nullable Collinear collinear) {
+        return new Antenna(id, dimension, name, role, controller, tip, mastBlocks, frequencies, blocked,
+                passesEverything, feeder, cabled, duplexed, panels, match, diplexed, fmDipole, tuning, branches,
+                combined, collinear);
     }
 
     public boolean sharesSiteWith(Antenna other) {
@@ -171,7 +202,7 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     public Antenna standingAlone() {
         return cabled == null ? this : new Antenna(id, dimension, name, role, controller, tip, mastBlocks,
                 frequencies, blocked, passesEverything, feeder, null, duplexed, panels, match, diplexed, fmDipole, tuning, branches,
-                combined);
+                combined, collinear);
     }
 
     public double landlineDb() {
@@ -214,15 +245,31 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     }
 
     public double topElementDb(Vec3 toward, @Nullable Frequency frequency) {
-        if (!AntennaMatching.fmBroadcast(frequency) || !hasTopElement()) return 0.0;
-        return FM_DIPOLE_GAIN_DB + directivityDb(toward);
+        if (!AntennaMatching.fmBroadcast(frequency) || !carriesFm(frequency)) return 0.0;
+        if (aimedOn(frequency)) return FM_DIPOLE_GAIN_DB + directivityDb(toward, frequency);
+        return FM_DIPOLE_GAIN_DB + (fmDipole ? 0.0 : collinear.overDipoleDb(elevationOf(toward)));
     }
 
-    public boolean hasTopElement() {
-        return fmDipole || !panels.isEmpty();
+    private boolean carriesFm(Frequency frequency) {
+        return fmDipole || aimedOn(frequency) || collinear != null && collinear.carries(frequency);
+    }
+
+    private boolean aimedOn(Frequency frequency) {
+        for (Panel panel : panels) if (panel.carries(frequency)) return true;
+        return false;
+    }
+
+    private double elevationOf(Vec3 toward) {
+        Vec3 way = toward.subtract(tip);
+        double length = way.length();
+        return length < 1e-6 ? 0.0 : Math.toDegrees(Math.asin(Math.clamp(way.dot(up()) / length, -1.0, 1.0)));
     }
 
     public double directivityDb(Vec3 toward) {
+        return directivityDb(toward, null);
+    }
+
+    public double directivityDb(Vec3 toward, @Nullable Frequency frequency) {
         if (panels.isEmpty()) return 0.0;
         Vec3 way = toward.subtract(tip);
         double length = way.length();
@@ -230,17 +277,20 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
         way = way.scale(1.0 / length);
         Vec3 up = up();
         double sum = 0.0;
+        int sharing = 0;
         for (Panel panel : panels) {
-            sum += Math.pow(10.0, (PanelPattern.boresightDb() + offBeamDb(panel.boresight(), way, up)) / 10.0);
+            if (!panel.carries(frequency)) continue;
+            sum += Math.pow(10.0, (panel.boresightDb() + offBeamDb(panel, way, up)) / 10.0);
+            sharing++;
         }
-        return 10.0 * Math.log10(sum / panels.size());
+        return sharing == 0 ? 0.0 : 10.0 * Math.log10(sum / sharing);
     }
 
     public double peakGainDb(SignalModel signal) {
         double best = 0.0;
         boolean any = false;
         for (Panel panel : panels) {
-            double here = directivityDb(tip.add(panel.boresight()));
+            double here = panel.yagi() == null ? directivityDb(tip.add(panel.boresight())) : panel.boresightDb();
             if (!any || here > best) best = here;
             any = true;
         }
@@ -253,7 +303,8 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
         return length < 1e-6 ? UP : along.scale(1.0 / length);
     }
 
-    private static double offBeamDb(Vec3 beam, Vec3 way, Vec3 up) {
+    private static double offBeamDb(Panel panel, Vec3 way, Vec3 up) {
+        Vec3 beam = panel.boresight();
         double beamUp = beam.dot(up), wayUp = way.dot(up);
         double elevation = Math.toDegrees(Math.asin(Math.clamp(wayUp, -1.0, 1.0))
                 - Math.asin(Math.clamp(beamUp, -1.0, 1.0)));
@@ -262,7 +313,7 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
         if (beamFlat.lengthSqr() > 1e-9 && wayFlat.lengthSqr() > 1e-9) {
             azimuth = Math.toDegrees(Math.acos(Math.clamp(beamFlat.normalize().dot(wayFlat.normalize()), -1.0, 1.0)));
         }
-        return PanelPattern.relativeDb(azimuth, elevation);
+        return panel.relativeDb(azimuth, elevation);
     }
 
     public double grossGainDb() {
@@ -279,7 +330,7 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
 
     public boolean passes(Frequency frequency) {
         if (blocked.contains(frequency)) return false;
-        if (!hasTopElement() && AntennaMatching.fmBroadcast(frequency)) return false;
+        if (AntennaMatching.fmBroadcast(frequency) && !carriesFm(frequency)) return false;
         int on = branchFor(frequency);
         AntennaMatch own = on < 0 ? AntennaMatch.NONE : branches.get(on).match();
         if (own != AntennaMatch.NONE) {

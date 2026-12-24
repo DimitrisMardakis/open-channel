@@ -228,7 +228,7 @@ public final class Relay {
 
     private static boolean sameStanding(Antenna then, Antenna is) {
         return then.id().equals(is.id()) && then.role() == is.role() && then.duplexed() == is.duplexed()
-                && then.combined() == is.combined()
+                && then.combined() == is.combined() && java.util.Objects.equals(then.collinear(), is.collinear())
                 && java.util.Objects.equals(then.cabled(), is.cabled()) && then.match() == is.match()
                 && then.tuning().equals(is.tuning()) && then.branches().equals(is.branches());
     }
@@ -290,6 +290,7 @@ public final class Relay {
     private static boolean sameAim(Antenna then, Antenna is) {
         if (then.panels().size() != is.panels().size()) return false;
         for (int k = 0; k < then.panels().size(); k++) {
+            if (!java.util.Objects.equals(then.panels().get(k).yagi(), is.panels().get(k).yagi())) return false;
             if (then.panels().get(k).boresight().dot(is.panels().get(k).boresight()) < HALF_A_CLICK_COS) return false;
         }
         return true;

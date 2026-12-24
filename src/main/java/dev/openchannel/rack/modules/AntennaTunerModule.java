@@ -3,6 +3,7 @@ package dev.openchannel.rack.modules;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.rack.ControlLink;
 import dev.openchannel.rack.Controls;
+import dev.openchannel.rack.Gauge;
 import dev.openchannel.rack.Lamp;
 import dev.openchannel.rack.ModuleBehaviour;
 import dev.openchannel.rack.RackModuleStore;
@@ -22,6 +23,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 public class AntennaTunerModule {
@@ -37,13 +39,32 @@ public class AntennaTunerModule {
         return jacks().build();
     }
 
-    public static ModuleBehaviour matchBehaviour() {
+    public static ModuleBehaviour matchBehaviour(AntennaMatch match, float u) {
         return jacks()
-                .gauge("Mismatch", 8f, 2.4f, (stack, status) -> (double) (status >> 1) / NEEDLE_STEPS)
-                .button("Tune", 8f, 6f, new TuneButton())
-                .status((level, id, stack) -> Lamp.WORKING | needle(mismatch(tuningOf(stack),
-                        RackModuleStore.of(level).toTuneTo(id))) << 1)
+                .gauge("Mismatch", u, 2.2f, 1f, match == AntennaMatch.WIDE ? Gauge.Scale.WIDE : Gauge.Scale.NARROW,
+                        (stack, status) -> (double) (status >> 1) / NEEDLE_STEPS,
+                        (stack, status) -> words(match, stack, status))
+                .button("Tune", u, 5.2f, new TuneButton())
+                .surplus()
+                .status((level, id, stack) -> {
+                    List<Frequency> wanted = RackModuleStore.of(level).toTuneTo(id);
+                    return wanted.isEmpty() ? 0 : Lamp.WORKING | needle(mismatch(tuningOf(stack), wanted)) << 1;
+                })
                 .build();
+    }
+
+    private static Component words(AntennaMatch match, ItemStack stack, int status) {
+        if (!Lamp.working(status)) return Component.translatable("message.openchannel.mismatch_no_radio");
+        if (tuningOf(stack).isEmpty()) return Component.translatable("message.openchannel.mismatch_untuned");
+        int needle = status >> 1;
+        double limit = AntennaMatching.bandwidth(match) * 100;
+        double percent = needle * NEEDLE_END * 100 / NEEDLE_STEPS;
+        String allowed = Math.round(limit) + "%";
+        if (needle >= NEEDLE_STEPS) {
+            return Component.translatable("message.openchannel.mismatch_far", Math.round(percent) + "%", allowed);
+        }
+        return Component.translatable(percent > limit + 1.0e-6 ? "message.openchannel.mismatch_over" : "message.openchannel.mismatch_fine",
+                String.format(Locale.ROOT, "%.1f%%", percent), allowed);
     }
 
     private static ModuleBehaviour.Builder jacks() {

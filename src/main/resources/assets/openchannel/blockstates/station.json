@@ -1,7 +1,19 @@
 {
   "variants": {
-    "": {
+    "facing=north": {
       "model": "openchannel:block/station"
+    },
+    "facing=east": {
+      "model": "openchannel:block/station",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "openchannel:block/station",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "openchannel:block/station",
+      "y": 270
     }
   }
 }

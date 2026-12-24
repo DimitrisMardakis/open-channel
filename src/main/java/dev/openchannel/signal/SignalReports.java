@@ -18,7 +18,7 @@ public final class SignalReports {
 
     private record Key(UUID listener, UUID channel) {}
 
-    private record Report(float quality, float spareDb, long millis) {}
+    private record Report(float quality, float spareDb, float volume, long millis) {}
 
     private record PitchReport(float pitch, long millis) {}
 
@@ -26,7 +26,11 @@ public final class SignalReports {
 
     private record AudioReport(List<AudioStep> steps, long millis) {}
 
-    public record Update(UUID channel, int percent, int spareTenths) {
+    public record Update(UUID channel, int percent, int spareTenths, int volume) {
+        public Update(UUID channel, int percent, int spareTenths) {
+            this(channel, percent, spareTenths, 100);
+        }
+
         public float spareDb() {
             return spareTenths / 10f;
         }
@@ -56,7 +60,11 @@ public final class SignalReports {
     }
 
     public void report(UUID listener, UUID channel, float quality, float spareDb, long nowMillis) {
-        latest.put(new Key(listener, channel), new Report(quality, spareDb, nowMillis));
+        latest.put(new Key(listener, channel), new Report(quality, spareDb, 1f, nowMillis));
+    }
+
+    public void reportSpeaker(UUID listener, UUID channel, float quality, float volume, long nowMillis) {
+        latest.put(new Key(listener, channel), new Report(quality, 0f, volume, nowMillis));
     }
 
     public void reportPitch(UUID listener, UUID channel, float pitch, long nowMillis) {
@@ -91,9 +99,10 @@ public final class SignalReports {
                 sent.remove(key);
                 continue;
             }
-            Update now = new Update(key.channel(), percent(report.quality()), Math.round(report.spareDb() * 10f));
+            Update now = new Update(key.channel(), percent(report.quality()), Math.round(report.spareDb() * 10f),
+                    Math.clamp(Math.round(report.volume() * 100f), 0, 100));
             Update last = sent.get(key);
-            if (last != null && last.spareTenths() == now.spareTenths()
+            if (last != null && last.spareTenths() == now.spareTenths() && last.volume() == now.volume()
                     && Math.abs(last.percent() - now.percent()) < MIN_CHANGE_PERCENT) continue;
             sent.put(key, now);
             updates.computeIfAbsent(key.listener(), l -> new ArrayList<>()).add(now);

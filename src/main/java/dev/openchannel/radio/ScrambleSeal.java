@@ -108,6 +108,7 @@ public final class ScrambleSeal extends SavedData {
     }
 
     private static ScrambleCode unpack(int packed, int factor) {
+        if (packed > 0 && packed <= ScrambleCode.MOST) return ScrambleCode.scrambler(packed);
         int tier = packed / factor, value = packed % factor;
         return (tier == ScrambleCode.SCRAMBLER || tier == ScrambleCode.CIPHER)
                 && value >= 0 && value <= ScrambleCode.most(tier)

@@ -1,7 +1,49 @@
 {
   "variants": {
-    "": {
-      "model": "openchannel:block/antenna_base"
+    "style=concrete,facing=north": {
+      "model": "openchannel:block/antenna_base_concrete"
+    },
+    "style=concrete,facing=east": {
+      "model": "openchannel:block/antenna_base_concrete",
+      "y": 90
+    },
+    "style=concrete,facing=south": {
+      "model": "openchannel:block/antenna_base_concrete",
+      "y": 180
+    },
+    "style=concrete,facing=west": {
+      "model": "openchannel:block/antenna_base_concrete",
+      "y": 270
+    },
+    "style=round,facing=north": {
+      "model": "openchannel:block/antenna_base_round"
+    },
+    "style=round,facing=east": {
+      "model": "openchannel:block/antenna_base_round",
+      "y": 90
+    },
+    "style=round,facing=south": {
+      "model": "openchannel:block/antenna_base_round",
+      "y": 180
+    },
+    "style=round,facing=west": {
+      "model": "openchannel:block/antenna_base_round",
+      "y": 270
+    },
+    "style=cabinet,facing=north": {
+      "model": "openchannel:block/antenna_base_cabinet"
+    },
+    "style=cabinet,facing=east": {
+      "model": "openchannel:block/antenna_base_cabinet",
+      "y": 90
+    },
+    "style=cabinet,facing=south": {
+      "model": "openchannel:block/antenna_base_cabinet",
+      "y": 180
+    },
+    "style=cabinet,facing=west": {
+      "model": "openchannel:block/antenna_base_cabinet",
+      "y": 270
     }
   }
 }

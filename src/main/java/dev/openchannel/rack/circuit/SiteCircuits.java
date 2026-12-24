@@ -1,5 +1,6 @@
 package dev.openchannel.rack.circuit;
 
+import dev.openchannel.radio.Decoding;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.ScrambleCode;
 import dev.openchannel.signal.Antenna;
@@ -18,10 +19,18 @@ public record SiteCircuits(Map<UUID, SiteCircuit> bySite, Map<UUID, BlockPos> ba
 
     public record Translator(UUID site, ModuleNode.Id receiver, Frequency hears, UUID listensOn,
                              ModuleNode.Id transmitter, Frequency sends, UUID sendsFrom, float pitch,
-                             List<AudioStep> audio, List<ScrambleCode> unlocks) {
+                             List<AudioStep> audio, List<ScrambleCode> unlocks,
+                             List<Decoding.Place> interceptors) {
         public Translator {
             audio = List.copyOf(audio);
             unlocks = List.copyOf(unlocks);
+            interceptors = List.copyOf(interceptors);
+        }
+
+        public Translator(UUID site, ModuleNode.Id receiver, Frequency hears, UUID listensOn,
+                          ModuleNode.Id transmitter, Frequency sends, UUID sendsFrom, float pitch,
+                          List<AudioStep> audio, List<ScrambleCode> unlocks) {
+            this(site, receiver, hears, listensOn, transmitter, sends, sendsFrom, pitch, audio, unlocks, List.of());
         }
 
         public Translator(UUID site, ModuleNode.Id receiver, Frequency hears, UUID listensOn,

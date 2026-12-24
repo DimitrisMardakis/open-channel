@@ -10,8 +10,12 @@ import dev.openchannel.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -22,20 +26,23 @@ import java.util.UUID;
 public class MainframeBlockEntity extends BlockEntity implements ACDevice {
     private static final double POWER_FACTOR = 0.9;
     private static final int RECOUNT_TICKS = 20;
+    private static final String TAG_PANEL = "panel";
 
     private final ACPowerInput power = new ACPowerInput(this, POWER_FACTOR);
     private int racks = -1;
     private int wiredRacks;
     private int antennas;
     private double antennaWatts;
+    private MainframeFront.Panel panel = MainframeFront.Panel.DARK;
 
     public MainframeBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlocks.MAINFRAME_BLOCK_ENTITY.get(), pos, state);
     }
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, MainframeBlockEntity mainframe) {
-        boolean first = !mainframe.counted();
-        if (first || level.getGameTime() % RECOUNT_TICKS == 0) {
+        boolean first = !mainframe.counted(), was = mainframe.powered();
+        boolean recount = first || level.getGameTime() % RECOUNT_TICKS == 0;
+        if (recount) {
             mainframe.racks = MainframeBlock.racksAt(level, pos);
             if (level instanceof ServerLevel server) {
                 mainframe.findWiredRacks(server);
@@ -44,6 +51,35 @@ public class MainframeBlockEntity extends BlockEntity implements ACDevice {
             }
         }
         if (mainframe.power.tick()) mainframe.setChanged();
+        if ((recount || was != mainframe.powered()) && level instanceof ServerLevel server) mainframe.refreshPanel(server);
+    }
+
+    private void refreshPanel(ServerLevel level) {
+        int limit = OpenChannelConfig.rackCapacity(), all = Math.min(limit, Math.max(0, racks) + wiredRacks + joinedRacks());
+        UUID site = MainframeBlock.siteIdAt(level.dimension(), worldPosition);
+        MainframeFront.Panel now = new MainframeFront.Panel(powered(), all, limit,
+                PowerGridSupport.isEnabled() ? (int) Math.round(requestedWatts()) : 0,
+                powered() && antennas > all ? Math.max(0, AntennaStore.of(level).runningOn(site) - all) : 0,
+                powered() && all >= limit && MainframeBlock.overLimit(level, worldPosition, wiredRacks + joinedRacks()));
+        if (now.equals(panel)) return;
+        panel = now;
+        level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+    }
+
+    public MainframeFront.Panel panel() {
+        return panel;
+    }
+
+    @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        CompoundTag tag = new CompoundTag();
+        tag.put(TAG_PANEL, panel.save());
+        return tag;
+    }
+
+    @Override
+    public Packet<ClientGamePacketListener> getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
     }
 
     private void findWiredRacks(ServerLevel level) {
@@ -143,5 +179,6 @@ public class MainframeBlockEntity extends BlockEntity implements ACDevice {
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         power.load(tag);
+        if (tag.contains(TAG_PANEL)) panel = MainframeFront.Panel.load(tag.getCompound(TAG_PANEL));
     }
 }

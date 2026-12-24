@@ -1,5 +1,6 @@
 package dev.openchannel.draft;
 
+import dev.openchannel.signal.Yagi;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.openchannel.block.AntennaMast;
@@ -7,6 +8,7 @@ import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.FrequencyBand;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.BlockSource;
+import dev.openchannel.signal.Collinear;
 import dev.openchannel.signal.Feeder;
 import dev.openchannel.signal.PanelPattern;
 import dev.openchannel.signal.TerrainProfile;
@@ -151,7 +153,10 @@ public record DraftPin(UUID id, String name, int x, int z, DraftAntenna antenna,
         return switch (antenna) {
             case TOWER -> bare;
             case DIPOLE -> bare.withFmDipole();
+            case COLLINEAR_2, COLLINEAR_3 -> bare.withCollinear(Collinear.cutFor(antenna.sections(), frequency));
             case PANEL -> bare.withPanels(List.of(Antenna.Panel.upright(aimDegrees(), 0)));
+            case YAGI_SHORT, YAGI_LONG -> bare.withPanels(List.of(Antenna.Panel.upright(aimDegrees(), 0)
+                    .withYagi(Yagi.cutFor(antenna.yagi(), frequency))));
         };
     }
 }

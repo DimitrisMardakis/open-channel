@@ -52,7 +52,7 @@ public final class PanelAim {
         int most = PanelBlock.MIDDLE;
         double fromFace = turn(bearingOf(panel.facing()), bearing);
         int wantSwing = (int) Math.round(fromFace / PanelPattern.STEP_DEGREES);
-        int wantTilt = (int) Math.clamp(Math.round(elevation / PanelPattern.STEP_DEGREES), -most, most);
+        int wantTilt = panel.yagi() != null ? panel.tilt() : (int) Math.clamp(Math.round(elevation / PanelPattern.STEP_DEGREES), -most, most);
         Direction better = faceFor(bearing);
         boolean reachable = Math.abs(wantSwing) <= most;
         int swing = Math.clamp(wantSwing, -most, most);

@@ -1,11 +1,14 @@
 package dev.openchannel.radio;
 
+import dev.openchannel.signal.CutAntenna;
 import dev.openchannel.block.PanelAim;
 import dev.openchannel.block.AntennaMast;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.AntennaMatch;
+import dev.openchannel.signal.AntennaMatching;
 import dev.openchannel.signal.AutoTune;
+import dev.openchannel.signal.Collinear;
 import dev.openchannel.signal.Feeder;
 import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.signal.AntennaRole;
@@ -32,6 +35,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -51,6 +55,8 @@ public final class AntennaStore extends SavedData {
     private static final String TAG_MATCH = "match";
     private static final String TAG_DIPLEXER = "diplexer";
     private static final String TAG_FM_DIPOLE = "fm_dipole";
+    private static final String TAG_COLLINEAR = "collinear";
+    private static final String TAG_CUT = "collinear_cut";
     private static final String TAG_BANDS = "diplexer_bands";
     private static final String TAG_BRANCHES = "diplexer_branches";
     private static final String TAG_TUNED = "tuned";
@@ -78,7 +84,7 @@ public final class AntennaStore extends SavedData {
     private record Entry(UUID id, BlockPos at, String name, @Nullable UUID owner,
                          int mastBlocks, Feeder feeder, @Nullable Antenna.Cabled cabled, boolean duplexed,
                          List<AntennaMast.MountedPanel> panels, AntennaMatch match, boolean diplexed,
-                         boolean fmDipole) {}
+                         boolean fmDipole, @Nullable Collinear collinear) {}
 
     public AntennaStore() {}
 
@@ -102,7 +108,8 @@ public final class AntennaStore extends SavedData {
                             Feeder.byId(one.getString(TAG_LANDLINE)), one.getInt(TAG_RUN)) : null,
                     one.getBoolean(TAG_DUPLEXER), AntennaMast.unpacked(one.getIntArray(TAG_PANELS)),
                     AntennaMatch.byId(one.getString(TAG_MATCH)),
-                    one.getBoolean(TAG_DIPLEXER), one.getBoolean(TAG_FM_DIPOLE));
+                    one.getBoolean(TAG_DIPLEXER), one.getBoolean(TAG_FM_DIPOLE),
+                    one.getInt(TAG_COLLINEAR) > 0 ? new Collinear(one.getInt(TAG_COLLINEAR), one.getInt(TAG_CUT)) : null);
             if (store.byPos.put(at, entry) == null) store.countIn(at);
             List<Frequency> bands = frequenciesIn(one, TAG_BANDS), tuning = frequenciesIn(one, TAG_TUNED);
             if (!bands.isEmpty()) store.bandsAt.put(at, bands);
@@ -150,6 +157,10 @@ public final class AntennaStore extends SavedData {
             one.putString(TAG_MATCH, entry.match().id());
             one.putBoolean(TAG_DIPLEXER, entry.diplexed());
             one.putBoolean(TAG_FM_DIPOLE, entry.fmDipole());
+            if (entry.collinear() != null) {
+                one.putInt(TAG_COLLINEAR, entry.collinear().sections());
+                one.putInt(TAG_CUT, entry.collinear().cut());
+            }
             List<Frequency> bands = bandsAt.get(entry.at());
             if (bands != null && !bands.isEmpty()) {
                 one.putIntArray(TAG_BANDS, bands.stream().mapToInt(Frequency::hundredths).toArray());
@@ -203,7 +214,8 @@ public final class AntennaStore extends SavedData {
         Entry was = byPos.get(at);
         UUID id = was != null ? was.id() : UUID.randomUUID();
         Entry now = new Entry(id, at.immutable(), name, owner, mastBlocks, feeder, cabled, duplexed,
-                List.copyOf(panels), match == null ? AntennaMatch.NONE : match, diplexed, fmDipole);
+                List.copyOf(panels), match == null ? AntennaMatch.NONE : match, diplexed, fmDipole,
+                was == null ? null : was.collinear());
         if (!now.equals(was)) {
             if (byPos.put(now.at(), now) == null) countIn(now.at());
             revision++;
@@ -250,7 +262,15 @@ public final class AntennaStore extends SavedData {
         Entry was = byPos.get(at);
         if (was == null || was.panels().equals(panels)) return;
         storeEntry(new Entry(was.id(), was.at(), was.name(), was.owner(), was.mastBlocks(), was.feeder(), was.cabled(),
-                was.duplexed(), List.copyOf(panels), was.match(), was.diplexed(), was.fmDipole()));
+                was.duplexed(), List.copyOf(panels), was.match(), was.diplexed(), was.fmDipole(),
+                was.collinear()));
+    }
+
+    public void setCollinear(BlockPos at, @Nullable Collinear collinear) {
+        Entry was = byPos.get(at);
+        if (was == null || Objects.equals(was.collinear(), collinear)) return;
+        storeEntry(new Entry(was.id(), was.at(), was.name(), was.owner(), was.mastBlocks(), was.feeder(), was.cabled(),
+                was.duplexed(), was.panels(), was.match(), was.diplexed(), was.fmDipole(), collinear));
     }
 
     public void setAntennaName(BlockPos at, String name) {
@@ -260,7 +280,8 @@ public final class AntennaStore extends SavedData {
                 ? name.substring(0, NAME_LIMIT) : name;
         if (cut.equals(was.name())) return;
         storeEntry(new Entry(was.id(), was.at(), cut, was.owner(), was.mastBlocks(), was.feeder(), was.cabled(),
-                was.duplexed(), was.panels(), was.match(), was.diplexed(), was.fmDipole()));
+                was.duplexed(), was.panels(), was.match(), was.diplexed(), was.fmDipole(),
+                was.collinear()));
     }
 
     private void storeEntry(Entry now) {
@@ -270,9 +291,23 @@ public final class AntennaStore extends SavedData {
     }
 
     public record Snapshot(BlockPos at, String name, int mastBlocks, Feeder feeder, @Nullable Antenna.Cabled cabled,
-                           boolean fmDipole, List<AntennaMast.MountedPanel> panels) {
+                           boolean fmDipole, @Nullable Collinear collinear, List<AntennaMast.MountedPanel> panels) {
         public boolean hasTopElement() {
-            return fmDipole || !panels.isEmpty();
+            return fmDipole || collinear != null || !panels.isEmpty();
+        }
+
+        public boolean outsideAntenna(@Nullable Frequency frequency) {
+            if (!AntennaMatching.fmBroadcast(frequency) || !hasTopElement() || fmDipole) return false;
+            for (AntennaMast.MountedPanel panel : panels) {
+                if (panel.yagi() == null || panel.yagi().carries(frequency)) return false;
+            }
+            return collinear == null || !collinear.carries(frequency);
+        }
+
+        @Nullable
+        public CutAntenna onlyCut() {
+            if (fmDipole || panels.size() + (collinear == null ? 0 : 1) != 1) return null;
+            return collinear != null ? collinear : panels.getFirst().yagi();
         }
     }
 
@@ -280,7 +315,7 @@ public final class AntennaStore extends SavedData {
     public Snapshot snapshotOf(BlockPos at) {
         Entry entry = byPos.get(at);
         return entry == null ? null : new Snapshot(entry.at(), entry.name(), entry.mastBlocks(), entry.feeder(),
-                entry.cabled(), entry.fmDipole(), entry.panels());
+                entry.cabled(), entry.fmDipole(), entry.collinear(), entry.panels());
     }
 
     public record Base(BlockPos at, String name, int mastBlocks, Feeder feeder) {}
@@ -431,7 +466,8 @@ public final class AntennaStore extends SavedData {
         return new Antenna(entry.id(), level.dimension(), entry.name(), role, foot, top, entry.mastBlocks(),
                 entry.diplexed() || entry.duplexed() ? Set.copyOf(bandsAt(at)) : Set.of(), Set.of(), true, entry.feeder(),
                 entry.cabled(), entry.duplexed(), panelsOf(entry, level, anchor, foot, top), entry.match(),
-                entry.diplexed(), entry.fmDipole(), tuningOf(entry), branchesAt(at), combinedAt(at));
+                entry.diplexed(), entry.fmDipole(), tuningOf(entry), branchesAt(at), combinedAt(at),
+                entry.collinear());
     }
 
     public List<UUID> ids() {
@@ -456,7 +492,8 @@ public final class AntennaStore extends SavedData {
         north = north.lengthSqr() < 1e-9 ? new Vec3(0, 0, -1) : north.normalize();
         List<Antenna.Panel> out = new ArrayList<>(entry.panels().size());
         for (AntennaMast.MountedPanel panel : entry.panels()) {
-            out.add(Antenna.Panel.of(north, up, PanelAim.bearingOf(panel), PanelAim.tiltOf(panel)));
+            out.add(Antenna.Panel.of(north, up, PanelAim.bearingOf(panel), PanelAim.tiltOf(panel))
+                    .withYagi(panel.yagi()));
         }
         return out;
     }
@@ -604,6 +641,14 @@ public final class AntennaStore extends SavedData {
         int count = 0;
         for (Entry entry : byPos.values()) {
             if (entry.cabled() != null && entry.cabled().siteId().equals(siteId)) count++;
+        }
+        return count;
+    }
+
+    public int runningOn(UUID siteId) {
+        int count = 0;
+        for (Entry entry : byPos.values()) {
+            if (entry.cabled() != null && entry.cabled().siteId().equals(siteId) && !unpowered.contains(entry.at())) count++;
         }
         return count;
     }

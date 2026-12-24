@@ -1,6 +1,7 @@
 package dev.openchannel.radio;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -20,6 +21,7 @@ public record ScrambleCode(int value, int tier, @Nullable UUID key, List<Scrambl
     public static final int CIPHER_WHEELS = 5;
     public static final int DIGITS = 10;
     public static final int LETTERS = 26;
+    public static final int MOST_CHAINED = 64;
     public static final int MOST = 9999;
     public static final int CIPHER_MOST = 11_881_375;
     public static final String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -41,7 +43,7 @@ public record ScrambleCode(int value, int tier, @Nullable UUID key, List<Scrambl
             throw new IllegalArgumentException("Unknown scrambler tier: " + tier);
         }
         if (tier == CHAIN) {
-            if (value != 0 || key != null || chain.isEmpty() || chain.size() > 64) {
+            if (value != 0 || key != null || chain.isEmpty() || chain.size() > MOST_CHAINED) {
                 throw new IllegalArgumentException("A chain needs one to sixty-four codes");
             }
         } else if (!chain.isEmpty()) {
@@ -199,12 +201,18 @@ public record ScrambleCode(int value, int tier, @Nullable UUID key, List<Scrambl
     }
 
     private static ScrambleCode read(ByteBuf buffer) {
+        return read(buffer, true);
+    }
+
+    private static ScrambleCode read(ByteBuf buffer, boolean mayChain) {
         int tier = buffer.readUnsignedByte();
         if (tier == RSA) return rsa(UUIDUtil.STREAM_CODEC.decode(buffer));
         if (tier == CHAIN) {
+            if (!mayChain) throw new DecoderException("A chain of codes can't hold another chain");
             int count = ByteBufCodecs.VAR_INT.decode(buffer);
+            if (count < 1 || count > MOST_CHAINED) throw new DecoderException("Not a chain of codes: " + count);
             List<ScrambleCode> codes = new ArrayList<>(count);
-            for (int i = 0; i < count; i++) codes.add(read(buffer));
+            for (int i = 0; i < count; i++) codes.add(read(buffer, false));
             return chained(codes);
         }
         return new ScrambleCode(ByteBufCodecs.VAR_INT.decode(buffer), tier, null);

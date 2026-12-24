@@ -22,9 +22,16 @@ public final class LinkTest {
     double best = LinkCheck.LOST;
     @Nullable Component advice;
     @Nullable Component problem;
+    @Nullable LinkTester.Mode problemIn;
+    @Nullable Frequency problemOn;
     @Nullable LinkTester.Mode waitingFor;
     long readyAt;
     long giveUpAt;
+
+    @Nullable
+    Component problemAt(LinkTester.Mode mode, Frequency tuned) {
+        return mode == problemIn && tuned.equals(problemOn) ? problem : null;
+    }
 
     @Nullable
     public LinkCheck.Found target() {

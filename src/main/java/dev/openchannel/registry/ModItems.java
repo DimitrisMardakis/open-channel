@@ -23,6 +23,7 @@ import dev.openchannel.rack.modules.AudioRange;
 import dev.openchannel.rack.modules.Rsa;
 import dev.openchannel.rack.modules.Interceptor;
 import dev.openchannel.rack.modules.FullBlockRack;
+import dev.openchannel.signal.AntennaMatch;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredItem;
@@ -84,9 +85,9 @@ public final class ModItems {
     public static final DeferredItem<RackModuleItem> COMBINER =
             module("combiner", ModuleSize.FULL, Combiner.behaviour());
     public static final DeferredItem<RackModuleItem> WIDE_MATCH =
-            module("wide_match", ModuleSize.HALF, AntennaTunerModule.matchBehaviour());
+            module("wide_match", ModuleSize.HALF, AntennaTunerModule.matchBehaviour(AntennaMatch.WIDE, 8f));
     public static final DeferredItem<RackModuleItem> HIGH_Q_MATCH =
-            module("high_q_match", ModuleSize.HALF, AntennaTunerModule.matchBehaviour());
+            module("high_q_match", ModuleSize.HALF, AntennaTunerModule.matchBehaviour(AntennaMatch.HIGH_Q, 4.6f));
     public static final DeferredItem<RackModuleItem> AUTO_TUNE_MOTOR =
             module("auto_tune_motor", ModuleSize.HALF, AntennaTunerModule.behaviour());
     public static final DeferredItem<RackModuleItem> FULL_BLOCK_RACK =

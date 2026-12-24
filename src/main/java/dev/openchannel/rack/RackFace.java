@@ -1,7 +1,12 @@
 package dev.openchannel.rack;
 
+import dev.openchannel.world.BlockAnchors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 public final class RackFace {
@@ -24,6 +29,17 @@ public final class RackFace {
 
     public static Vec3 portPoint(BlockPos rack, Direction facing, int start, Port port, double out) {
         return point(rack, facing, port.u(), RackBays.PIXELS * start + port.v(), out);
+    }
+
+    public static boolean visible(ServerLevel level, BlockPos at, Direction side, double fromTop, double out, Vec3 eye,
+                                  Entity looking) {
+        Vec3 where = BlockAnchors.current().worldPosition(level, at);
+        if (where == null) return false;
+        if (where.distanceToSqr(at.getCenter()) > 1) return true;
+        Vec3 front = point(at, side, 8, fromTop, out + 0.02);
+        return eye.subtract(front).dot(Vec3.atLowerCornerOf(side.getNormal())) > 0
+                && level.clip(new ClipContext(eye, front, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, looking))
+                .getType() == HitResult.Type.MISS;
     }
 
     public static double u(BlockPos rack, Direction facing, Vec3 hit) {

@@ -2,7 +2,7 @@
   "multipart": [
     {
       "apply": {
-        "model": "openchannel:block/test_lattice"
+        "model": "openchannel:block/lattice"
       }
     },
     {

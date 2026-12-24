@@ -19,8 +19,9 @@ public final class Duplexer {
                 .jack("TX", 3f, 4.5f)
                 .jack("RX", 3f, 11.5f)
                 .jack("Antenna", 13f, 8f)
-                .lamp("Fault", Lamp.Color.RED, 8f, 8f, (stack, status) ->
+                .lamp("Fault", Lamp.Color.RED, 8f, 7.5f, (stack, status) ->
                         JackState.at(status, TX) == JackState.REFUSED || JackState.at(status, RX) == JackState.REFUSED)
+                .surplus()
                 .status((level, id, stack) -> JackState.pack(RackModuleStore.of(level).jacksOf(id)))
                 .routing((port, in, config, out) -> {
                     if (port == TX) out.emit(ANTENNA, in);

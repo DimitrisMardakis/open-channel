@@ -41,6 +41,14 @@ public final class Repeaters {
             for (Carry<S> at = this; at != null; at = at.before()) way.add(at);
             return way.reversed();
         }
+
+        public List<Decoding.Place> interceptors() {
+            if (code.isNone()) return List.of();
+            if (before == null) return repeater.interceptors();
+            List<Decoding.Place> all = new ArrayList<>();
+            for (Carry<S> at = this; at != null; at = at.before()) all.addAll(at.repeater().interceptors());
+            return all;
+        }
     }
 
     public record Output(ResourceKey<Level> dimension, UUID antenna, Frequency frequency) {}
@@ -94,6 +102,7 @@ public final class Repeaters {
     public static List<Link> links(Snapshot snapshot, Relay relay, ResourceKey<Level> dimension, Carry<?> carry) {
         Output from = new Output(dimension, carry.repeater().sendsFrom(), carry.repeater().sends());
         List<Link> links = new ArrayList<>();
+        List<Decoding.Place> interceptors = carry.interceptors();
         for (Link link : snapshot.repeaterCache().computeIfAbsent(from,
                 output -> linksFrom(snapshot, relay, dimension, carry.repeater()))) {
             List<AudioStep> audio = carry.audio();
@@ -102,7 +111,7 @@ public final class Repeaters {
                 audio.addAll(link.audio());
             }
             links.add(new Link(link.receiver(), carry.heard() * link.quality(), carry.pitch() * link.pitch(), audio,
-                    link.spareDb(), carry.code()));
+                    link.spareDb(), carry.code(), interceptors));
         }
         return links;
     }

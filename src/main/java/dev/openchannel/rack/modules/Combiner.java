@@ -1,5 +1,6 @@
 package dev.openchannel.rack.modules;
 
+import dev.openchannel.rack.Gauge;
 import dev.openchannel.rack.JackState;
 import dev.openchannel.rack.Lamp;
 import dev.openchannel.rack.ModuleBehaviour;
@@ -7,6 +8,7 @@ import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.registry.ModItems;
 import dev.openchannel.signal.CombinerLoss;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.chat.Component;
 
 public final class Combiner {
     public static final int INPUTS = 4;
@@ -28,18 +30,18 @@ public final class Combiner {
                 .unchained();
         for (int i = 0; i < INPUTS; i++) {
             int input = i;
-            panel.lamp("In " + (input + 1), 4f, 2f + 4f * input, (stack, status) -> switch (JackState.at(status, input)) {
+            panel.lamp("In " + (input + 1), 2.6f, 1.5f + 4f * input, (stack, status) -> switch (JackState.at(status, input)) {
                 case ON -> Lamp.Color.GREEN;
                 case REFUSED -> Lamp.Color.RED;
                 case EMPTY, IDLE -> null;
             });
         }
-        for (int i = 0; i <= CombinerLoss.doublings(INPUTS); i++) {
-            int doublings = i;
-            panel.lamp(Math.round(CombinerLoss.DB_PER_DOUBLING * doublings) + " dB", Lamp.Color.AMBER, 9f + 2f * doublings, 8f,
-                    (stack, status) -> used(status) > 0 && CombinerLoss.doublings(used(status)) == doublings);
-        }
-        return panel.build();
+        return panel.surplus()
+                .gauge("Loss", 8.9f, 4.2f, 1.6f, Gauge.Scale.LOSS,
+                        (stack, status) -> CombinerLoss.lossDb(used(status)) / CombinerLoss.lossDb(INPUTS),
+                        (stack, status) -> Component.translatable("message.openchannel.combiner_loss",
+                                Math.round(CombinerLoss.lossDb(used(status))), used(status), INPUTS))
+                .build();
     }
 
     private static int used(int status) {

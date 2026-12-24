@@ -29,7 +29,6 @@ import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.circuit.Wire;
 import dev.openchannel.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -46,12 +45,10 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -226,14 +223,7 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
     }
 
     public boolean facesUs(ServerLevel server, Vec3 eye, Entity looking) {
-        Vec3 where = BlockAnchors.current().worldPosition(server, worldPosition);
-        if (where == null) return false;
-        if (where.distanceToSqr(worldPosition.getCenter()) > 1) return true;
-        Direction facing = getBlockState().getValue(RackBlock.FACING);
-        Vec3 front = RackFace.point(worldPosition, facing, 8, 8, 0.02);
-        return eye.subtract(front).dot(Vec3.atLowerCornerOf(facing.getNormal())) > 0
-                && server.clip(new ClipContext(eye, front, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, looking))
-                .getType() == HitResult.Type.MISS;
+        return RackFace.visible(server, worldPosition, getBlockState().getValue(RackBlock.FACING), 8, 0, eye, looking);
     }
 
     public void showWheels(int bay, ScrambleCode code) {

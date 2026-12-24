@@ -2,13 +2,14 @@ package dev.openchannel.draft;
 
 import dev.openchannel.OpenChannel;
 import dev.openchannel.config.OpenChannelConfig;
-import dev.openchannel.radio.AntennaStore;
+import dev.openchannel.block.BlockRadioRegistry;
+import dev.openchannel.block.RadioBlockEntity;
+import dev.openchannel.rack.RackModuleStore;
+import dev.openchannel.rack.modules.LandlineRack;
 import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.CommandRateLimiter;
 import dev.openchannel.radio.RadioNetwork;
 import dev.openchannel.signal.TerrainMemory;
-import dev.openchannel.signal.Antenna;
-import dev.openchannel.signal.AntennaRole;
 import dev.openchannel.signal.WorldTerrain;
 import dev.openchannel.station.Station;
 import dev.openchannel.station.StationStore;
@@ -36,6 +37,7 @@ import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -47,6 +49,7 @@ public final class DraftPayloads {
     private static final int LOADED_KEPT_TICKS = 200;
     private static final int COARSE_KEPT = 512;
     private static final CommandRateLimiter EDITS = new CommandRateLimiter(40, 2.0);
+    private static final CommandRateLimiter REFRESHES = new CommandRateLimiter(5, 0.1);
     private static final CommandRateLimiter SHEETS = new CommandRateLimiter(160, 2.0);
     private static final Map<SheetKey, Coarse> COARSE = new HashMap<>();
     private static final Map<SheetKey, Long> REMEMBERED = new HashMap<>();
@@ -71,6 +74,7 @@ public final class DraftPayloads {
                 .playToServer(Ask.TYPE, Ask.STREAM_CODEC, Ask::handle);
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, event -> {
             EDITS.forget(event.getEntity().getUUID());
+            REFRESHES.forget(event.getEntity().getUUID());
             SHEETS.forget(event.getEntity().getUUID());
         });
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
@@ -82,28 +86,22 @@ public final class DraftPayloads {
     }
 
     public static void open(ServerPlayer player, DraftingTableBlockEntity table) {
-        PacketDistributor.sendToPlayer(player, plan(player.serverLevel(), table, true));
+        PacketDistributor.sendToPlayer(player, plan(player, table, true));
         PacketDistributor.sendToPlayer(player, new Towers(table.getBlockPos(),
                 DraftTower.of(player.serverLevel(), player.getUUID(), player.position())));
     }
 
-    private static Plan plan(ServerLevel level, DraftingTableBlockEntity table, boolean open) {
-        return new Plan(table.getBlockPos(), table.pins(), open, live(level));
+    private static Plan plan(ServerPlayer player, DraftingTableBlockEntity table, boolean open) {
+        return new Plan(table.getBlockPos(), table.pins(), open, live(player.serverLevel(), player.getUUID()));
     }
 
-    private static List<DraftLive> live(ServerLevel level) {
+    public static List<DraftLive> live(ServerLevel level, UUID player) {
         List<DraftLive> out = new ArrayList<>();
-        for (Antenna antenna : AntennaStore.of(level).antennas(level)) {
-            if (out.size() >= MOST_LIVE) break;
-            if (!antenna.dimension().equals(level.dimension())) continue;
-            boolean active = antenna.role() != AntennaRole.NOTHING;
-            out.add(new DraftLive((int) Math.floor(antenna.controller().x),
-                    (int) Math.floor(antenna.controller().z), antenna.name(), DraftLive.Kind.ANTENNA,
-                    (active ? antenna.role().name() : "OFF") + " " + antenna.mastBlocks(), active));
-        }
+        Set<UUID> sites = RackModuleStore.of(level).sitesWith(rack -> LandlineRack.belongsTo(rack, player));
         for (Station station : StationStore.of(level.getServer()).all()) {
             if (out.size() >= MOST_LIVE) break;
-            if (!station.dimension().equals(level.dimension())) continue;
+            if (!station.dimension().equals(level.dimension()) || station.site() == null
+                    || !sites.contains(station.site().siteId())) continue;
             boolean active = station.playing();
             out.add(new DraftLive(station.at().getX(), station.at().getZ(), station.name(),
                     DraftLive.Kind.STATION, active ? "ON AIR" : station.on() ? "NO SOURCE" : "OFF", active));
@@ -111,6 +109,8 @@ public final class DraftPayloads {
         for (RadioNetwork.RadioDevice radio : RadioNetwork.snapshot().byId().values()) {
             if (out.size() >= MOST_LIVE) break;
             if (radio.holder() != null || !radio.dimension().equals(level.dimension())) continue;
+            RadioBlockEntity placed = BlockRadioRegistry.get(radio.id());
+            if (placed == null || !placed.belongsTo(player)) continue;
             out.add(new DraftLive((int) Math.floor(radio.position().x), (int) Math.floor(radio.position().z),
                     "Radio", DraftLive.Kind.RADIO, BandPlan.DEFAULT.display(radio.frequency()),
                     radio.transmits() || radio.receives()));
@@ -151,9 +151,10 @@ public final class DraftPayloads {
     }
 
     private static void show(IPayloadContext context, DraftingTableBlockEntity table) {
-        Plan plan = plan(((ServerLevel) context.player().level()), table, false);
         for (ServerPlayer near : ((ServerLevel) context.player().level()).players()) {
-            if (BlockAnchors.within(near, table.getBlockPos(), REACH)) PacketDistributor.sendToPlayer(near, plan);
+            if (BlockAnchors.within(near, table.getBlockPos(), REACH)) {
+                PacketDistributor.sendToPlayer(near, plan(near, table, false));
+            }
         }
     }
 
@@ -307,8 +308,9 @@ public final class DraftPayloads {
         private static void handle(Refresh payload, IPayloadContext context) {
             DraftingTableBlockEntity table = tableFor(context, payload.at());
             if (table == null) return;
-            PacketDistributor.sendToPlayer((ServerPlayer) context.player(),
-                    plan(((ServerLevel) context.player().level()), table, false));
+            ServerPlayer player = (ServerPlayer) context.player();
+            if (!REFRESHES.tryAcquire(player.getUUID(), player.level().getGameTime())) return;
+            PacketDistributor.sendToPlayer(player, plan(player, table, false));
         }
     }
 }

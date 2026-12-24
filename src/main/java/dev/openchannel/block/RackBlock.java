@@ -8,6 +8,10 @@ import dev.openchannel.rack.modules.LandlineRack;
 import dev.openchannel.rack.RackModuleItem;
 import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.registry.ModBlocks;
+import net.minecraft.world.item.Items;
+import net.minecraft.network.chat.Component;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -91,6 +95,7 @@ public class RackBlock extends BaseEntityBlock {
             held.useOn(new net.minecraft.world.item.context.UseOnContext(player, hand, hit));
             return ItemInteractionResult.sidedSuccess(level.isClientSide);
         }
+        if (held.is(Items.NAME_TAG)) return share(held, state, level, pos, player, hit);
         if (!(held.getItem() instanceof RackModuleItem)) return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         if (hit.getDirection() != state.getValue(FACING)
                 || !(level.getBlockEntity(pos) instanceof RackBlockEntity rack)) {
@@ -104,6 +109,24 @@ public class RackBlock extends BaseEntityBlock {
             rack.insert(bay, fitted);
             if (!player.getAbilities().instabuild) held.shrink(1);
             level.playSound(null, pos, SoundEvents.IRON_TRAPDOOR_CLOSE, SoundSource.BLOCKS, 0.6f, 1.4f);
+        }
+        return ItemInteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    private static ItemInteractionResult share(ItemStack tag, BlockState state, Level level, BlockPos pos, Player player,
+                                               BlockHitResult hit) {
+        if (hit.getDirection() != state.getValue(FACING) || !(level.getBlockEntity(pos) instanceof RackBlockEntity rack)) {
+            return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        }
+        int bay = rack.moduleCovering(bayAt(pos, hit));
+        if (bay < 0 || !LandlineRack.isLandlineRack(rack.moduleAt(bay))) {
+            return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        }
+        if (level instanceof ServerLevel server) {
+            Component name = tag.get(DataComponents.CUSTOM_NAME);
+            player.displayClientMessage(name == null
+                    ? Component.translatable("message.openchannel.share_blank").withStyle(ChatFormatting.RED)
+                    : LandlineRack.share(server, pos, bay, player.getUUID(), name.getString().trim()), true);
         }
         return ItemInteractionResult.sidedSuccess(level.isClientSide);
     }

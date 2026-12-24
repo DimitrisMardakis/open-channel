@@ -1,0 +1,11 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "openchannel:models/block/sector_panel/swing_2_tilt_4.obj",
+  "automatic_culling": false,
+  "emissive_ambient": false,
+  "textures": {
+    "0": "openchannel:block/tower",
+    "particle": "openchannel:block/tower_steel"
+  }
+}

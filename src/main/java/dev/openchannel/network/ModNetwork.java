@@ -7,7 +7,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 public final class ModNetwork {
-    private static final String PROTOCOL_VERSION = "27";
+    private static final String PROTOCOL_VERSION = "33";
 
     private ModNetwork() {}
 
@@ -65,6 +65,8 @@ public final class ModNetwork {
                 .playToServer(dev.openchannel.station.StationPayloads.Peek.TYPE,
                         dev.openchannel.station.StationPayloads.Peek.STREAM_CODEC,
                         dev.openchannel.station.StationPayloads.Peek::handle)
+                .playToClient(dev.openchannel.station.StationPanel.TYPE,
+                        dev.openchannel.station.StationPanel.STREAM_CODEC, dev.openchannel.station.StationPanel::handle)
                 .playToClient(dev.openchannel.station.StationView.TYPE, dev.openchannel.station.StationView.STREAM_CODEC,
                         dev.openchannel.station.StationView::handle)
                 .playToClient(SignalPitchPayload.TYPE, SignalPitchPayload.STREAM_CODEC, SignalPitchPayload::handle)

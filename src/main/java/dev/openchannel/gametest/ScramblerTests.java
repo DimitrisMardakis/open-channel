@@ -1,5 +1,10 @@
 package dev.openchannel.gametest;
 
+import dev.openchannel.voice.ScrambleAudio;
+import de.maxhenkel.voicechat.api.opus.OpusDecoder;
+import de.maxhenkel.voicechat.api.opus.OpusEncoder;
+import dev.openchannel.rack.modules.Interceptor;
+import dev.openchannel.radio.Decoding;
 import de.maxhenkel.voicechat.api.Position;
 import de.maxhenkel.voicechat.api.VoicechatConnection;
 import de.maxhenkel.voicechat.api.VoicechatServerApi;
@@ -131,8 +136,14 @@ public final class ScramblerTests {
             }
             default -> throw new IllegalStateException(name);
         });
-        OpenChannelVoicePlugin.passOn(api, microphone, speaker, plan, garble);
+        OpenChannelVoicePlugin.passOn(api, microphone, speaker, plan, code -> garble);
         return out;
+    }
+
+    private static boolean onTheMap(GameTestHelper helper, UUID player) {
+        BlockPos at = helper.absolutePos(STUDIO);
+        return dev.openchannel.draft.DraftPayloads.live(helper.getLevel(), player).stream()
+                .anyMatch(one -> one.x() == at.getX() && one.z() == at.getZ());
     }
 
     private interface Answer {
@@ -280,6 +291,160 @@ public final class ScramblerTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty")
+    public static void onlyTheScramblerUsesTheRealVoice(GameTestHelper helper) {
+        int[] opened = {0, 0};
+        short[] sound = new short[Garble.FRAME];
+        for (int i = 0; i < sound.length; i++) sound[i] = (short) (i + 1);
+        List<short[]> encoded = new ArrayList<>();
+        VoicechatServerApi api = fake(VoicechatServerApi.class, (name, args) -> switch (name) {
+            case "createDecoder" -> {
+                opened[0]++;
+                yield fake(OpusDecoder.class, (asked, given) -> {
+                    if (asked.equals("close")) opened[1]++;
+                    return asked.equals("decode") ? sound.clone() : null;
+                });
+            }
+            case "createEncoder" -> {
+                opened[0]++;
+                yield fake(OpusEncoder.class, (asked, given) -> {
+                    if (asked.equals("close")) opened[1]++;
+                    if (!asked.equals("encode")) return null;
+                    encoded.add((short[]) given[0]);
+                    return new byte[]{7};
+                });
+            }
+            default -> throw new IllegalStateException(name);
+        });
+        var garble = Garble.of(api, VOICE);
+        byte[] first = garble.apply(OURS);
+        check(helper, first != null && first.length == 1 && garble.apply(OURS) == first && opened[0] == 2 && opened[1] == 2,
+                "made once for everybody who hears the packet, and closed again: " + opened[0] + ", " + opened[1]);
+        check(helper, !java.util.Arrays.equals(encoded.getFirst(), sound)
+                && java.util.Arrays.equals(ScrambleAudio.unscramble(encoded.getFirst(), OURS), sound), "it is the voice, shuffled");
+        garble.apply(ScrambleCode.chained(List.of(OURS, THEIRS)));
+        check(helper, encoded.size() == 2, "two Scramblers do the same");
+        ScrambleCode cipher = ScrambleCode.cipher(5), rsa = ScrambleCode.rsa(UUID.randomUUID());
+        for (ScrambleCode closed : List.of(cipher, rsa, ScrambleCode.NONE, ScrambleCode.chained(List.of(cipher, OURS)),
+                ScrambleCode.chained(List.of(OURS, rsa)))) {
+            check(helper, garble.apply(closed) != VOICE, "never the voice itself");
+        }
+        check(helper, encoded.size() == 2 && opened[0] == 4, "a Cipher or RSA anywhere never touches the voice");
+        byte[] end = {};
+        check(helper, Garble.of(api, end).apply(OURS) == end && opened[0] == 4, "the end of a sentence stays as it is");
+        VoicechatServerApi broken = fake(VoicechatServerApi.class, (name, args) -> null);
+        check(helper, Garble.of(broken, VOICE).apply(OURS) != VOICE && Garble.of(null, VOICE).apply(OURS) != VOICE,
+                "without an encoder it is garble, not the voice");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void anInterceptorLetsMoreAndMoreThrough(GameTestHelper helper) {
+        float last = 0f;
+        for (float share : new float[]{0f, 0.2f, 0.5f, 0.8f, 1f}) {
+            int clear = 0;
+            for (int piece = 0; piece < 10_000; piece++) {
+                long at = piece * Decoding.PIECE_MILLIS;
+                boolean now = Decoding.clear(share, at);
+                check(helper, now || !Decoding.clear(last, at), "what came through earlier still does");
+                check(helper, now == Decoding.clear(share, at + Decoding.PIECE_MILLIS - 1), "a piece stays whole");
+                if (now) clear++;
+            }
+            check(helper, Math.abs(clear / 10_000f - share) < 0.02f, share + " of the sound: " + clear);
+            last = share;
+        }
+
+        Antenna ear = mast(0, AntennaRole.RECEIVES), mouth = mast(1_500, AntennaRole.TRANSMITS);
+        UUID talker = UUID.randomUUID(), none = UUID.randomUUID(), direct = UUID.randomUUID(), near = UUID.randomUUID();
+        Decoding.Place place = new Decoding.Place(Level.OVERWORLD, new ModuleNode.Id(new BlockPos(7, -900, 7), 0));
+        SiteCircuits.Translator repeater = new SiteCircuits.Translator(mouth.cabled().siteId(),
+                new ModuleNode.Id(BlockPos.ZERO, 2), A, ear.id(), new ModuleNode.Id(BlockPos.ZERO, 0), B, mouth.id(),
+                1f, List.of(), List.of(), List.of(place));
+        Relay relay = new Relay(List.of(ear, mouth), Level.OVERWORLD, MODEL, PathLosses.NONE, Relay.Settings.DEFAULTS)
+                .withCircuits(new SiteCircuits(Map.of(), Map.of(), List.of(repeater)));
+        Snapshot snapshot = Snapshot.of(List.of(radio(talker, -40, A, OURS), radio(none, 1_540, B, ScrambleCode.NONE),
+                radio(direct, -30, A, ScrambleCode.NONE), radio(null, 1_600, B, ScrambleCode.NONE)),
+                List.of(new Listener(near, Level.OVERWORLD, new Vec3(1_605, 64, 0))), MODEL)
+                .withRelays(Map.of(Level.OVERWORLD, relay));
+        AudioRouting.Plan plan = AudioRouting.plan(snapshot, talker, 48);
+        long now = System.currentTimeMillis();
+        for (int turn = 0; turn < 4; turn++) {
+            if (turn == 1) Decoding.found(place, THEIRS, 1f, now);
+            if (turn == 2) Decoding.found(place, OURS, 1f, now + 60_000);
+            if (turn == 3) Decoding.found(place, OURS, 1f, now - Decoding.KEEP_MILLIS);
+            byte[] wanted = turn == 2 ? VOICE : GARBLE;
+            String when = List.of("no search", "another code", "found", "switched off").get(turn);
+            Map<UUID, List<byte[]>> sent = sent(talker, plan, VOICE, GARBLE);
+            hears(helper, sent, none, wanted, when);
+            hears(helper, sent, near, wanted, when + ", on a placed radio");
+            hears(helper, sent, direct, GARBLE, when + ", without the interceptor");
+        }
+        Decoding.stop(place);
+        helper.succeed();
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void anInterceptorSearchesBehindAReceiver(GameTestHelper helper) {
+        RebroadcastTests.tower(helper, NEAR_FOOT);
+        RebroadcastTests.tower(helper, FAR_FOOT);
+        Checks.mainframe(helper, CABINET);
+        RebroadcastTests.nearLine(helper);
+        RebroadcastTests.farLine(helper);
+        RackBlockEntity lower = rack(helper, LOWER), upper = rack(helper, UPPER), top = rack(helper, TOP);
+        lower.insert(0, new ItemStack(ModItems.RECEIVER.get()));
+        upper.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
+        top.insert(0, new ItemStack(ModItems.INTERCEPTOR.get()));
+        helper.runAfterDelay(10, () -> {
+            ModuleRadio.stateOf(lower, 0).setFrequency(A);
+            ModuleRadio.stateOf(upper, 0).setFrequency(B);
+            cable(helper, port(helper, NEAR_LINE, 0, "RF"), port(helper, LOWER, 0, "RF"), "tower to receiver");
+            cable(helper, port(helper, LOWER, 0, "Audio"), port(helper, TOP, 0, "Audio In"), "receiver to interceptor");
+            cable(helper, port(helper, TOP, 0, "Audio Out"), port(helper, UPPER, 0, "Audio"), "interceptor to transmitter");
+            cable(helper, port(helper, UPPER, 0, "RF"), port(helper, FAR_LINE, 0, "RF"), "transmitter to tower");
+            ModuleNode.Id id = new ModuleNode.Id(helper.absolutePos(TOP), 0);
+            RackModuleStore store = RackModuleStore.of(helper.getLevel());
+            RackModuleStore.SoundLine line = store.soundInto(id);
+            check(helper, line != null && new ModuleNode.Id(helper.absolutePos(LOWER), 0).equals(line.receiver()),
+                    "it listens to the receiver: " + line);
+            List<Decoding.Place> places = List.of(new Decoding.Place(helper.getLevel().dimension(), id));
+            List<SiteCircuits.Translator> found = RebroadcastTests.translatorsHere(helper);
+            check(helper, found.size() == 1 && found.getFirst().interceptors().equals(places)
+                    && found.getFirst().unlocks().isEmpty(), "the repeater knows its interceptor: " + found);
+
+            Interceptor.step(top, 0, OURS);
+            check(helper, share(places, OURS) == 0f, "it starts with nothing");
+            top.moduleChanged();
+            var circuits = store.circuits();
+            float before = 0f;
+            for (int i = 0; i < 100; i++) {
+                Interceptor.step(top, 0, OURS);
+                float now = share(places, OURS);
+                check(helper, now > before && now < 1f, "more with every step: " + now);
+                before = now;
+            }
+            check(helper, Math.abs(before - 0.64f) < 0.001f && share(places, THEIRS) == 0f, "64% of this code: " + before);
+            top.moduleChanged();
+            check(helper, store.circuits() == circuits, "searching doesn't build the site again");
+            for (int i = 0; i < 100; i++) Interceptor.step(top, 0, OURS);
+            check(helper, share(places, OURS) == 1f && RebroadcastTests.translatorsHere(helper).getFirst().unlocks()
+                    .equals(List.of(OURS)), "all of it once the code is found");
+            for (ScrambleCode closed : List.of(ScrambleCode.rsa(UUID.randomUUID()), ScrambleCode.chained(List.of(OURS, THEIRS)))) {
+                for (int i = 0; i < 300; i++) Interceptor.step(top, 0, closed);
+                check(helper, share(places, closed) == 0f && share(places, OURS) == 0f, "nothing of RSA or a chain");
+            }
+            Interceptor.step(top, 0, OURS);
+            Interceptor.step(top, 0, OURS);
+            check(helper, share(places, OURS) > 0f, "a new search");
+            Interceptor.step(top, 0, null);
+            check(helper, share(places, OURS) == 0f, "stops with the signal");
+            helper.succeed();
+        });
+    }
+
+    private static float share(List<Decoding.Place> places, ScrambleCode code) {
+        return Decoding.shareOf(places, code, System.currentTimeMillis());
+    }
+
     static void turn(GameTestHelper helper, BlockPos at, int bay, String digits) {
         RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(at);
         for (int wheel = 0; wheel < ScrambleCode.WHEELS; wheel++) {
@@ -341,6 +506,13 @@ public final class ScramblerTests {
             cable(helper, port(helper, LOWER, 0, "RF"), port(helper, NEAR_LINE, 0, "RF"), "and the tower");
             lamp(helper, UPPER, 0, Lamp.Color.GREEN, "scrambling");
             check(helper, garbledOnAir(helper, studio, ScrambleCode.NONE), "no code: garble");
+            UUID owner = UUID.randomUUID();
+            check(helper, !onTheMap(helper, owner), "nobody owns the site yet");
+            RackBlockEntity line = (RackBlockEntity) helper.getBlockEntity(NEAR_LINE);
+            dev.openchannel.rack.modules.LandlineRack.placedBy(line.moduleAt(0), owner);
+            line.moduleChanged();
+            check(helper, onTheMap(helper, owner) && !onTheMap(helper, UUID.randomUUID()),
+                    "the owner of its landline rack sees the station on the map, others don't");
             check(helper, garbledOnAir(helper, studio, THEIRS), "another code: garble");
             check(helper, !garbledOnAir(helper, studio, OURS), "the same code: the station");
 

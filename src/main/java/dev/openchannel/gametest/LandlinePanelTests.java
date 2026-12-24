@@ -1,5 +1,6 @@
 package dev.openchannel.gametest;
 
+import com.mojang.authlib.GameProfile;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.AntennaBaseBlockEntity;
 import dev.openchannel.block.LatticeCable;
@@ -11,8 +12,10 @@ import dev.openchannel.network.ReadoutPayload;
 import dev.openchannel.rack.Cabling;
 import dev.openchannel.rack.Control;
 import dev.openchannel.rack.Controls;
+import dev.openchannel.rack.Display;
 import dev.openchannel.rack.Lamp;
 import dev.openchannel.rack.RackFace;
+import dev.openchannel.rack.Surplus;
 import dev.openchannel.rack.modules.LandlineRack;
 import dev.openchannel.rack.modules.ModuleRadio;
 import dev.openchannel.radio.AntennaStore;
@@ -169,8 +172,21 @@ public final class LandlinePanelTests {
         check(helper, !write(helper, "Hilltop", player(helper)), "so there is nothing to name");
         Control label = LandlineRack.behaviour().controls().getFirst();
         check(helper, label.kind() == Control.Kind.LABEL, "the label comes first");
-        for (float u : new float[]{label.u() - 5.4f, label.u(), label.u() + 5.4f}) {
+        for (float u : new float[]{label.u() - 5.9f, label.u(), label.u() + 5.9f}) {
             check(helper, LandlineRack.behaviour().controlAt(u, label.v()) == label, "it can be clicked from end to end: " + u);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void thePanelHasPaperAndTheSurplusSizes(GameTestHelper helper) {
+        var panel = LandlineRack.behaviour();
+        check(helper, panel.displays().size() == 1 && panel.displays().getFirst().size() == Display.Size.PAPER,
+                "the tower is on paper, not on a screen");
+        check(helper, panel.lamps().stream().allMatch(lamp -> lamp.size() == Surplus.SIZE), "small lamps");
+        for (Control control : panel.controls()) {
+            boolean label = control.kind() == Control.Kind.LABEL;
+            check(helper, control.size() == (label ? 1f : Surplus.SIZE), control.name() + " has the right size: " + control.size());
         }
         helper.succeed();
     }
@@ -192,6 +208,61 @@ public final class LandlinePanelTests {
         LandlineRack.placedBy(taken, stranger.getUUID());
         check(helper, owner.getUUID().equals(LandlineRack.owner(taken)), "a locked one keeps its owner when it moves");
         helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aNameTagSharesALandlineRack(GameTestHelper helper) {
+        RackBlockEntity rack = Checks.landlineRack(helper, LINE);
+        Player owner = player(helper), stranger = player(helper);
+        GameProfile friend = new GameProfile(UUID.randomUUID(), "Radio_Friend");
+        check(helper, said(shared(helper, owner, friend), "nobodys"), "one without an owner can't be shared");
+        LandlineRack.placedBy(rack.moduleAt(0), owner.getUUID());
+        check(helper, said(shared(helper, stranger, friend), "not_yours"), "a stranger can't share it");
+        check(helper, said(shared(helper, owner, null), "nobody"), "nor can it go to somebody who isn't there");
+        check(helper, said(shared(helper, owner, new GameProfile(owner.getUUID(), "Me")), "yourself"), "or to its owner");
+        check(helper, LandlineRack.trusted(rack.moduleAt(0)).isEmpty(), "none of that shared it");
+        check(helper, said(shared(helper, owner, friend), "shared")
+                && LandlineRack.belongsTo(rack.moduleAt(0), friend.getId()), "the owner shares it");
+        check(helper, said(shared(helper, friend.getId(), friend), "not_yours"), "the friend can't pass it on");
+        check(helper, use(helper, "Lock", owner) && LandlineRack.mayChange(rack.moduleAt(0), friend.getId())
+                && !LandlineRack.mayChange(rack.moduleAt(0), stranger.getUUID()), "and may change it while it is locked");
+        check(helper, said(shared(helper, owner, null), "stopped")
+                && !LandlineRack.belongsTo(rack.moduleAt(0), friend.getId()), "it can be taken back while they are away");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aNameTagOnTheFrontIsKeptAndNeedsAName(GameTestHelper helper) {
+        RackBlockEntity rack = Checks.landlineRack(helper, LINE);
+        Player owner = player(helper);
+        LandlineRack.placedBy(rack.moduleAt(0), owner.getUUID());
+        BlockPos at = helper.absolutePos(LINE);
+        Direction front = helper.getBlockState(LINE).getValue(RackBlock.FACING);
+        ItemStack tag = new ItemStack(net.minecraft.world.item.Items.NAME_TAG);
+        for (String name : new String[]{null, "Nobody_Here"}) {
+            if (name != null) tag.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal(name));
+            owner.setItemInHand(InteractionHand.MAIN_HAND, tag);
+            for (Direction side : List.of(front, front.getOpposite())) {
+                var done = helper.getBlockState(LINE).useItemOn(tag, helper.getLevel(), owner, InteractionHand.MAIN_HAND,
+                        new BlockHitResult(RackFace.point(at, side, 1.2, 9, 0), side, at, false));
+                check(helper, done.consumesAction() == (side == front), "only the front takes a name tag: " + done);
+            }
+        }
+        check(helper, tag.getCount() == 1 && LandlineRack.trusted(rack.moduleAt(0)).isEmpty(), "the tag stays, nobody was added");
+        helper.succeed();
+    }
+
+    private static Component shared(GameTestHelper helper, Player by, GameProfile online) {
+        return shared(helper, by.getUUID(), online);
+    }
+
+    private static Component shared(GameTestHelper helper, UUID by, GameProfile online) {
+        return LandlineRack.share(helper.getLevel(), helper.absolutePos(LINE), 0, by, "radio_friend", online);
+    }
+
+    private static boolean said(Component message, String key) {
+        return message.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents text
+                && text.getKey().equals("message.openchannel.share_" + key);
     }
 
     @GameTest(template = "empty")

@@ -4,8 +4,8 @@ import de.maxhenkel.voicechat.api.VoicechatServerApi;
 import de.maxhenkel.voicechat.api.opus.OpusDecoder;
 import de.maxhenkel.voicechat.api.opus.OpusEncoder;
 import de.maxhenkel.voicechat.api.opus.OpusEncoderMode;
-import dev.openchannel.radio.ScrambleCode;
 import org.jetbrains.annotations.Nullable;
+import dev.openchannel.radio.ScrambleCode;
 
 import java.util.Random;
 import java.util.UUID;
@@ -13,18 +13,23 @@ import java.util.UUID;
 public final class ScrambleAudio {
     private ScrambleAudio() {}
 
+    public static boolean usesTheVoice(@Nullable ScrambleCode code) {
+        if (code == null || code.isNone()) return false;
+        if (code.isChain()) return code.chain().stream().allMatch(ScrambleAudio::usesTheVoice);
+        return code.tier() == ScrambleCode.SCRAMBLER;
+    }
+
     @Nullable
-    public static byte[] transform(VoicechatServerApi api, byte[] opus, ScrambleCode code) {
-        if (api == null || opus == null || opus.length == 0 || code == null || code.isNone()) return null;
+    static byte[] transform(@Nullable VoicechatServerApi api, byte[] opus, ScrambleCode code) {
+        if (api == null || opus.length == 0) return null;
         OpusDecoder decoder = null;
         OpusEncoder encoder = null;
         try {
             decoder = api.createDecoder();
             encoder = api.createEncoder(OpusEncoderMode.AUDIO);
             if (decoder == null || encoder == null) return null;
-            short[] pcm = decoder.decode(opus);
-            if (pcm == null || pcm.length == 0) return null;
-            return encoder.encode(scramble(pcm, code));
+            short[] sound = decoder.decode(opus);
+            return sound == null || sound.length == 0 ? null : encoder.encode(scramble(sound, code));
         } catch (RuntimeException | LinkageError e) {
             return null;
         } finally {

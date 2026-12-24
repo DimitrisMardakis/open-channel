@@ -5,6 +5,8 @@
     "openchannel:cable_anchor",
     "openchannel:test_lattice",
     "openchannel:fm_dipole",
-    "openchannel:sector_panel"
+    "openchannel:collinear",
+    "openchannel:sector_panel",
+    "openchannel:yagi"
   ]
 }

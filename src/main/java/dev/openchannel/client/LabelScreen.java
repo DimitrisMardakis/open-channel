@@ -23,14 +23,21 @@ final class LabelScreen extends Screen {
     private final Controls.Place place;
     private final int limit;
     private final String before;
+    private final java.util.function.Consumer<String> done;
     @Nullable
     private EditBox typed;
 
-    private LabelScreen(Controls.Place place, String name, int limit, String before) {
+    private LabelScreen(Controls.Place place, String name, int limit, String before,
+                        java.util.function.Consumer<String> done) {
         super(Component.literal(name));
         this.place = place;
         this.limit = limit;
         this.before = before;
+        this.done = done;
+    }
+
+    static void open(Controls.Place place, String name, int limit, String before, java.util.function.Consumer<String> done) {
+        Minecraft.getInstance().setScreen(new LabelScreen(place, name, limit, before, done));
     }
 
     static void open(Controls.Place place, Controls.Found found, LabelLink label) {
@@ -41,8 +48,8 @@ final class LabelScreen extends Screen {
             Controls.refuse(minecraft.player, refusal);
             return;
         }
-        minecraft.setScreen(new LabelScreen(place, found.control().name(), label.limit(),
-                label.text(found.rack().readoutOf(place.bay()))));
+        open(place, found.control().name(), label.limit(), label.text(found.rack().readoutOf(place.bay())),
+                text -> PacketDistributor.sendToServer(new LabelPayload(place, text)));
     }
 
     @Nullable
@@ -80,7 +87,7 @@ final class LabelScreen extends Screen {
     public void tick() {
         if (minecraft == null || minecraft.player == null || minecraft.level == null) return;
         Controls.Found found = Controls.find(minecraft.level, place);
-        if (found == null || !(found.control().link() instanceof LabelLink)
+        if (found == null || !found.control().typed()
                 || !minecraft.player.canInteractWithBlock(place.rack(), RadioCommands.PLACED_REACH_ALLOWANCE)) {
             onClose();
         }
@@ -90,7 +97,7 @@ final class LabelScreen extends Screen {
     public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
             String text = withoutCursor();
-            if (!text.equals(before)) PacketDistributor.sendToServer(new LabelPayload(place, text));
+            if (!text.equals(before)) done.accept(text);
             onClose();
             return true;
         }

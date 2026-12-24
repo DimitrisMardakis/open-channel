@@ -1,9 +1,11 @@
 {
-  "parent": "minecraft:block/cube_bottom_top",
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "openchannel:models/block/station.obj",
+  "automatic_culling": false,
+  "emissive_ambient": false,
   "textures": {
-    "particle": "openchannel:block/radio_front",
-    "side": "openchannel:block/radio_front",
-    "bottom": "openchannel:block/radio_side",
-    "top": "openchannel:block/radio_antenna"
+    "0": "openchannel:block/station",
+    "particle": "openchannel:block/station_particle"
   }
 }

@@ -2,6 +2,7 @@ package dev.openchannel.network;
 
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.RackBlockEntity;
+import dev.openchannel.block.RadioBlockEntity;
 import dev.openchannel.radio.ScrambleCode;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.BlockPos;
@@ -22,8 +23,10 @@ public record WheelsPayload(BlockPos rack, int bay, ScrambleCode code) implement
     public Type<WheelsPayload> type() { return TYPE; }
 
     static void handle(WheelsPayload payload, IPayloadContext context) {
-        if (context.player().level().getBlockEntity(payload.rack()) instanceof RackBlockEntity rack) {
-            rack.showWheels(payload.bay(), payload.code());
+        switch (context.player().level().getBlockEntity(payload.rack())) {
+            case RackBlockEntity rack -> rack.showWheels(payload.bay(), payload.code());
+            case RadioBlockEntity radio -> radio.showCode(payload.code());
+            case null, default -> {}
         }
     }
 }

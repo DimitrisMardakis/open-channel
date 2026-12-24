@@ -5,8 +5,39 @@
       "rolls": 1,
       "entries": [
         {
-          "type": "minecraft:item",
-          "name": "openchannel:antenna_base"
+          "type": "minecraft:alternatives",
+          "children": [
+            {
+              "type": "minecraft:item",
+              "name": "openchannel:antenna_base_round",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "openchannel:antenna_base",
+                  "properties": {
+                    "style": "round"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "openchannel:antenna_base_cabinet",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "openchannel:antenna_base",
+                  "properties": {
+                    "style": "cabinet"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "openchannel:antenna_base"
+            }
+          ]
         }
       ],
       "conditions": [

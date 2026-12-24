@@ -576,42 +576,108 @@ public final class BuildingTests {
     }
 
     @net.minecraft.gametest.framework.GameTest(template = "tall")
-    public static void aTowerKeepsOneStyle(net.minecraft.gametest.framework.GameTestHelper helper) {
+    public static void everyBaseStyleHoldsATower(net.minecraft.gametest.framework.GameTestHelper helper) {
         var foot = new net.minecraft.core.BlockPos(1, 1, 1);
-        var bases = dev.openchannel.registry.ModBlocks.ANTENNA_BASE.get();
-        var lattices = dev.openchannel.registry.ModBlocks.TEST_LATTICE.get();
-        var tube = dev.openchannel.block.LatticeStyle.TUBE;
-        var style = dev.openchannel.block.TestLatticeBlock.STYLE;
-        var legs = dev.openchannel.block.AntennaBaseBlock.LEGS;
-        helper.setBlock(foot, bases);
-        helper.setBlock(foot.above(), lattices.defaultBlockState().setValue(style, tube));
-        Checks.check(helper, helper.getBlockState(foot).getValue(legs) == tube, "the legs of the base follow the lattice");
-        Checks.check(helper, placed(helper, lattices, foot.above(2)).getValue(style) == tube, "a new lattice copies the one below");
-        helper.setBlock(foot.above(), net.minecraft.world.level.block.Blocks.AIR);
-        Checks.check(helper, placed(helper, lattices, foot.above()).getValue(style) == tube, "or the legs of the base");
-        helper.setBlock(foot.above(2), lattices.defaultBlockState().setValue(style, tube));
-        helper.setBlock(foot, net.minecraft.world.level.block.Blocks.AIR);
-        Checks.check(helper, placed(helper, lattices, foot.above()).getValue(style) == tube, "or the one above");
-        helper.setBlock(foot.above(), lattices.defaultBlockState().setValue(style, tube));
-        Checks.check(helper, placed(helper, bases, foot).getValue(legs) == tube, "and a base put under a tower fits it");
+        helper.setBlock(foot.above(), dev.openchannel.registry.ModBlocks.TEST_LATTICE.get().defaultBlockState()
+                .setValue(dev.openchannel.block.TestLatticeBlock.CABLE, dev.openchannel.block.LatticeCable.HARDLINE));
         for (var one : dev.openchannel.block.BaseStyle.values()) {
-            helper.setBlock(foot, net.minecraft.world.level.block.Block.updateFromNeighbourShapes(bases.defaultBlockState()
-                    .setValue(dev.openchannel.block.AntennaBaseBlock.STYLE, one), helper.getLevel(), helper.absolutePos(foot)));
+            helper.setBlock(foot, dev.openchannel.registry.ModBlocks.ANTENNA_BASE.get().defaultBlockState()
+                    .setValue(dev.openchannel.block.AntennaBaseBlock.STYLE, one));
+            var at = helper.absolutePos(foot);
             var state = helper.getBlockState(foot);
-            Checks.check(helper, state.getValue(legs) == tube && !state.isSolidRender(helper.getLevel(), helper.absolutePos(foot))
-                    && state.getShape(helper.getLevel(), helper.absolutePos(foot)).max(net.minecraft.core.Direction.Axis.Y) == 1,
-                    one + " stands under the tower");
+            Checks.check(helper, dev.openchannel.block.LatticeTower.measure(helper.getLevel(), at).counted() == 1
+                    && dev.openchannel.block.LatticeTower.baseBelow(helper.getLevel(), at.above()).equals(at), one + " holds the tower");
+            Checks.check(helper, !state.isSolidRender(helper.getLevel(), at)
+                    && state.getShape(helper.getLevel(), at).max(net.minecraft.core.Direction.Axis.Y) == 1, one + " reaches the lattice");
         }
         helper.succeed();
     }
 
-    private static net.minecraft.world.level.block.state.BlockState placed(net.minecraft.gametest.framework.GameTestHelper helper,
-                                                                        net.minecraft.world.level.block.Block block,
-                                                                        net.minecraft.core.BlockPos at) {
-        var spot = helper.absolutePos(at);
-        return block.getStateForPlacement(new net.minecraft.world.item.context.BlockPlaceContext(
-                helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL), net.minecraft.world.InteractionHand.MAIN_HAND,
-                net.minecraft.world.item.ItemStack.EMPTY, new net.minecraft.world.phys.BlockHitResult(spot.getCenter(),
-                net.minecraft.core.Direction.UP, spot, false)));
+    @net.minecraft.gametest.framework.GameTest(template = "tall")
+    public static void everyBaseHasItsOwnItem(net.minecraft.gametest.framework.GameTestHelper helper) {
+        var foot = new net.minecraft.core.BlockPos(1, 1, 1);
+        var at = helper.absolutePos(foot);
+        var names = new java.util.HashSet<String>();
+        for (var style : dev.openchannel.block.BaseStyle.values()) {
+            helper.setBlock(foot.below(), net.minecraft.world.level.block.Blocks.STONE);
+            helper.setBlock(foot, net.minecraft.world.level.block.Blocks.AIR);
+            var item = dev.openchannel.registry.ModBlocks.baseItem(style);
+            var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+            var stack = new net.minecraft.world.item.ItemStack(item);
+            player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, stack);
+            stack.useOn(new net.minecraft.world.item.context.UseOnContext(player, net.minecraft.world.InteractionHand.MAIN_HAND,
+                    new net.minecraft.world.phys.BlockHitResult(at.getBottomCenter(), net.minecraft.core.Direction.UP, at.below(), false)));
+            var state = helper.getBlockState(foot);
+            Checks.check(helper, state.is(dev.openchannel.registry.ModBlocks.ANTENNA_BASE.get())
+                    && state.getValue(dev.openchannel.block.AntennaBaseBlock.STYLE) == style, style + " places its own base");
+            var drops = net.minecraft.world.level.block.Block.getDrops(state, helper.getLevel(), at, null);
+            Checks.check(helper, drops.size() == 1 && drops.getFirst().is(item), style + " drops itself");
+            Checks.check(helper, state.getBlock().getCloneItemStack(helper.getLevel(), at, state).is(item), style + " is picked as itself");
+            names.add(item.getDescriptionId());
+        }
+        Checks.check(helper, names.size() == 3, "each base has its own name");
+        Checks.check(helper, dev.openchannel.registry.ModBlocks.ANTENNA_BASE.get().asItem()
+                == dev.openchannel.registry.ModBlocks.ANTENNA_BASE_ITEM.get(), "the block still stands for the concrete one");
+        helper.succeed();
+    }
+
+    @net.minecraft.gametest.framework.GameTest(template = "tall")
+    public static void theCableGoesToTheOneConnector(net.minecraft.gametest.framework.GameTestHelper helper) {
+        var foot = new net.minecraft.core.BlockPos(1, 1, 1);
+        var at = helper.absolutePos(foot);
+        var facing = dev.openchannel.block.AntennaBaseBlock.FACING;
+        var base = dev.openchannel.registry.ModBlocks.ANTENNA_BASE.get();
+        for (var side : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+            player.setYRot(side.getOpposite().toYRot());
+            var placed = base.getStateForPlacement(new net.minecraft.world.item.context.BlockPlaceContext(player,
+                    net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.ItemStack.EMPTY,
+                    new net.minecraft.world.phys.BlockHitResult(at.getCenter(), net.minecraft.core.Direction.UP, at, false)));
+            Checks.check(helper, placed.getValue(facing) == side, "the connector faces whoever placed it: " + side);
+            helper.setBlock(foot, placed);
+            for (var rack : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                Checks.check(helper, dev.openchannel.block.AntennaBaseBlock.socketSide(helper.getLevel(), at, at.relative(rack, 5)) == side,
+                        "a rack to the " + rack + " still uses the connector on the " + side);
+            }
+            var tip = at.getCenter().add(side.getStepX() * 0.49, -0.125, side.getStepZ() * 0.49);
+            var back = at.getCenter().add(side.getStepX() * -0.49, -0.125, side.getStepZ() * -0.49);
+            var shape = helper.getBlockState(foot).getShape(helper.getLevel(), at).move(at.getX(), at.getY(), at.getZ());
+            Checks.check(helper, shape.toAabbs().stream().anyMatch(box -> box.contains(tip))
+                    && shape.toAabbs().stream().noneMatch(box -> box.contains(back)), "only that side has a connector: " + side);
+        }
+        helper.succeed();
+    }
+
+    @net.minecraft.gametest.framework.GameTest(template = "tall")
+    public static void theMainframeAndTheRackDropThemselves(net.minecraft.gametest.framework.GameTestHelper helper) {
+        var foot = new net.minecraft.core.BlockPos(1, 1, 1);
+        var at = helper.absolutePos(foot);
+        var level = helper.getLevel();
+        var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        player.setOnGround(true);
+        var module = dev.openchannel.registry.ModItems.TRANSMITTER.get();
+        var hardness = java.util.Map.of(dev.openchannel.registry.ModBlocks.MAINFRAME.get(), 2.0f,
+                dev.openchannel.registry.ModBlocks.EQUIPMENT_RACK.get(), 1.5f);
+        hardness.forEach((block, was) -> {
+            helper.setBlock(foot, block);
+            var state = helper.getBlockState(foot);
+            boolean rack = level.getBlockEntity(at) instanceof dev.openchannel.block.RackBlockEntity;
+            if (level.getBlockEntity(at) instanceof dev.openchannel.block.RackBlockEntity filled) {
+                Checks.check(helper, filled.insert(0, new net.minecraft.world.item.ItemStack(module)), "a module goes in");
+            }
+            Checks.check(helper, player.hasCorrectToolForDrops(state), block + " drops for an empty hand");
+            Checks.check(helper, Math.abs(state.getDestroyProgress(player, level, at) - 1 / was / 100) < 1e-6,
+                    block + " takes as long to break as before");
+            Checks.check(helper, block.getExplosionResistance() == was, block + " is as blast proof as before");
+            level.destroyBlock(at, true, player);
+            var around = new net.minecraft.world.phys.AABB(at).inflate(2);
+            var dropped = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, around);
+            int itself = dropped.stream().filter(one -> one.getItem().is(block.asItem())).mapToInt(one -> one.getItem().getCount()).sum();
+            int modules = dropped.stream().filter(one -> one.getItem().is(module)).mapToInt(one -> one.getItem().getCount()).sum();
+            Checks.check(helper, itself == 1, block + " drops itself once, not " + itself);
+            Checks.check(helper, modules == (rack ? 1 : 0), block + " drops what is in it once, not " + modules);
+            dropped.forEach(net.minecraft.world.entity.Entity::discard);
+        });
+        helper.succeed();
     }
 }

@@ -223,10 +223,11 @@ public final class StationRenderer implements BlockEntityRenderer<StationBlockEn
             text(Component.translatable(KEY + "receiving", panel.view().listeners()).getString(), 0, 0, FAINT);
             int rows = outlets.size() <= 3 ? 2 : 1;
             float y = ROW;
+            int across = outlets.stream().mapToInt(outlet -> font.width(BandPlan.DEFAULT.display(outlet.frequency()))).max().orElse(0) + 6;
             for (StationView.Outlet outlet : outlets) {
                 Component problem = StationPanel.problem(outlet);
                 text(BandPlan.DEFAULT.display(outlet.frequency()), 0, y, INK);
-                wrapped(problem == null ? Component.translatable(KEY + "works") : problem, 62, y, WIDE - 62, rows, problem == null ? INK : RED);
+                wrapped(problem == null ? Component.translatable(KEY + "works") : problem, across, y, WIDE - across, rows, problem == null ? INK : RED);
                 y += rows * ROW;
             }
         }

@@ -179,18 +179,22 @@ public final class CollinearTests {
     @GameTest(template = "tall", timeoutTicks = 100)
     public static void sectionsStackAndTheTowerKnows(GameTestHelper helper) {
         lattice(helper, 4);
-        BlockState section = ModBlocks.COLLINEAR.get().defaultBlockState();
-        BlockPos base = helper.absolutePos(FOOT), first = base.above(5);
+        BlockState section = ModBlocks.COLLINEAR.get().defaultBlockState().setValue(CollinearBlock.FACING, Direction.EAST);
+        BlockPos base = helper.absolutePos(FOOT), first = base.above(2).east();
         AntennaStore store = AntennaStore.of(helper.getLevel());
         helper.runAfterDelay(2, () -> {
             check(helper, built(helper) == null, "a bare tower has none");
             for (int i = 0; i < Collinear.MOST_SECTIONS; i++) {
                 check(helper, section.canSurvive(helper.getLevel(), first.above(i)), "section " + (i + 1) + " fits");
-                helper.setBlock(FOOT.above(5 + i), section);
+                helper.setBlock(FOOT.above(2 + i).east(), section);
                 check(helper, new Collinear(i + 1, Collinear.USUAL_CUT).equals(built(helper)), "and counts: " + built(helper));
             }
-            check(helper, !section.canSurvive(helper.getLevel(), first.above(Collinear.MOST_SECTIONS)), "one more does not");
-            check(helper, LatticeTower.topPlace(helper.getLevel(), base.above(4)) == LatticeTower.PanelPlace.COUNTS,
+            check(helper, !section.canSurvive(helper.getLevel(), first.above(Collinear.MOST_SECTIONS)), "it needs a lattice beside it");
+            for (int i = 0; i < Collinear.MOST_SECTIONS; i++) {
+                BlockState part = helper.getLevel().getBlockState(first.above(i));
+                check(helper, part.getValue(CollinearBlock.DOWN) == i > 0 && part.getValue(CollinearBlock.UP) == i < 2, "the sections join: " + part);
+            }
+            check(helper, LatticeTower.panelPlace(helper.getLevel(), base.above(4)) == LatticeTower.PanelPlace.COUNTS,
                     "it says it works");
 
             Collinear turned = CollinearBlock.recut(helper.getLevel(), first.above(1), 1);
@@ -212,19 +216,27 @@ public final class CollinearTests {
             check(helper, built(helper).equals(back.snapshotOf(base).collinear()), "and so does a save");
 
             helper.setBlock(FOOT.above(3), cabled(LatticeCable.NONE));
-            check(helper, built(helper) == null && LatticeTower.topPlace(helper.getLevel(), base.above(4))
+            check(helper, built(helper) == null && LatticeTower.panelPlace(helper.getLevel(), base.above(4))
                     == LatticeTower.PanelPlace.NOT_CABLED, "above a gap in the cable it does nothing and says so");
             helper.setBlock(FOOT.above(3), cabled(LatticeCable.HARDLINE));
             check(helper, built(helper).sections() == 3, "until the gap is closed");
 
-            helper.setBlock(FOOT.above(6), Blocks.AIR);
+            helper.setBlock(FOOT.above(5), ModBlocks.FM_DIPOLE.get());
+            check(helper, store.snapshotOf(base).fmDipole() && !store.snapshotOf(base).outsideCollinear(FAR_OFF),
+                    "with a dipole on top the dipole counts");
+            helper.setBlock(FOOT.above(5), Blocks.AIR);
+            helper.setBlock(FOOT.above(3).east(), Blocks.AIR);
             helper.runAfterDelay(2, () -> {
-                check(helper, helper.getBlockState(FOOT.above(7)).isAir(), "what stood on a broken section falls");
-                check(helper, built(helper).sections() == 1, "one is left: " + built(helper));
-                helper.setBlock(FOOT.above(6), section);
+                check(helper, !helper.getBlockState(FOOT.above(4).east()).isAir(), "each section hangs by itself");
+                check(helper, built(helper).sections() == 1, "but a gap leaves one: " + built(helper));
+                helper.setBlock(FOOT.above(3).east(), section);
+                check(helper, built(helper).sections() == 3, "and closing it makes three again: " + built(helper));
+                helper.setBlock(FOOT.above(5), ModBlocks.FM_DIPOLE.get());
                 AntennaLightning.destroy(helper.getLevel(), base);
-                for (int i = 0; i <= 7; i++) check(helper, helper.getBlockState(FOOT.above(i)).isAir(),
-                        "lightning takes all of it, block " + i);
+                for (int i = 0; i <= 5; i++) check(helper, helper.getBlockState(FOOT.above(i)).isAir()
+                        && helper.getBlockState(FOOT.above(i).east()).isAir(), "lightning takes all of it, block " + i);
+                check(helper, helper.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                        new net.minecraft.world.phys.AABB(base).inflate(8)).isEmpty(), "and drops nothing");
                 helper.succeed();
             });
         });
@@ -233,8 +245,9 @@ public final class CollinearTests {
     private static void click(GameTestHelper helper, ServerPlayer player, BlockPos at, ItemStack held) {
         BlockPos real = helper.absolutePos(at);
         player.setItemInHand(InteractionHand.MAIN_HAND, held);
+        Direction face = helper.getBlockState(at).getBlock() instanceof TestLatticeBlock ? Direction.EAST : Direction.UP;
         player.gameMode.useItemOn(player, helper.getLevel(), held, InteractionHand.MAIN_HAND,
-                new BlockHitResult(Vec3.atCenterOf(real).add(0, 0.5, 0), Direction.UP, real, false));
+                new BlockHitResult(Vec3.atCenterOf(real).relative(face, 0.5), face, real, false));
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)
@@ -244,15 +257,16 @@ public final class CollinearTests {
         player.setPos(Vec3.atCenterOf(helper.absolutePos(FOOT.east(3))));
         helper.runAfterDelay(2, () -> {
             for (int i = 1; i <= Collinear.MOST_SECTIONS + 1; i++) {
-                click(helper, player, FOOT.above(3 + i), new ItemStack(ModBlocks.COLLINEAR_ITEM.get()));
-                if (i == 1) CollinearBlock.recut(helper.getLevel(), helper.absolutePos(FOOT.above(5)), -1);
+                click(helper, player, i == 1 ? FOOT.above(1) : FOOT.above(i - 1).east(), new ItemStack(ModBlocks.COLLINEAR_ITEM.get()));
+                if (i == 1) CollinearBlock.recut(helper.getLevel(), helper.absolutePos(FOOT.above(1).east()), -1);
                 Collinear wanted = new Collinear(Math.min(i, Collinear.MOST_SECTIONS), Collinear.USUAL_CUT - 1);
-                check(helper, wanted.equals(built(helper)), "section " + i + " goes on top and takes the setting: " + built(helper));
+                check(helper, wanted.equals(built(helper)), "section " + i + " goes on the side and takes the setting: " + built(helper));
             }
-            click(helper, player, FOOT.above(7), ItemStack.EMPTY);
+            check(helper, helper.getBlockState(FOOT.above(4).east()).isAir(), "a fourth section is refused");
+            click(helper, player, FOOT.above(3).east(), ItemStack.EMPTY);
             check(helper, built(helper).cut() == Collinear.USUAL_CUT, "an empty hand steps up");
             player.setShiftKeyDown(true);
-            click(helper, player, FOOT.above(6), ItemStack.EMPTY);
+            click(helper, player, FOOT.above(2).east(), ItemStack.EMPTY);
             player.setShiftKeyDown(false);
             check(helper, built(helper).cut() == Collinear.USUAL_CUT - 1, "and sneaking steps down");
             helper.succeed();
@@ -280,6 +294,63 @@ public final class CollinearTests {
             if (sections < 2) continue;
             Antenna copy = shown.copiedTo(DraftPin.at("", 0, 0)).standingOn(Level.OVERWORLD, 63);
             check(helper, copy.collinear().equals(antenna.collinear()), "and a copied tower gets the same one: " + copy);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void aCollinearThatHangsTooLowSaysSo(GameTestHelper helper) {
+        lattice(helper, 6);
+        BlockState section = ModBlocks.COLLINEAR.get().defaultBlockState().setValue(CollinearBlock.FACING, Direction.EAST);
+        helper.setBlock(FOOT.above(1).east(), section);
+        var base = (dev.openchannel.block.AntennaBaseBlockEntity) helper.getBlockEntity(FOOT);
+        check(helper, built(helper) == null && base.dipole() == dev.openchannel.signal.FmDipole.TOO_LOW, "too low: " + base.dipole());
+        for (int i = 2; i <= 3; i++) helper.setBlock(FOOT.above(i).east(), section);
+        check(helper, built(helper).sections() == 3 && base.dipole() == dev.openchannel.signal.FmDipole.WORKS,
+                "its top end decides: " + built(helper));
+        helper.succeed();
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void bothDipolesWorkAndDropThemselves(GameTestHelper helper) {
+        lattice(helper, 4);
+        BlockPos top = FOOT.above(5), at = helper.absolutePos(top);
+        for (var style : dev.openchannel.block.DipoleStyle.values()) {
+            helper.setBlock(top, ModBlocks.FM_DIPOLE.get().defaultBlockState().setValue(dev.openchannel.block.FmDipoleBlock.STYLE, style));
+            BlockState state = helper.getBlockState(top);
+            check(helper, AntennaStore.of(helper.getLevel()).snapshotOf(helper.absolutePos(FOOT)).fmDipole(), style + " carries FM");
+            var drops = net.minecraft.world.level.block.Block.getDrops(state, helper.getLevel(), at, null);
+            check(helper, drops.size() == 1 && drops.getFirst().is(ModBlocks.dipoleItem(style)), style + " drops itself: " + drops);
+            check(helper, state.getBlock().getCloneItemStack(helper.getLevel(), at, state).is(ModBlocks.dipoleItem(style)), "and is picked");
+            helper.setBlock(top, Blocks.AIR);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void eachLookIsItsOwnItemAndOnlyJoinsItsOwnKind(GameTestHelper helper) {
+        lattice(helper, 4);
+        ServerPlayer player = FakePlayerFactory.getMinecraft(helper.getLevel());
+        player.setPos(Vec3.atCenterOf(helper.absolutePos(FOOT.east(3))));
+        var looks = dev.openchannel.block.CollinearStyle.values();
+        for (var look : looks) {
+            ItemStack other = new ItemStack(ModBlocks.collinearItem(looks[(look.ordinal() + 1) % looks.length]));
+            for (int i = 1; i <= 3; i++) {
+                BlockPos clicked = i == 1 ? FOOT.above(1) : FOOT.above(i - 1).east(), at = FOOT.above(i).east();
+                if (i == 2) {
+                    click(helper, player, clicked, other);
+                    check(helper, helper.getBlockState(at).isAir(), look + " takes no other kind on top");
+                }
+                click(helper, player, clicked, new ItemStack(ModBlocks.collinearItem(look)));
+                BlockState state = helper.getBlockState(at);
+                check(helper, state.is(ModBlocks.COLLINEAR.get()) && state.getValue(CollinearBlock.STYLE) == look, look + " is placed: " + state);
+                var drops = net.minecraft.world.level.block.Block.getDrops(state, helper.getLevel(), helper.absolutePos(at), null);
+                check(helper, drops.size() == 1 && drops.getFirst().is(ModBlocks.collinearItem(look)), look + " drops itself: " + drops);
+                check(helper, state.getBlock().getCloneItemStack(helper.getLevel(), helper.absolutePos(at), state)
+                        .is(ModBlocks.collinearItem(look)), "and is picked");
+            }
+            check(helper, new Collinear(3, Collinear.USUAL_CUT).equals(built(helper)), look + " works like the others: " + built(helper));
+            for (int i = 3; i >= 1; i--) helper.setBlock(FOOT.above(i).east(), Blocks.AIR);
         }
         helper.succeed();
     }

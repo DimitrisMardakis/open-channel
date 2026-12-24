@@ -5,8 +5,8 @@ import dev.openchannel.block.CollinearBlock;
 import dev.openchannel.block.FmDipoleBlock;
 import dev.openchannel.block.SurgeProtectionBlock;
 import dev.openchannel.block.TestLatticeBlock;
-import dev.openchannel.signal.Collinear;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
@@ -51,17 +51,19 @@ public final class AntennaLightning {
     public static void destroy(ServerLevel level, BlockPos base) {
         BlockPos.MutableBlockPos at = base.above().mutable();
         while (level.getBlockState(at).getBlock() instanceof TestLatticeBlock) at.move(0, 1, 0);
-        Collinear collinear = CollinearBlock.standingOn(level, at);
-        for (int i = collinear == null ? -1 : collinear.sections() - 1; i >= 0; i--) {
-            level.setBlock(at.above(i), Blocks.AIR.defaultBlockState(), 3);
+        if (level.getBlockState(at).getBlock() instanceof FmDipoleBlock) {
+            level.setBlock(at.immutable(), Blocks.AIR.defaultBlockState(), 3);
         }
         at.set(base.above());
         while (level.getBlockState(at).getBlock() instanceof TestLatticeBlock) {
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                BlockPos beside = at.relative(side);
+                if (CollinearBlock.hangsOn(level.getBlockState(beside), side)) {
+                    level.setBlock(beside, Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
             level.setBlock(at.immutable(), Blocks.AIR.defaultBlockState(), 3);
             at.move(0, 1, 0);
-        }
-        if (level.getBlockState(at).getBlock() instanceof FmDipoleBlock) {
-            level.setBlock(at.immutable(), Blocks.AIR.defaultBlockState(), 3);
         }
         level.setBlock(base, Blocks.AIR.defaultBlockState(), 3);
         AntennaStore.of(level).forget(base);

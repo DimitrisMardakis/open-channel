@@ -1,0 +1,37 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:alternatives",
+          "children": [
+            {
+              "type": "minecraft:item",
+              "name": "openchannel:fm_dipole_ring",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "openchannel:fm_dipole",
+                  "properties": {
+                    "style": "ring"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "openchannel:fm_dipole"
+            }
+          ]
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ]
+    }
+  ]
+}

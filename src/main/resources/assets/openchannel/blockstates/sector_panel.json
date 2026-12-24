@@ -1,79 +1,1114 @@
 {
-  "variants": {
-    "facing=north,swing=0": {
-      "model": "openchannel:block/sector_panel_0"
+  "multipart": [
+    {
+      "when": {
+        "facing": "north"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel_mount"
+      }
     },
-    "facing=north,swing=1": {
-      "model": "openchannel:block/sector_panel_1"
+    {
+      "when": {
+        "facing": "east"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel_mount",
+        "y": 90
+      }
     },
-    "facing=north,swing=2": {
-      "model": "openchannel:block/sector_panel_2"
+    {
+      "when": {
+        "facing": "south"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel_mount",
+        "y": 180
+      }
     },
-    "facing=north,swing=3": {
-      "model": "openchannel:block/sector_panel_3"
+    {
+      "when": {
+        "facing": "west"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel_mount",
+        "y": 270
+      }
     },
-    "facing=north,swing=4": {
-      "model": "openchannel:block/sector_panel_4"
+    {
+      "when": {
+        "facing": "north",
+        "swing": "0",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_0"
+      }
     },
-    "facing=east,swing=0": {
-      "model": "openchannel:block/sector_panel_0",
-      "y": 90
+    {
+      "when": {
+        "facing": "north",
+        "swing": "0",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_1"
+      }
     },
-    "facing=east,swing=1": {
-      "model": "openchannel:block/sector_panel_1",
-      "y": 90
+    {
+      "when": {
+        "facing": "north",
+        "swing": "0",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_2"
+      }
     },
-    "facing=east,swing=2": {
-      "model": "openchannel:block/sector_panel_2",
-      "y": 90
+    {
+      "when": {
+        "facing": "north",
+        "swing": "0",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_3"
+      }
     },
-    "facing=east,swing=3": {
-      "model": "openchannel:block/sector_panel_3",
-      "y": 90
+    {
+      "when": {
+        "facing": "north",
+        "swing": "0",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_4"
+      }
     },
-    "facing=east,swing=4": {
-      "model": "openchannel:block/sector_panel_4",
-      "y": 90
+    {
+      "when": {
+        "facing": "north",
+        "swing": "1",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_0"
+      }
     },
-    "facing=south,swing=0": {
-      "model": "openchannel:block/sector_panel_0",
-      "y": 180
+    {
+      "when": {
+        "facing": "north",
+        "swing": "1",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_1"
+      }
     },
-    "facing=south,swing=1": {
-      "model": "openchannel:block/sector_panel_1",
-      "y": 180
+    {
+      "when": {
+        "facing": "north",
+        "swing": "1",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_2"
+      }
     },
-    "facing=south,swing=2": {
-      "model": "openchannel:block/sector_panel_2",
-      "y": 180
+    {
+      "when": {
+        "facing": "north",
+        "swing": "1",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_3"
+      }
     },
-    "facing=south,swing=3": {
-      "model": "openchannel:block/sector_panel_3",
-      "y": 180
+    {
+      "when": {
+        "facing": "north",
+        "swing": "1",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_4"
+      }
     },
-    "facing=south,swing=4": {
-      "model": "openchannel:block/sector_panel_4",
-      "y": 180
+    {
+      "when": {
+        "facing": "north",
+        "swing": "2",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_0"
+      }
     },
-    "facing=west,swing=0": {
-      "model": "openchannel:block/sector_panel_0",
-      "y": 270
+    {
+      "when": {
+        "facing": "north",
+        "swing": "2",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_1"
+      }
     },
-    "facing=west,swing=1": {
-      "model": "openchannel:block/sector_panel_1",
-      "y": 270
+    {
+      "when": {
+        "facing": "north",
+        "swing": "2",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_2"
+      }
     },
-    "facing=west,swing=2": {
-      "model": "openchannel:block/sector_panel_2",
-      "y": 270
+    {
+      "when": {
+        "facing": "north",
+        "swing": "2",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_3"
+      }
     },
-    "facing=west,swing=3": {
-      "model": "openchannel:block/sector_panel_3",
-      "y": 270
+    {
+      "when": {
+        "facing": "north",
+        "swing": "2",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_4"
+      }
     },
-    "facing=west,swing=4": {
-      "model": "openchannel:block/sector_panel_4",
-      "y": 270
+    {
+      "when": {
+        "facing": "north",
+        "swing": "3",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "swing": "3",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "swing": "3",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "swing": "3",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_3"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "swing": "3",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_4"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "swing": "4",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "swing": "4",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "swing": "4",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "swing": "4",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_3"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "swing": "4",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_4"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "0",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "0",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "0",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "0",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "0",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_4",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "1",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "1",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "1",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "1",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "1",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_4",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "2",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "2",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "2",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "2",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "2",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_4",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "3",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "3",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "3",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "3",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "3",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_4",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "4",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "4",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "4",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "4",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_3",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "swing": "4",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_4",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "0",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "0",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "0",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "0",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "0",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_4",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "1",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "1",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "1",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "1",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "1",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_4",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "2",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "2",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "2",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "2",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "2",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_4",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "3",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "3",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "3",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "3",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "3",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_4",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "4",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "4",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "4",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "4",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_3",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "swing": "4",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_4",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "0",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "0",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "0",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "0",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "0",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_0_tilt_4",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "1",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "1",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "1",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "1",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "1",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_1_tilt_4",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "2",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "2",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "2",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "2",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "2",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_2_tilt_4",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "3",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "3",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "3",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "3",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "3",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_3_tilt_4",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "4",
+        "tilt": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "4",
+        "tilt": "1"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "4",
+        "tilt": "2"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "4",
+        "tilt": "3"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_3",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "swing": "4",
+        "tilt": "4"
+      },
+      "apply": {
+        "model": "openchannel:block/sector_panel/swing_4_tilt_4",
+        "y": 270
+      }
     }
-  }
+  ]
 }

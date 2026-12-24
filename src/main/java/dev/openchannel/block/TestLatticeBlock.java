@@ -1,7 +1,6 @@
 package dev.openchannel.block;
 
 import dev.openchannel.item.TestCableItem;
-import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -22,29 +21,16 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 public class TestLatticeBlock extends Block {
     public static final EnumProperty<LatticeCable> CABLE = EnumProperty.create("cable", LatticeCable.class);
-    public static final EnumProperty<LatticeStyle> STYLE = EnumProperty.create("style", LatticeStyle.class);
     private static final VoxelShape SHAPE = Block.box(2, 0, 2, 14, 16, 14);
 
     public TestLatticeBlock(Properties properties) {
         super(properties);
-        registerDefaultState(stateDefinition.any().setValue(CABLE, LatticeCable.NONE).setValue(STYLE, LatticeStyle.ANGLE));
-    }
-
-    @Override
-    public BlockState getStateForPlacement(BlockPlaceContext context) {
-        return defaultBlockState().setValue(STYLE, styleFor(context.getLevel(), context.getClickedPos()));
-    }
-
-    private static LatticeStyle styleFor(BlockGetter level, BlockPos pos) {
-        BlockState below = level.getBlockState(pos.below()), above = level.getBlockState(pos.above());
-        if (below.getBlock() instanceof TestLatticeBlock) return below.getValue(STYLE);
-        if (above.getBlock() instanceof TestLatticeBlock) return above.getValue(STYLE);
-        return below.getBlock() instanceof AntennaBaseBlock ? below.getValue(AntennaBaseBlock.LEGS) : LatticeStyle.ANGLE;
+        registerDefaultState(stateDefinition.any().setValue(CABLE, LatticeCable.NONE));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(CABLE, STYLE);
+        builder.add(CABLE);
     }
 
     @Override

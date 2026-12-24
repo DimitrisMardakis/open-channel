@@ -1,7 +1,508 @@
 {
-  "variants": {
-    "": {
-      "model": "openchannel:block/collinear"
+  "multipart": [
+    {
+      "when": {
+        "facing": "north",
+        "style": "tube"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_tube"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "style": "tube",
+        "up": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_joint"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "style": "tube",
+        "up": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_cap"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "style": "tube",
+        "down": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_seam"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "style": "tube",
+        "down": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_foot"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "style": "dipoles"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_dipoles"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "style": "dipoles",
+        "up": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_dipoles_cap"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "style": "dipoles",
+        "down": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_dipoles_foot"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "style": "whip"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "style": "whip",
+        "up": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip_coil"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "style": "whip",
+        "up": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip_cap"
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "style": "whip",
+        "down": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip_foot"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "style": "tube"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_tube",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "style": "tube",
+        "up": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_joint",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "style": "tube",
+        "up": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_cap",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "style": "tube",
+        "down": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_seam",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "style": "tube",
+        "down": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_foot",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "style": "dipoles"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_dipoles",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "style": "dipoles",
+        "up": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_dipoles_cap",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "style": "dipoles",
+        "down": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_dipoles_foot",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "style": "whip"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "style": "whip",
+        "up": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip_coil",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "style": "whip",
+        "up": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip_cap",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "style": "whip",
+        "down": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip_foot",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "style": "tube"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_tube",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "style": "tube",
+        "up": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_joint",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "style": "tube",
+        "up": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_cap",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "style": "tube",
+        "down": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_seam",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "style": "tube",
+        "down": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_foot",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "style": "dipoles"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_dipoles",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "style": "dipoles",
+        "up": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_dipoles_cap",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "style": "dipoles",
+        "down": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_dipoles_foot",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "style": "whip"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "style": "whip",
+        "up": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip_coil",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "style": "whip",
+        "up": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip_cap",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "style": "whip",
+        "down": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip_foot",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "style": "tube"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_tube",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "style": "tube",
+        "up": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_joint",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "style": "tube",
+        "up": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_cap",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "style": "tube",
+        "down": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_seam",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "style": "tube",
+        "down": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_foot",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "style": "dipoles"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_dipoles",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "style": "dipoles",
+        "up": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_dipoles_cap",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "style": "dipoles",
+        "down": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_dipoles_foot",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "style": "whip"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "style": "whip",
+        "up": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip_coil",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "style": "whip",
+        "up": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip_cap",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "style": "whip",
+        "down": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/collinear_whip_foot",
+        "y": 270
+      }
     }
-  }
+  ]
 }

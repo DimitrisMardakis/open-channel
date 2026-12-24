@@ -355,7 +355,7 @@ public final class CableRenderer {
         if (end.isStation()) return stationPort(level, end.station());
         BlockPos toward = other.module() ? other.node().rack() : null;
         if (toward != null && !wire.over().isEmpty()) toward = leaving ? wire.over().getFirst() : wire.over().getLast();
-        return at == null || toward == null ? null : socketAnchor(at, socketSide(level, at, toward));
+        return at == null || toward == null ? null : socketAnchor(at, dev.openchannel.block.AntennaBaseBlock.socketSide(level, at, toward));
     }
 
     @Nullable
@@ -379,15 +379,5 @@ public final class CableRenderer {
     private static CableSocket socketAnchor(BlockPos at, Direction side) {
         return new CableSocket(new Vec3(at.getX() + 0.5 + side.getStepX() * 0.5, at.getY() + 0.375,
                 at.getZ() + 0.5 + side.getStepZ() * 0.5), side);
-    }
-
-    private static Direction socketSide(Level level, BlockPos at, BlockPos toward) {
-        Direction first = toward.getZ() > at.getZ() ? Direction.SOUTH : Direction.NORTH;
-        Direction third = toward.getX() < at.getX() ? Direction.WEST : Direction.EAST;
-        for (Direction side : List.of(first, first.getOpposite(), third, third.getOpposite())) {
-            BlockPos beside = at.relative(side);
-            if (!level.getBlockState(beside).isSolidRender(level, beside)) return side;
-        }
-        return first;
     }
 }

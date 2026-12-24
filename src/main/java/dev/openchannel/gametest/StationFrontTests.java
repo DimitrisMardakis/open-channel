@@ -12,6 +12,7 @@ import dev.openchannel.station.Links;
 import dev.openchannel.station.PlayMode;
 import dev.openchannel.station.StationBlock;
 import dev.openchannel.station.StationBlockEntity;
+import dev.openchannel.station.StationClips;
 import dev.openchannel.station.StationFront;
 import dev.openchannel.station.StationPanel;
 import dev.openchannel.station.StationStore;
@@ -158,6 +159,28 @@ public final class StationFrontTests {
             store.removeLink(TWO);
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 200)
+    public static void aFileInTheFolderShowsUpInTheList(GameTestHelper helper) {
+        String name = "front_" + java.util.UUID.randomUUID() + ".wav";
+        java.nio.file.Path file = StationClips.folder().resolve(name);
+        try {
+            java.nio.file.Files.createDirectories(StationClips.folder());
+            java.nio.file.Files.write(file, new byte[1]);
+        } catch (java.io.IOException e) {
+            helper.fail(e.toString());
+        }
+        long since = System.currentTimeMillis();
+        helper.succeedWhen(() -> {
+            StationClips.availableRecently();
+            check(helper, System.currentTimeMillis() - since > 100 && StationClips.availableRecently().contains(name), "it is listed");
+            try {
+                java.nio.file.Files.deleteIfExists(file);
+            } catch (java.io.IOException e) {
+                helper.fail(e.toString());
+            }
+        });
     }
 
     @GameTest(template = "empty")

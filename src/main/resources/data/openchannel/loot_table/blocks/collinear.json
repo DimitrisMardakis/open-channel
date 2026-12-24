@@ -5,8 +5,39 @@
       "rolls": 1,
       "entries": [
         {
-          "type": "minecraft:item",
-          "name": "openchannel:collinear"
+          "type": "minecraft:alternatives",
+          "children": [
+            {
+              "type": "minecraft:item",
+              "name": "openchannel:collinear_dipoles",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "openchannel:collinear",
+                  "properties": {
+                    "style": "dipoles"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "openchannel:collinear_whip",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "openchannel:collinear",
+                  "properties": {
+                    "style": "whip"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "openchannel:collinear"
+            }
+          ]
         }
       ],
       "conditions": [

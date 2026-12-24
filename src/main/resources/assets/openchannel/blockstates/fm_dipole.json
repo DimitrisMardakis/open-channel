@@ -1,7 +1,34 @@
 {
   "variants": {
-    "": {
+    "facing=north,style=crossed": {
       "model": "openchannel:block/fm_dipole"
+    },
+    "facing=north,style=ring": {
+      "model": "openchannel:block/fm_dipole_ring"
+    },
+    "facing=east,style=crossed": {
+      "model": "openchannel:block/fm_dipole",
+      "y": 90
+    },
+    "facing=east,style=ring": {
+      "model": "openchannel:block/fm_dipole_ring",
+      "y": 90
+    },
+    "facing=south,style=crossed": {
+      "model": "openchannel:block/fm_dipole",
+      "y": 180
+    },
+    "facing=south,style=ring": {
+      "model": "openchannel:block/fm_dipole_ring",
+      "y": 180
+    },
+    "facing=west,style=crossed": {
+      "model": "openchannel:block/fm_dipole",
+      "y": 270
+    },
+    "facing=west,style=ring": {
+      "model": "openchannel:block/fm_dipole_ring",
+      "y": 270
     }
   }
 }

@@ -1,19 +1,8 @@
 {
   "multipart": [
     {
-      "when": {
-        "style": "angle"
-      },
       "apply": {
-        "model": "openchannel:block/lattice_angle"
-      }
-    },
-    {
-      "when": {
-        "style": "tube"
-      },
-      "apply": {
-        "model": "openchannel:block/lattice_tube"
+        "model": "openchannel:block/lattice"
       }
     },
     {

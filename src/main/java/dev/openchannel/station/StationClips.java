@@ -64,7 +64,7 @@ public final class StationClips {
     }
 
     private static volatile List<String> listed = List.of();
-    private static volatile long listedAt = Long.MIN_VALUE;
+    private static volatile long listedAt;
 
     public static List<String> availableRecently() {
         long now = System.currentTimeMillis();

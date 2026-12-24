@@ -1,5 +1,7 @@
 package dev.openchannel.registry;
 
+import dev.openchannel.item.CollinearItem;
+import dev.openchannel.item.StyledBlockItem;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.*;
 import dev.openchannel.signal.Feeder;
@@ -49,17 +51,17 @@ public final class ModBlocks {
             ANTENNA_BASE_BLOCK_ENTITY = BLOCK_ENTITIES.register("antenna_base", () ->
                     BlockEntityType.Builder.of(AntennaBaseBlockEntity::new, ANTENNA_BASE.get()).build(null));
 
-    public static final DeferredItem<BlockItem> ANTENNA_BASE_ITEM =
-            ITEMS.registerSimpleBlockItem("antenna_base", ANTENNA_BASE, new Item.Properties());
+    public static final DeferredItem<StyledBlockItem> ANTENNA_BASE_ITEM = baseItem("antenna_base", BaseStyle.CONCRETE);
+    public static final DeferredItem<StyledBlockItem> ANTENNA_BASE_ROUND_ITEM = baseItem("antenna_base_round", BaseStyle.ROUND);
+    public static final DeferredItem<StyledBlockItem> ANTENNA_BASE_CABINET_ITEM = baseItem("antenna_base_cabinet", BaseStyle.CABINET);
 
     @SuppressWarnings("DataFlowIssue")
     public static final DeferredBlock<MainframeBlock> MAINFRAME = BLOCKS.registerBlock("mainframe",
             MainframeBlock::new,
             BlockBehaviour.Properties.of()
                     .mapColor(MapColor.COLOR_GRAY)
-                    .strength(2.0f)
+                    .strength(2.0f * 10 / 3, 2.0f)
                     .sound(SoundType.METAL)
-                    .requiresCorrectToolForDrops()
                     .noOcclusion());
 
     @SuppressWarnings("DataFlowIssue")
@@ -71,9 +73,8 @@ public final class ModBlocks {
             RackBlock::new,
             BlockBehaviour.Properties.of()
                     .mapColor(MapColor.COLOR_GRAY)
-                    .strength(1.5f)
+                    .strength(1.5f * 10 / 3, 1.5f)
                     .sound(SoundType.METAL)
-                    .requiresCorrectToolForDrops()
                     .noOcclusion());
 
     @SuppressWarnings("DataFlowIssue")
@@ -87,7 +88,7 @@ public final class ModBlocks {
                             .mapColor(MapColor.COLOR_LIGHT_GRAY)
                             .strength(1.5f)
                             .sound(SoundType.METAL)
-                            .requiresCorrectToolForDrops());
+                            .noOcclusion());
 
     public static final DeferredBlock<FmDipoleBlock> FM_DIPOLE = BLOCKS.registerBlock("fm_dipole",
             FmDipoleBlock::new,
@@ -176,14 +177,16 @@ public final class ModBlocks {
     public static final DeferredItem<BlockItem> TEST_LATTICE_ITEM =
             ITEMS.registerSimpleBlockItem("test_lattice", TEST_LATTICE, new Item.Properties());
 
-    public static final DeferredItem<BlockItem> SURGE_PROTECTOR_ITEM =
-            ITEMS.registerSimpleBlockItem("surge_protector", SURGE_PROTECTOR, new Item.Properties());
+    public static final DeferredItem<StyledBlockItem> SURGE_PROTECTOR_ITEM = surgeItem("surge_protector", SurgeStyle.POST);
+    public static final DeferredItem<StyledBlockItem> SURGE_PROTECTOR_CABINET_ITEM = surgeItem("surge_protector_cabinet", SurgeStyle.CABINET);
+    public static final DeferredItem<StyledBlockItem> SURGE_PROTECTOR_GAP_ITEM = surgeItem("surge_protector_gap", SurgeStyle.GAP);
 
-    public static final DeferredItem<BlockItem> FM_DIPOLE_ITEM =
-            ITEMS.registerSimpleBlockItem("fm_dipole", FM_DIPOLE, new Item.Properties());
+    public static final DeferredItem<StyledBlockItem> FM_DIPOLE_ITEM = dipoleItem("fm_dipole", DipoleStyle.CROSSED);
+    public static final DeferredItem<StyledBlockItem> FM_DIPOLE_RING_ITEM = dipoleItem("fm_dipole_ring", DipoleStyle.RING);
 
-    public static final DeferredItem<BlockItem> COLLINEAR_ITEM =
-            ITEMS.registerSimpleBlockItem("collinear", COLLINEAR, new Item.Properties());
+    public static final DeferredItem<CollinearItem> COLLINEAR_ITEM = collinearItem("collinear", CollinearStyle.TUBE);
+    public static final DeferredItem<CollinearItem> COLLINEAR_DIPOLES_ITEM = collinearItem("collinear_dipoles", CollinearStyle.DIPOLES);
+    public static final DeferredItem<CollinearItem> COLLINEAR_WHIP_ITEM = collinearItem("collinear_whip", CollinearStyle.WHIP);
 
     public static final DeferredItem<BlockItem> SECTOR_PANEL_ITEM =
             ITEMS.registerSimpleBlockItem("sector_panel", SECTOR_PANEL, new Item.Properties());
@@ -223,5 +226,52 @@ public final class ModBlocks {
         BLOCKS.register(modBus);
         BLOCK_ENTITIES.register(modBus);
         ITEMS.register(modBus);
+    }
+
+    private static DeferredItem<StyledBlockItem> baseItem(String name, BaseStyle style) {
+        return ITEMS.registerItem(name, properties -> new StyledBlockItem(ANTENNA_BASE.get(),
+                state -> state.setValue(AntennaBaseBlock.STYLE, style), style == BaseStyle.CONCRETE, properties));
+    }
+
+    public static Item baseItem(BaseStyle style) {
+        return switch (style) {
+            case CONCRETE -> ANTENNA_BASE_ITEM.get();
+            case ROUND -> ANTENNA_BASE_ROUND_ITEM.get();
+            case CABINET -> ANTENNA_BASE_CABINET_ITEM.get();
+        };
+    }
+
+    private static DeferredItem<StyledBlockItem> surgeItem(String name, SurgeStyle style) {
+        return ITEMS.registerItem(name, properties -> new StyledBlockItem(SURGE_PROTECTOR.get(),
+                state -> state.setValue(SurgeProtectionBlock.STYLE, style), style == SurgeStyle.POST, properties));
+    }
+
+    public static Item surgeItem(SurgeStyle style) {
+        return switch (style) {
+            case POST -> SURGE_PROTECTOR_ITEM.get();
+            case CABINET -> SURGE_PROTECTOR_CABINET_ITEM.get();
+            case GAP -> SURGE_PROTECTOR_GAP_ITEM.get();
+        };
+    }
+
+    private static DeferredItem<StyledBlockItem> dipoleItem(String name, DipoleStyle style) {
+        return ITEMS.registerItem(name, properties -> new StyledBlockItem(FM_DIPOLE.get(),
+                state -> state.setValue(FmDipoleBlock.STYLE, style), style == DipoleStyle.CROSSED, properties));
+    }
+
+    public static Item dipoleItem(DipoleStyle style) {
+        return style == DipoleStyle.RING ? FM_DIPOLE_RING_ITEM.get() : FM_DIPOLE_ITEM.get();
+    }
+
+    private static DeferredItem<CollinearItem> collinearItem(String name, CollinearStyle style) {
+        return ITEMS.registerItem(name, properties -> new CollinearItem(COLLINEAR.get(), style, properties));
+    }
+
+    public static Item collinearItem(CollinearStyle style) {
+        return switch (style) {
+            case TUBE -> COLLINEAR_ITEM.get();
+            case DIPOLES -> COLLINEAR_DIPOLES_ITEM.get();
+            case WHIP -> COLLINEAR_WHIP_ITEM.get();
+        };
     }
 }

@@ -1,7 +1,162 @@
 {
-  "variants": {
-    "": {
-      "model": "openchannel:block/antenna_tuner"
+  "multipart": [
+    {
+      "when": {
+        "style": "post"
+      },
+      "apply": {
+        "model": "openchannel:block/surge_post"
+      }
+    },
+    {
+      "when": {
+        "style": "cabinet",
+        "facing": "north"
+      },
+      "apply": {
+        "model": "openchannel:block/surge_cabinet"
+      }
+    },
+    {
+      "when": {
+        "style": "cabinet",
+        "facing": "east"
+      },
+      "apply": {
+        "model": "openchannel:block/surge_cabinet",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "style": "cabinet",
+        "facing": "south"
+      },
+      "apply": {
+        "model": "openchannel:block/surge_cabinet",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "style": "cabinet",
+        "facing": "west"
+      },
+      "apply": {
+        "model": "openchannel:block/surge_cabinet",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "OR": [
+          {
+            "style": "gap",
+            "strap": "east|west"
+          },
+          {
+            "style": "gap",
+            "strap": "none",
+            "facing": "north|south"
+          }
+        ]
+      },
+      "apply": {
+        "model": "openchannel:block/surge_gap"
+      }
+    },
+    {
+      "when": {
+        "OR": [
+          {
+            "style": "gap",
+            "strap": "north|south"
+          },
+          {
+            "style": "gap",
+            "strap": "none",
+            "facing": "east|west"
+          }
+        ]
+      },
+      "apply": {
+        "model": "openchannel:block/surge_gap",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "strap": "east"
+      },
+      "apply": {
+        "model": "openchannel:block/surge_strap"
+      }
+    },
+    {
+      "when": {
+        "strap": "east",
+        "style": "cabinet"
+      },
+      "apply": {
+        "model": "openchannel:block/surge_plate"
+      }
+    },
+    {
+      "when": {
+        "strap": "south"
+      },
+      "apply": {
+        "model": "openchannel:block/surge_strap",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "strap": "south",
+        "style": "cabinet"
+      },
+      "apply": {
+        "model": "openchannel:block/surge_plate",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "strap": "west"
+      },
+      "apply": {
+        "model": "openchannel:block/surge_strap",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "strap": "west",
+        "style": "cabinet"
+      },
+      "apply": {
+        "model": "openchannel:block/surge_plate",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "strap": "north"
+      },
+      "apply": {
+        "model": "openchannel:block/surge_strap",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "strap": "north",
+        "style": "cabinet"
+      },
+      "apply": {
+        "model": "openchannel:block/surge_plate",
+        "y": 270
+      }
     }
-  }
+  ]
 }

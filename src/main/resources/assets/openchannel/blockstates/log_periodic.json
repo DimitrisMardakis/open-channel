@@ -1,0 +1,560 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "north",
+        "spot": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/mount"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "spot": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/mount",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "spot": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/mount",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "spot": "0"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/mount",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "boom": "1",
+        "spot": "0",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_1_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "boom": "1",
+        "spot": "0",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_1_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "boom": "1",
+        "spot": "0",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_1_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "boom": "1",
+        "spot": "0",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_1_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "boom": "2",
+        "spot": "0",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_2_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "boom": "2",
+        "spot": "0",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_2_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "boom": "2",
+        "spot": "0",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_2_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "boom": "2",
+        "spot": "0",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_2_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "boom": "2",
+        "spot": "1",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_2_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "boom": "2",
+        "spot": "1",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_2_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "boom": "2",
+        "spot": "1",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_2_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "boom": "2",
+        "spot": "1",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_2_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "boom": "2",
+        "spot": "0",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_2_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "boom": "2",
+        "spot": "0",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_2_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "boom": "2",
+        "spot": "0",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_2_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "boom": "2",
+        "spot": "0",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_2_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "boom": "2",
+        "spot": "1",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_2_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "boom": "2",
+        "spot": "1",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_2_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "boom": "2",
+        "spot": "1",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_2_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "boom": "2",
+        "spot": "1",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_2_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "boom": "3",
+        "spot": "0",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_3_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "boom": "3",
+        "spot": "0",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_3_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "boom": "3",
+        "spot": "0",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_3_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "boom": "3",
+        "spot": "0",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_3_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "boom": "3",
+        "spot": "1",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_3_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "boom": "3",
+        "spot": "1",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_3_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "boom": "3",
+        "spot": "1",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_3_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "boom": "3",
+        "spot": "1",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_3_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "boom": "3",
+        "spot": "2",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_3_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "boom": "3",
+        "spot": "2",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_3_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "boom": "3",
+        "spot": "2",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_3_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "boom": "3",
+        "spot": "2",
+        "wide": "false"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/narrow_3_2",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "boom": "3",
+        "spot": "0",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_3_0"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "boom": "3",
+        "spot": "0",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_3_0",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "boom": "3",
+        "spot": "0",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_3_0",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "boom": "3",
+        "spot": "0",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_3_0",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "boom": "3",
+        "spot": "1",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_3_1"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "boom": "3",
+        "spot": "1",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_3_1",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "boom": "3",
+        "spot": "1",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_3_1",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "boom": "3",
+        "spot": "1",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_3_1",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "boom": "3",
+        "spot": "2",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_3_2"
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "boom": "3",
+        "spot": "2",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_3_2",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "boom": "3",
+        "spot": "2",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_3_2",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "boom": "3",
+        "spot": "2",
+        "wide": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/log_periodic/wide_3_2",
+        "y": 270
+      }
+    }
+  ]
+}

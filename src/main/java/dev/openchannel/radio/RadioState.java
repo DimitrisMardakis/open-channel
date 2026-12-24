@@ -19,6 +19,12 @@ public interface RadioState {
 
     void setOn(boolean on);
 
+    default int activePreset() {
+        return -1;
+    }
+
+    default void setActivePreset(int slot) {}
+
     @Nullable
     default UUID sealedCode() {
         return null;
@@ -35,7 +41,17 @@ public interface RadioState {
 
             @Override
             public void setFrequency(Frequency frequency) {
-                stack.set(ModDataComponents.FREQUENCY.get(), frequency);
+                CarriedRadio.tune(stack, frequency);
+            }
+
+            @Override
+            public int activePreset() {
+                return CarriedRadio.activePreset(stack);
+            }
+
+            @Override
+            public void setActivePreset(int slot) {
+                stack.set(ModDataComponents.ACTIVE_PRESET.get(), slot);
             }
 
             @Override

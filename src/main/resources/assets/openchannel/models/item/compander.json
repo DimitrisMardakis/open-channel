@@ -1,3 +1,12 @@
 {
-  "parent": "openchannel:block/rack_module_half"
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:separate_transforms",
+  "base": {
+    "parent": "openchannel:block/compander_item"
+  },
+  "perspectives": {
+    "none": {
+      "parent": "openchannel:block/compander"
+    }
+  }
 }

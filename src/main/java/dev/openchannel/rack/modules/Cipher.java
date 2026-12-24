@@ -16,8 +16,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class Cipher {
-    private static final float FIRST_WHEEL = 2.2f;
-    private static final float WHEEL_SPACING = 2.3f;
+    private static final float FIRST_WHEEL = 3.2f;
+    private static final float WHEEL_SPACING = 2.05f;
 
     private record Wheel(int wheel) implements WheelLink {
         @Override
@@ -38,10 +38,11 @@ public final class Cipher {
         panel.jack("Audio In", 2.5f, 2f, 0, 1);
         panel.jack("Audio Out", 13.5f, 2f, 1, 0);
         for (int wheel = 0; wheel < ScrambleCode.CIPHER_WHEELS; wheel++) {
-            panel.wheel("Letter " + (wheel + 1), FIRST_WHEEL + wheel * WHEEL_SPACING, 2f, new Wheel(wheel));
+            panel.wheel("Letter " + (wheel + 1), FIRST_WHEEL + wheel * WHEEL_SPACING, 3.5f, new Wheel(wheel));
         }
-        return panel.lamp("Code", 13f, 2f, (stack, status) -> (status & Scrambler.GOOD) != 0
+        return panel.lamp("Code", 13.55f, 3.5f, (stack, status) -> (status & Scrambler.GOOD) != 0
                         ? Lamp.Color.GREEN : (status & Scrambler.WRONG) != 0 ? Lamp.Color.RED : null)
+                .surplus()
                 .status(Scrambler::statusOf)
                 .routing((port, in, config, out) -> {})
                 .unchained()

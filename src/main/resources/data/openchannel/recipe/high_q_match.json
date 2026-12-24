@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "G": {
+      "item": "minecraft:gold_ingot"
+    },
+    "6": {
+      "item": "openchannel:wide_match"
+    },
+    "Q": {
+      "item": "minecraft:quartz"
+    }
+  },
+  "pattern": [
+    "IGI",
+    "G6G",
+    "IQI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:high_q_match"
+  }
+}

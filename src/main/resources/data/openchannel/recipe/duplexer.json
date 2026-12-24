@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": {
+      "item": "minecraft:copper_block"
+    },
+    "G": {
+      "item": "minecraft:gold_ingot"
+    },
+    "5": {
+      "item": "openchannel:diplexer"
+    },
+    "Q": {
+      "item": "minecraft:quartz"
+    }
+  },
+  "pattern": [
+    "BGB",
+    "5Q5",
+    "BGB"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:duplexer"
+  }
+}

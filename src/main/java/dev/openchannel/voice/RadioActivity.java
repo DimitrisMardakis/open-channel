@@ -8,7 +8,17 @@ public final class RadioActivity {
     private static volatile float lastReceiveQuality = 1f;
     private static volatile float lastReceiveSpareDb = Float.NaN;
 
+    private static volatile float carriedVolume = 1f;
+
     private RadioActivity() {}
+
+    public static void carrying(float volume) {
+        carriedVolume = volume;
+    }
+
+    static float carriedVolume() {
+        return carriedVolume;
+    }
 
     static void transmitted() {
         lastTransmitMillis = System.currentTimeMillis();

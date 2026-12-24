@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "A": {
+      "item": "minecraft:amethyst_shard"
+    },
+    "P": {
+      "item": "minecraft:comparator"
+    },
+    "N": {
+      "item": "minecraft:note_block"
+    },
+    "K": {
+      "item": "openchannel:patch_cable"
+    }
+  },
+  "pattern": [
+    "IAI",
+    "PNP",
+    "IKI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:receiver"
+  }
+}

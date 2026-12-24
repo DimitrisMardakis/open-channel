@@ -26,7 +26,6 @@ import dev.openchannel.radio.TowerEnd;
 import dev.openchannel.registry.ModDataComponents;
 import dev.openchannel.registry.ModItems;
 import dev.openchannel.signal.Antenna;
-import dev.openchannel.signal.AntennaMatching;
 import dev.openchannel.signal.Relay;
 import dev.openchannel.world.BlockAnchors;
 import net.minecraft.ChatFormatting;
@@ -329,9 +328,9 @@ public final class LinkTester {
     private static Component advice(ServerLevel level, Own own, UUID target, Frequency tuned) {
         AntennaStore.Snapshot tower = AntennaStore.of(level).snapshotOf(own.base());
         Antenna mine = towerOf(own.relay(), own.tower()), other = towerOf(own.relay(), target);
-        if (tower == null || mine == null || other == null || !AntennaMatching.fmBroadcast(tuned)) return null;
+        if (tower == null || mine == null || other == null) return null;
         List<AntennaMast.MountedPanel> aimed = tower.panels().stream()
-                .filter(panel -> panel.yagi() == null || panel.yagi().carries(tuned)).toList();
+                .filter(panel -> panel.carries(tuned)).toList();
         if (aimed.isEmpty()) return null;
         Vec3 foot = BlockAnchors.current().worldPosition(level, own.base());
         if (foot == null || foot.distanceToSqr(own.base().getCenter()) > 1) return null;

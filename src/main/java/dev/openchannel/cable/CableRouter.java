@@ -23,20 +23,23 @@ final class CableRouter {
     private static final int ON_A_CABLE = 35;
     private static final int MOST_COST = 0x7FFF;
     private static final int MOST_STEPS = 400_000;
+    private static final int[] HURRIES = {1, 3};
 
     private final CableSpace space;
     private final Vec3i goal;
     private final Direction arriving;
     private final LongSet taken;
+    private final int hurry;
     private final Int2IntOpenHashMap costs = new Int2IntOpenHashMap();
     private final Int2IntOpenHashMap cameFrom = new Int2IntOpenHashMap();
     private final LongHeapPriorityQueue open = new LongHeapPriorityQueue();
 
-    private CableRouter(CableSpace space, Vec3i goal, Direction arriving, LongSet taken) {
+    private CableRouter(CableSpace space, Vec3i goal, Direction arriving, LongSet taken, int hurry) {
         this.space = space;
         this.goal = goal;
         this.arriving = arriving;
         this.taken = taken;
+        this.hurry = hurry;
         costs.defaultReturnValue(Integer.MAX_VALUE);
         cameFrom.defaultReturnValue(-1);
     }
@@ -47,7 +50,12 @@ final class CableRouter {
         if (!usable(space, start) || !usable(space, goal)) return null;
         long states = (long) space.cellsX() * space.cellsY() * space.cellsZ() * SIDES.length;
         if (states > Integer.MAX_VALUE) return null;
-        return new CableRouter(space, goal, arriving, taken).search(start, leaving);
+        for (int hurry : HURRIES) {
+            CableRouter router = new CableRouter(space, goal, arriving, taken, hurry);
+            List<Vec3i> way = router.search(start, leaving);
+            if (way != null || router.open.isEmpty()) return way;
+        }
+        return null;
     }
 
     private static boolean usable(CableSpace space, Vec3i cell) {
@@ -114,7 +122,7 @@ final class CableRouter {
     }
 
     private long entry(int cost, int x, int y, int z, int state) {
-        return (long) (cost + distance(x, y, z)) << 48 | (long) (0xFFFF - cost) << 32 | state;
+        return (long) Math.min(MOST_COST, cost + hurry * distance(x, y, z)) << 48 | (long) (0xFFFF - cost) << 32 | state;
     }
 
     private int state(int x, int y, int z, Direction heading) {

@@ -234,11 +234,6 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, List<Co
             return this;
         }
 
-        public Builder monitor(float u, float v, UnaryOperator<List<Component>> lines) {
-            displays.add(new Display(Display.Size.LARGE, u, v, (stack, readout) -> lines.apply(readout)));
-            return this;
-        }
-
         public Builder paper(float u, float v, UnaryOperator<List<Component>> lines) {
             displays.add(new Display(Display.Size.PAPER, u, v, (stack, readout) -> lines.apply(readout)));
             return this;
@@ -246,6 +241,17 @@ public record ModuleBehaviour(int inputs, int outputs, List<Port> ports, List<Co
 
         public Builder note(float u, float v, UnaryOperator<List<Component>> lines) {
             displays.add(new Display(Display.Size.NOTE, u, v, (stack, readout) -> lines.apply(readout)));
+            return this;
+        }
+
+        public Builder slip(float u, float v, java.util.function.Function<net.minecraft.world.item.ItemStack, String> text) {
+            displays.add(new Display(Display.Size.SLIP, u, v,
+                    (stack, readout) -> List.of(Component.literal(text.apply(stack)))));
+            return this;
+        }
+
+        public Builder strip(float u, float v, UnaryOperator<List<Component>> lines) {
+            displays.add(new Display(Display.Size.STRIP, u, v, (stack, readout) -> lines.apply(readout)));
             return this;
         }
 

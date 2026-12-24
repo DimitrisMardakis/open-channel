@@ -1,0 +1,11 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "openchannel:models/block/drafting_table/item.obj",
+  "automatic_culling": false,
+  "emissive_ambient": false,
+  "textures": {
+    "0": "openchannel:block/drafting_table",
+    "particle": "openchannel:block/drafting_table_particle"
+  }
+}

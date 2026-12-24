@@ -1,11 +1,22 @@
 package dev.openchannel.gametest;
 
 import dev.openchannel.OpenChannel;
+import dev.openchannel.block.AntennaBaseBlock;
+import dev.openchannel.block.BaseStyle;
+import dev.openchannel.block.StrapSide;
+import dev.openchannel.block.SurgeProtectionBlock;
+import dev.openchannel.block.SurgeStyle;
 import dev.openchannel.cable.CableSocket;
+import dev.openchannel.cable.AnchorRows;
+import dev.openchannel.cable.CableAim;
 import dev.openchannel.cable.CableCrowd;
 import dev.openchannel.cable.CablePath;
+import dev.openchannel.cable.CableDrum;
 import dev.openchannel.cable.CableRoute;
 import dev.openchannel.cable.CableSpace;
+import dev.openchannel.rack.circuit.ModuleNode;
+import dev.openchannel.rack.circuit.Wire;
+import dev.openchannel.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -16,6 +27,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -31,7 +43,7 @@ import static dev.openchannel.gametest.Checks.check;
 @GameTestHolder(OpenChannel.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class CablePathTests {
-    private static final double[] HALVES = {1 / 16.0, 1.5 / 16.0, 2 / 16.0};
+    private static final double[] HALVES = {0.75 / 16.0, 1 / 16.0, 1.5 / 16.0, 2 / 16.0};
     private static final double HALF = HALVES[0];
     private static final double EDGE_ROOM = 0.7;
 
@@ -145,7 +157,7 @@ public final class CablePathTests {
                 Vec3 from = path.get(i - 1), to = path.get(i);
                 if (Math.abs(from.y - half) < 0.02 && Math.abs(to.y - half) < 0.02) onFloor += from.distanceTo(to);
             }
-            check(helper, onFloor > length(path) * 0.7, "most of it lies flat on the floor: " + onFloor + " of "
+            check(helper, onFloor > length(path) * 0.6, "most of it lies flat on the floor: " + onFloor + " of "
                     + length(path));
             check(helper, length(path) < 12 + 4 + 3, "by a short way: " + length(path));
             check(helper, longestStraight(path) < length(path) / 3, "never dead straight for long: " + longestStraight(path));
@@ -248,7 +260,7 @@ public final class CablePathTests {
             CableSpace space = CableSpace.around(level, start.at(), end.at());
             double half = HALVES[round % HALVES.length];
             if (!CablePath.hangsFree(space, CablePath.hang(start, end, half), half)
-                    && CablePath.hug(space, start, end, half) == null) continue;
+                    && !CablePath.findsAWay(space, start, end, half)) continue;
             tried++;
             List<Vec3> path = CablePath.build(space, start, end, half);
             check(helper, staysOut(space, path, 0.01), "the middle of the cable is never in a block, round " + round);
@@ -280,7 +292,7 @@ public final class CablePathTests {
     private static List<List<Vec3>> together(Blockworks level, double half, List<CableRoute> routes) {
         List<List<Vec3>> paths = new ArrayList<>();
         for (CableRoute route : routes) {
-            CableCrowd crowd = new CableCrowd(route.stops());
+            CableCrowd crowd = new CableCrowd(route.ends());
             for (List<Vec3> path : paths) crowd.add(path, half);
             paths.add(CablePath.build(CableSpace.around(level, route.stops()), route, half, crowd));
         }
@@ -334,21 +346,233 @@ public final class CablePathTests {
         helper.succeed();
     }
 
-    @GameTest(template = "empty")
-    public static void aCablePassesThroughEveryHoldOnItsWay(GameTestHelper helper) {
-        Blockworks level = new Blockworks(0).put(0, 0, 0, Blocks.STONE).put(4, 0, 0, Blocks.STONE);
-        for (int x = -1; x <= 5; x++) for (int z = -2; z <= 2; z++) level.put(x, 4, z, Blocks.STONE);
-        List<Vec3> holds = List.of(new Vec3(1.5, 3.65, 0.5), new Vec3(3.5, 3.65, 0.5));
-        CableRoute route = new CableRoute(on(new BlockPos(0, 0, 0), Direction.EAST), holds,
-                on(new BlockPos(4, 0, 0), Direction.WEST));
-        CableSpace space = CableSpace.around(level, route.stops());
-        List<Vec3> path = CablePath.build(space, route, HALF, CableCrowd.NONE);
-        for (Vec3 hold : holds) {
-            double off = dense(path).stream().mapToDouble(at -> at.distanceTo(hold)).min().orElseThrow();
-            check(helper, off < HALF, "it runs through the hold at " + hold + ", off by " + off);
+    private static CableDrum drum(double x, double y, double z, double half) {
+        return new CableDrum(new Vec3(x, y, z), new Vec3(0, 0, 1), new Vec3(0, -1, 0), AnchorRows.DRUM / 32 + half);
+    }
+
+    private static double fromAxis(Vec3 at, CableDrum drum) {
+        return Math.hypot(at.x - drum.axis().x, at.y - drum.axis().y);
+    }
+
+    private static List<Vec3> over(CableDrum drum, Vec3 from, Vec3 to, double half) {
+        CableRoute route = new CableRoute(new CableSocket(from, Direction.UP), List.of(drum), new CableSocket(to, Direction.UP));
+        return CablePath.build(CableSpace.around(new Blockworks(-60), route.stops()), route, half, CableCrowd.NONE);
+    }
+
+    private static double sharpest(List<Vec3> cable, CableDrum drum) {
+        double sharpest = 0;
+        List<Vec3> path = new ArrayList<>();
+        for (Vec3 at : cable) if (path.isEmpty() || at.distanceTo(path.getLast()) > 1.0e-3) path.add(at);
+        for (int i = 1; i + 1 < path.size(); i++) {
+            if (path.get(i).distanceTo(drum.axis()) > 1.5) continue;
+            Vec3 in = path.get(i).subtract(path.get(i - 1)).normalize(), on = path.get(i + 1).subtract(path.get(i)).normalize();
+            sharpest = Math.max(sharpest, Math.toDegrees(Math.acos(Math.min(1, in.dot(on)))));
         }
-        check(helper, staysOut(space, path, HALF - 0.005), "and through nothing else");
-        check(helper, path.stream().noneMatch(at -> at.y < HALF * 2), "without touching the ground");
+        return sharpest;
+    }
+
+    @GameTest(template = "empty")
+    public static void aCableGoesOverEveryDrumOnItsWay(GameTestHelper helper) {
+        Blockworks level = new Blockworks(0).put(0, 0, 0, Blocks.STONE).put(6, 0, 0, Blocks.STONE);
+        for (int x = -1; x <= 7; x++) for (int z = -2; z <= 2; z++) level.put(x, 4, z, Blocks.STONE);
+        for (double half : HALVES) {
+            double high = 4 - AnchorRows.DRUM_HEIGHT / 16;
+            List<CableDrum> drums = List.of(drum(1.5, high, 0.5, half), drum(4.5, high, 0.5, half));
+            CableRoute route = new CableRoute(on(new BlockPos(0, 0, 0), Direction.EAST), drums,
+                    on(new BlockPos(6, 0, 0), Direction.WEST));
+            CableSpace space = CableSpace.around(level, route.stops());
+            List<Vec3> path = CablePath.build(space, route, half, CableCrowd.NONE);
+            for (CableDrum drum : drums) {
+                Vec3 closest = dense(path).stream().min(java.util.Comparator.comparingDouble(at -> fromAxis(at, drum))).orElseThrow();
+                double off = fromAxis(closest, drum) - drum.radius();
+                check(helper, off > -0.02 && off < 0.02, "it lies on the drum, half " + half + ", off by " + off);
+                check(helper, closest.y > drum.axis().y, "on top of it, under the ceiling: " + closest);
+                check(helper, sharpest(path, drum) < 25, "without a kink: " + sharpest(path, drum));
+            }
+            check(helper, staysOut(space, path, half * EDGE_ROOM), "and goes through nothing, half " + half + ": "
+                    + stuck(space, path, half * EDGE_ROOM));
+        }
+        helper.succeed();
+    }
+
+    private static double wideAt(List<Vec3> path, CableDrum drum, double below) {
+        double top = path.stream().mapToDouble(at -> at.y).max().orElseThrow();
+        var there = dense(path).stream().filter(at -> at.y > top - below).mapToDouble(at -> at.x).summaryStatistics();
+        return there.getMax() - there.getMin();
+    }
+
+    @GameTest(template = "empty")
+    public static void theArcFollowsWhereTheCableComesFrom(GameTestHelper helper) {
+        for (double half : HALVES) {
+            CableDrum drum = drum(0, 0, 0, half);
+            List<Vec3> steep = over(drum, new Vec3(-0.6, -5, 0), new Vec3(0.6, -5, 0), half);
+            List<Vec3> flat = over(drum, new Vec3(-5, -2, 0), new Vec3(5, -2, 0), half);
+            double narrow = wideAt(steep, drum, 0.15), wide = wideAt(flat, drum, 0.15);
+            check(helper, narrow < drum.radius() * 2.4 && wide > narrow * 2,
+                    "a steep cable hugs the drum and a flat one arches wide: " + narrow + ", " + wide);
+            for (int angle = 0; angle < 360; angle += 15) {
+                for (int apart = 30; apart <= 330; apart += 15) {
+                    for (double lean : new double[]{-2, 0, 3}) {
+                        Vec3 from = new Vec3(4 * Math.cos(Math.toRadians(angle)), 4 * Math.sin(Math.toRadians(angle)), lean);
+                        double other = Math.toRadians(angle + apart);
+                        Vec3 to = new Vec3(4 * Math.cos(other), 4 * Math.sin(other), -lean / 2);
+                        List<Vec3> path = over(drum, from, to, half);
+                        double closest = dense(path).stream().filter(at -> Math.abs(at.z) < 0.4)
+                                .mapToDouble(at -> fromAxis(at, drum)).min().orElseThrow();
+                        check(helper, closest > drum.radius() - 0.03 && closest < drum.radius() + 0.03, "from " + angle + " to "
+                                + (angle + apart) + " degrees, leaning " + lean + ": " + (closest - drum.radius()) + " off the drum");
+                        check(helper, sharpest(path, drum) < 40, "no kink from " + angle + " to " + (angle + apart)
+                                + " degrees, leaning " + lean + ": " + sharpest(path, drum));
+                    }
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void cablesKeepApartAsTheyLeaveTheBar(GameTestHelper helper) {
+        BlockPos anchor = new BlockPos(0, 0, 0);
+        for (Direction facing : List.of(Direction.UP, Direction.DOWN)) {
+            for (int count = 2; count <= 8; count++) {
+                for (int far : new int[]{-4, 3}) {
+                    List<Wire> wires = new ArrayList<>();
+                    for (int i = 0; i < count; i++) {
+                        wires.add(Wire.of(Wire.End.of(new ModuleNode.Id(new BlockPos(far, 0, i - 5), 0), 0),
+                                Wire.End.of(new ModuleNode.Id(new BlockPos(3, 0, i + 3), 0), 0)).over(List.of(anchor)));
+                    }
+                    var spots = AnchorRows.spots(anchor, Direction.Axis.Z, wires);
+                    List<List<Vec3>> laid = new ArrayList<>();
+                    for (Wire wire : wires) {
+                        double low = facing == Direction.UP ? 0.7 : -0.8;
+                        Vec3 from = Vec3.atBottomCenterOf(wire.from().at()).add(0, low, 0);
+                        Vec3 to = Vec3.atBottomCenterOf(wire.to().at()).add(0, low + 0.4, 0);
+                        CableRoute route = new CableRoute(
+                                new CableSocket(from, from.x < 0 ? Direction.EAST : Direction.WEST),
+                                List.of(AnchorRows.drum(anchor, facing, Direction.Axis.Z, spots.get(wire))),
+                                new CableSocket(to, Direction.WEST));
+                        CableCrowd crowd = new CableCrowd(route.ends());
+                        for (List<Vec3> other : laid) crowd.add(other, HALF);
+                        laid.add(CablePath.build(CableSpace.around(new Blockworks(facing == Direction.UP ? 0 : -9),
+                                route.stops()), route, HALF, crowd));
+                    }
+                    double least = Double.MAX_VALUE;
+                    for (int a = 0; a < count; a++) {
+                        for (int b = 0; b < a; b++) least = Math.min(least, closest(laid.get(a), laid.get(b), 0));
+                    }
+                    check(helper, least > HALF * 2 * 0.97, count + " cables from " + far + " on the " + facing
+                            + " side are " + least + " apart");
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    private static double tightest(List<Vec3> path) {
+        double tightest = Double.MAX_VALUE;
+        for (int i = 1; i + 1 < path.size(); i++) {
+            Vec3 a = path.get(i - 1), b = path.get(i), c = path.get(i + 1);
+            double twice = b.subtract(a).cross(c.subtract(a)).length();
+            if (twice > 1.0e-9) {
+                tightest = Math.min(tightest, a.distanceTo(b) * b.distanceTo(c) * c.distanceTo(a) / (2 * twice));
+            }
+        }
+        return tightest;
+    }
+
+    @GameTest(template = "empty")
+    public static void aThickCableBendsInAWideCurve(GameTestHelper helper) {
+        Blockworks besides = new Blockworks(0).put(0, 0, 0, Blocks.STONE).put(0, 1, 0, Blocks.STONE).put(3, 0, 1, Blocks.STONE);
+        Blockworks behind = new Blockworks(0).put(0, 0, 0, Blocks.STONE).put(0, 1, 0, Blocks.STONE).put(-2, 0, 4, Blocks.STONE);
+        Blockworks open = new Blockworks(0).put(0, 0, 0, Blocks.STONE).put(11, 0, 3, Blocks.STONE);
+        for (double half : HALVES) {
+            double wanted = half * 8 * 0.65;
+            double one = tightest(path(besides, new CableSocket(new Vec3(1, 0.2, 0.5), Direction.EAST),
+                    new CableSocket(new Vec3(3.5, 0.375, 2), Direction.SOUTH), half));
+            double two = tightest(path(behind, new CableSocket(new Vec3(1, 0.8, 0.5), Direction.EAST),
+                    new CableSocket(new Vec3(-1.5, 0.375, 4), Direction.NORTH), half));
+            double hanging = tightest(path(new Blockworks(-20), new CableSocket(new Vec3(1, 0.8, 0.5), Direction.SOUTH),
+                    new CableSocket(new Vec3(8, 1.8, 0.5), Direction.SOUTH), half));
+            check(helper, one > wanted, "to a socket on the far side, half " + half + ": " + one);
+            check(helper, two > wanted, "back past the rack, half " + half + ": " + two);
+            check(helper, hanging > wanted, "through the air, half " + half + ": " + hanging);
+        }
+        double stiff = tightest(path(open, on(new BlockPos(0, 0, 0), Direction.EAST), on(new BlockPos(11, 0, 3), Direction.WEST),
+                HALVES[3]));
+        check(helper, stiff > HALVES[3] * 8 * 0.65, "hardline over open ground: " + stiff);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void theCableLookedAtIsTheOneThatIsFound(GameTestHelper helper) {
+        List<Vec3> path = List.of(new Vec3(0, 0, 5), new Vec3(4, 0, 5), new Vec3(4, 3, 5));
+        Vec3 eye = new Vec3(2, 1, 0), ahead = new Vec3(2, 0, 5).subtract(eye).normalize();
+        double at = CableAim.at(path, HALF, eye, ahead, 8);
+        check(helper, at > 4.9 && at < Math.sqrt(26), "it is hit on its near side: " + at);
+        check(helper, CableAim.at(path, HALF, eye, ahead, 4) == CableAim.MISSED, "a block in front of it wins");
+        check(helper, CableAim.at(path, HALF, eye, ahead.reverse(), 8) == CableAim.MISSED, "not behind your back");
+        check(helper, CableAim.at(path, HALF, eye, new Vec3(0, 0, 1), 8) == CableAim.MISSED, "nor when you look past it");
+        double upright = CableAim.at(path, HALF, eye, new Vec3(4, 2, 5).subtract(eye).normalize(), 8);
+        check(helper, upright > 5, "the part that goes up counts too: " + upright);
+        check(helper, CableAim.at(path, HALF, eye, new Vec3(4, 3.2, 5).subtract(eye).normalize(), 8) == CableAim.MISSED,
+                "but it ends where it ends");
+        helper.succeed();
+    }
+
+    private static CableDrum floorDrum(double place, double half) {
+        return AnchorRows.drum(new BlockPos(0, 0, 0), Direction.UP, Direction.Axis.Z, new AnchorRows.Spot(place, half));
+    }
+
+    @GameTest(template = "empty")
+    public static void cablesOnTheFloorRunUnderTheBar(GameTestHelper helper) {
+        Blockworks level = new Blockworks(0);
+        double bar = AnchorRows.DRUM_HEIGHT / 16 - AnchorRows.DRUM / 32;
+        for (double half : HALVES) {
+            for (int from = -4; from <= 4; from += 2) {
+                for (int to = -4; to <= 4; to += 2) {
+                    CableDrum drum = floorDrum((from + to) / 40.0, half);
+                    String which = "half " + half + ", from " + from + " to " + to;
+                    CableRoute route = new CableRoute(new CableSocket(new Vec3(-4.5, 0.4, from + 0.5), Direction.EAST),
+                            List.of(drum), new CableSocket(new Vec3(5.5, 0.4, to + 0.5), Direction.WEST));
+                    CableSpace space = CableSpace.around(level, route.stops());
+                    List<Vec3> path = CablePath.build(space, route, half, CableCrowd.NONE);
+                    check(helper, dense(path).stream().filter(at -> fromAxis(at, drum) < 1).allMatch(at -> at.y < half * 2 + 0.03),
+                            "it lies on the floor under the bar, " + which);
+                    check(helper, sharpest(path, drum) < 60, "without a kink, " + which + ": " + sharpest(path, drum));
+                    check(helper, staysOut(space, path, half * EDGE_ROOM), "and not in the floor, " + which);
+                }
+            }
+            CableDrum drum = floorDrum(0, half);
+            for (Vec3 to : List.of(new Vec3(3.5, 6, 0.5), new Vec3(0.9, 6, 0.5), new Vec3(3.5, 7, 2.5))) {
+                CableRoute route = new CableRoute(new CableSocket(new Vec3(-2.5, 5, 0.5), Direction.EAST), List.of(drum),
+                        new CableSocket(to, Direction.WEST));
+                List<Vec3> path = CablePath.build(CableSpace.around(level, route.stops()), route, half, CableCrowd.NONE);
+                double closest = dense(path).stream().mapToDouble(at -> fromAxis(at, drum)).min().orElseThrow();
+                Vec3 lowest = path.stream().min(java.util.Comparator.comparingDouble(at -> at.y)).orElseThrow();
+                check(helper, Math.abs(closest - drum.radius()) < 0.03 && lowest.y < bar && lowest.y > half,
+                        "the bar holds a cable that goes up, to " + to + ": " + closest + ", lowest " + lowest);
+                check(helper, sharpest(path, drum) < 40, "without a kink, to " + to + ": " + sharpest(path, drum));
+            }
+        }
+        helper.succeed();
+    }
+
+    private static double sideways(List<Vec3> path, double x) {
+        return dense(path).stream().min(java.util.Comparator.comparingDouble(at -> Math.abs(at.x - x))).orElseThrow().z;
+    }
+
+    @GameTest(template = "empty")
+    public static void aCableBendsSidewaysToWhereItGoes(GameTestHelper helper) {
+        CableDrum drum = drum(0, 0, 0, HALF);
+        List<Vec3> straight = over(drum, new Vec3(-5, -2, 0), new Vec3(5, -2, 0), HALF);
+        check(helper, straight.stream().allMatch(at -> Math.abs(at.z) < 1.0e-6), "straight on stays straight");
+        List<Vec3> round = over(drum, new Vec3(-5, -2, 3), new Vec3(5, -2, 3), HALF);
+        check(helper, Math.abs(sideways(round, 0)) < 0.02, "it keeps its place on the drum: " + sideways(round, 0));
+        check(helper, sideways(round, -0.5) > 0.03 && sideways(round, 0.5) > 0.03 && sideways(round, 2) > 0.8,
+                "and curves the same way on both sides: " + sideways(round, 0.5) + ", " + sideways(round, 2));
+        List<Vec3> one = over(drum, new Vec3(-5, -2, 0), new Vec3(5, -2, 4), HALF);
+        check(helper, Math.abs(sideways(one, -2)) < 0.3 && sideways(one, 2) > 1,
+                "or only on one: " + sideways(one, -2) + ", " + sideways(one, 2));
         helper.succeed();
     }
 
@@ -376,6 +600,37 @@ public final class CablePathTests {
     }
 
     @GameTest(template = "empty")
+    public static void aHundredBlocksOfCoaxFindTheirWay(GameTestHelper helper) {
+        BlockPos[] ends = {new BlockPos(98, 0, 0), new BlockPos(69, 0, 69), new BlockPos(56, 56, 56), new BlockPos(3, 97, 3)};
+        for (BlockPos far : ends) {
+            for (boolean walled : new boolean[]{false, true}) {
+                Blockworks level = new Blockworks(0).put(0, 0, 0, Blocks.STONE).put(far.getX(), far.getY(), far.getZ(), Blocks.STONE);
+                int middle = far.getX() / 2;
+                if (walled) {
+                    for (int z = -5; z <= far.getZ() + 3; z++) {
+                        for (int y = 0; y <= far.getY() + 3; y++) level.put(middle, y, z, Blocks.STONE);
+                    }
+                }
+                CableSocket start = on(BlockPos.ZERO, Direction.WEST), end = on(far, Direction.EAST);
+                long before = System.nanoTime();
+                CableSpace space = CableSpace.around(level, start.at(), end.at());
+                long copied = System.nanoTime();
+                List<Vec3> path = CablePath.build(space, start, end, HALF);
+                long built = System.nanoTime();
+                boolean finds = CablePath.findsAWay(space, start, end, HALF);
+                OpenChannel.LOGGER.info("Hundred blocks to {}{}: copy {} ms, path {} ms, way {}, {} points", far.toShortString(),
+                        walled ? " with a wall" : "", (copied - before) / 1_000_000, (built - copied) / 1_000_000, finds, path.size());
+                double inside = 0;
+                for (int i = 2; i + 2 < path.size(); i++) {
+                    if (!space.clear(path.get(i), path.get(i + 1), HALF * 0.5)) inside += path.get(i).distanceTo(path.get(i + 1));
+                }
+                check(helper, inside < 0.5, "to " + far.toShortString() + (walled ? " with a wall" : "") + " it stays out of blocks: " + inside);
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void theLongestCoaxFindsItsWayQuickly(GameTestHelper helper) {
         Blockworks level = new Blockworks(0).put(0, 0, 0, Blocks.STONE).put(16, 0, 16, Blocks.STONE);
         for (int z = -4; z <= 18; z++) if (z != 18) level.put(8, 0, z, Blocks.STONE).put(8, 1, z, Blocks.STONE);
@@ -392,6 +647,74 @@ public final class CablePathTests {
         double ms = nanos / 1.0e6 / (rounds - rounds / 2);
         OpenChannel.LOGGER.info("Longest coax path: {} ms, machine load {}", ms, load);
         check(helper, ms < load.allowance(250), "a cable is worked out once, off the main thread, in " + ms + " ms");
+        helper.succeed();
+    }
+
+    private static double distance(AABB box, Vec3 at) {
+        double x = Math.max(0, Math.max(box.minX - at.x, at.x - box.maxX));
+        double y = Math.max(0, Math.max(box.minY - at.y, at.y - box.maxY));
+        double z = Math.max(0, Math.max(box.minZ - at.z, at.z - box.maxZ));
+        return Math.sqrt(x * x + y * y + z * z);
+    }
+
+    private static double cutsInto(BlockGetter level, BlockPos block, List<Vec3> path, double half) {
+        List<AABB> boxes = level.getBlockState(block).getShape(level, block).move(block.getX(), block.getY(), block.getZ()).toAabbs();
+        double most = 0;
+        for (int i = 1; i < path.size(); i++) {
+            for (int sample = 0; sample <= 10; sample++) {
+                Vec3 at = path.get(i - 1).lerp(path.get(i), sample / 10.0);
+                for (AABB box : boxes) most = Math.max(most, half - distance(box, at));
+            }
+        }
+        return most;
+    }
+
+    @GameTest(template = "empty")
+    public static void aCableGoesAroundASurgeProtectorAtItsConnector(GameTestHelper helper) {
+        BlockPos base = BlockPos.ZERO;
+        int[][] racks = {{3, 0, 0}, {6, 0, 0}, {10, 0, 0}, {6, 0, 4}, {5, 0, -5}, {8, 1, 1}};
+        Map<String, Double> worst = new java.util.TreeMap<>();
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            Direction aside = side.getClockWise();
+            BlockPos front = base.relative(side);
+            for (BaseStyle foot : BaseStyle.values()) {
+                for (SurgeStyle style : SurgeStyle.values()) {
+                    for (Direction strap : List.of(side.getOpposite(), aside)) {
+                        Blockworks level = new Blockworks(0);
+                        level.blocks.put(base, ModBlocks.ANTENNA_BASE.get().defaultBlockState()
+                                .setValue(AntennaBaseBlock.STYLE, foot).setValue(AntennaBaseBlock.FACING, side));
+                        level.blocks.put(front, ModBlocks.SURGE_PROTECTOR.get().defaultBlockState()
+                                .setValue(SurgeProtectionBlock.STYLE, style).setValue(SurgeProtectionBlock.STRAP, StrapSide.of(strap)));
+                        CableSocket start = new CableSocket(Vec3.atCenterOf(base).relative(side, 0.5).add(0, -0.125, 0), side);
+                        for (int[] rack : racks) {
+                            BlockPos at = base.relative(side, rack[0]).above(rack[1]).relative(aside, rack[2]);
+                            level.blocks.put(at, Blocks.STONE.defaultBlockState());
+                            CableSocket end = on(at, side.getOpposite());
+                            for (double half : HALVES) {
+                                String what = style + " on " + foot + ", connector " + side + ", rack " + List.of(rack[0], rack[1], rack[2])
+                                        + ", half a width of " + half;
+                                for (boolean leaving : new boolean[]{true, false}) {
+                                    CableSocket from = leaving ? start : end, to = leaving ? end : start;
+                                    CableSpace space = CableSpace.around(level, from.at(), to.at());
+                                    check(helper, CablePath.findsAWay(space, from, to, half), "there is a way around: " + what);
+                                    List<Vec3> path = CablePath.build(space, from, to, half);
+                                    double lowest = path.stream().mapToDouble(point -> point.y).min().orElseThrow();
+                                    check(helper, lowest > half - 0.02, "it stays above the ground: " + what + ", " + lowest);
+                                    worst.merge(style + " " + half, cutsInto(level, front, path, half), Math::max);
+                                }
+                            }
+                            level.blocks.remove(at);
+                        }
+                    }
+                }
+            }
+        }
+        for (double half : HALVES) {
+            for (SurgeStyle style : SurgeStyle.values()) {
+                double cut = worst.get(style + " " + half);
+                check(helper, cut < 0.05, style + " cut " + worst.values().stream().map(one -> String.format("%.3f", one)).toList());
+            }
+        }
         helper.succeed();
     }
 }

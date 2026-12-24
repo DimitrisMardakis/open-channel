@@ -6,6 +6,7 @@ import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.FrequencyBand;
 import dev.openchannel.radio.FrequencyInput;
+import dev.openchannel.radio.HandheldFront;
 import dev.openchannel.radio.RadioPresets;
 import dev.openchannel.radio.RadioState;
 import dev.openchannel.radio.RadioTarget;
@@ -478,7 +479,7 @@ public class FrequencyScreen extends Screen {
                 PacketDistributor.sendToServer(new RadioPayloads.SetPreset(target, slot, Optional.empty()));
             } else if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                 if (saved.isPresent() && !Screen.hasShiftDown()) {
-                    PacketDistributor.sendToServer(new RadioPayloads.SetFrequency(target, saved.get()));
+                    PacketDistributor.sendToServer(new RadioPayloads.UseControl(target, HandheldFront.presetControl(slot), 1));
                     playDownSound(Minecraft.getInstance().getSoundManager());
                     onClose();
                     return true;

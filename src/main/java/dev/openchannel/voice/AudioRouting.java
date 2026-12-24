@@ -65,22 +65,23 @@ public final class AudioRouting {
 
     public record Plan(Map<UUID, Float> inEar, Map<UUID, Float> inEarPitch,
                        Map<UUID, Modulation> inEarModulation, Map<UUID, List<AudioStep>> inEarAudio,
-                       Map<UUID, Float> inEarSpareDb, Set<UUID> inEarGarbled, List<SpeakerOutput> speakers,
+                       Map<UUID, Float> inEarSpareDb, Set<UUID> inEarGarbled, Map<UUID, Float> inEarVolume,
+                       List<SpeakerOutput> speakers,
                        Map<UUID, ScrambleCode> inEarCode, Map<UUID, List<Decoding.Place>> inEarInterceptors) {
         public static final Plan NOTHING = new Plan(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of(),
-                List.of(), Map.of(), Map.of());
+                Map.of(), List.of(), Map.of(), Map.of());
 
         public Plan(Map<UUID, Float> inEar, Map<UUID, Float> inEarPitch,
                     Map<UUID, List<AudioStep>> inEarAudio, List<SpeakerOutput> speakers) {
-            this(inEar, inEarPitch, Map.of(), inEarAudio, Map.of(), Set.of(), speakers, Map.of(), Map.of());
+            this(inEar, inEarPitch, Map.of(), inEarAudio, Map.of(), Set.of(), Map.of(), speakers, Map.of(), Map.of());
         }
 
         public Plan(Map<UUID, Float> inEar, Map<UUID, Float> inEarPitch, List<SpeakerOutput> speakers) {
-            this(inEar, inEarPitch, Map.of(), Map.of(), Map.of(), Set.of(), speakers, Map.of(), Map.of());
+            this(inEar, inEarPitch, Map.of(), Map.of(), Map.of(), Set.of(), Map.of(), speakers, Map.of(), Map.of());
         }
 
         public Plan(Map<UUID, Float> inEar, List<SpeakerOutput> speakers) {
-            this(inEar, Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), speakers, Map.of(), Map.of());
+            this(inEar, Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), Map.of(), speakers, Map.of(), Map.of());
         }
 
         public boolean isEmpty() {
@@ -142,6 +143,7 @@ public final class AudioRouting {
         Map<UUID, Modulation> inEarModulation = new HashMap<>();
         Map<UUID, Float> inEarSpareDb = new HashMap<>();
         Map<UUID, List<AudioStep>> inEarAudio = new HashMap<>();
+        Map<UUID, Float> inEarVolume = new HashMap<>();
         Set<UUID> inEarGarbled = new HashSet<>();
         Map<UUID, ScrambleCode> inEarCode = new HashMap<>();
         Map<UUID, List<Decoding.Place>> inEarInterceptors = new HashMap<>();
@@ -149,6 +151,7 @@ public final class AudioRouting {
             inEar.put(holder, link.quality());
             inEarPitch.put(holder, link.pitch());
             inEarSpareDb.put(holder, link.spareDb());
+            inEarVolume.put(holder, link.receiver().volume());
             inEarModulation.put(holder, modulationOf(link));
             if (!link.audio().isEmpty()) inEarAudio.put(holder, link.audio());
             if (link.garbled()) inEarGarbled.add(holder);
@@ -156,7 +159,8 @@ public final class AudioRouting {
             if (link.garbled() && !link.interceptors().isEmpty()) inEarInterceptors.put(holder, link.interceptors());
         });
         return new Plan(Map.copyOf(inEar), Map.copyOf(inEarPitch), Map.copyOf(inEarModulation),
-                Map.copyOf(inEarAudio), Map.copyOf(inEarSpareDb), Set.copyOf(inEarGarbled), List.copyOf(speakers),
+                Map.copyOf(inEarAudio), Map.copyOf(inEarSpareDb), Set.copyOf(inEarGarbled),
+                Map.copyOf(inEarVolume), List.copyOf(speakers),
                 Map.copyOf(inEarCode), Map.copyOf(inEarInterceptors));
     }
 

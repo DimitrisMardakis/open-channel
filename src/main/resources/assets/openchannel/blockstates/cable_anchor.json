@@ -1,28 +1,54 @@
 {
   "variants": {
-    "facing=up": {
-      "model": "openchannel:block/cable_anchor"
+    "facing=up,turned=false": {
+      "model": "openchannel:block/cable_anchor/straight"
     },
-    "facing=down": {
-      "model": "openchannel:block/cable_anchor",
+    "facing=up,turned=true": {
+      "model": "openchannel:block/cable_anchor/turned"
+    },
+    "facing=down,turned=false": {
+      "model": "openchannel:block/cable_anchor/straight",
       "x": 180
     },
-    "facing=north": {
-      "model": "openchannel:block/cable_anchor",
+    "facing=down,turned=true": {
+      "model": "openchannel:block/cable_anchor/turned",
+      "x": 180
+    },
+    "facing=north,turned=false": {
+      "model": "openchannel:block/cable_anchor/straight",
       "x": 90
     },
-    "facing=south": {
-      "model": "openchannel:block/cable_anchor",
+    "facing=north,turned=true": {
+      "model": "openchannel:block/cable_anchor/turned",
+      "x": 90
+    },
+    "facing=south,turned=false": {
+      "model": "openchannel:block/cable_anchor/straight",
       "x": 90,
       "y": 180
     },
-    "facing=west": {
-      "model": "openchannel:block/cable_anchor",
+    "facing=south,turned=true": {
+      "model": "openchannel:block/cable_anchor/turned",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west,turned=false": {
+      "model": "openchannel:block/cable_anchor/straight",
       "x": 90,
       "y": 270
     },
-    "facing=east": {
-      "model": "openchannel:block/cable_anchor",
+    "facing=west,turned=true": {
+      "model": "openchannel:block/cable_anchor/turned",
+      "x": 90,
+      "y": 270
+    },
+    "facing=east,turned=false": {
+      "model": "openchannel:block/cable_anchor/straight",
+      "x": 90,
+      "y": 90
+    },
+    "facing=east,turned=true": {
+      "model": "openchannel:block/cable_anchor/turned",
       "x": 90,
       "y": 90
     }

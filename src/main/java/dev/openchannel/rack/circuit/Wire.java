@@ -2,13 +2,14 @@ package dev.openchannel.rack.circuit;
 
 import dev.openchannel.signal.Feeder;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.item.DyeColor;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-public record Wire(End from, End to, Feeder coax, List<BlockPos> over) {
+public record Wire(End from, End to, Feeder coax, List<BlockPos> over, @Nullable DyeColor colour) {
     private static final Comparator<End> END_ORDER = Comparator.<End>comparingLong(end -> end.at() == null
                     ? Long.MIN_VALUE : end.at().asLong())
             .thenComparingInt(end -> end.module() ? end.node().bay() : end.isAntenna() ? -1 : -2)
@@ -81,15 +82,23 @@ public record Wire(End from, End to, Feeder coax, List<BlockPos> over) {
     }
 
     public static Wire of(End from, End to) {
-        return new Wire(from, to, Feeder.NONE, List.of());
+        return new Wire(from, to, Feeder.NONE, List.of(), null);
     }
 
     public static Wire coax(End from, End to, Feeder tier) {
-        return new Wire(from, to, tier, List.of());
+        return new Wire(from, to, tier, List.of(), null);
     }
 
     public Wire over(List<BlockPos> anchors) {
-        return new Wire(from, to, coax, anchors);
+        return new Wire(from, to, coax, anchors, colour);
+    }
+
+    public Wire coloured(@Nullable DyeColor colour) {
+        return new Wire(from, to, coax, over, colour);
+    }
+
+    public Wire plain() {
+        return colour == null ? this : coloured(null);
     }
 
     public Wire without(BlockPos anchor) {

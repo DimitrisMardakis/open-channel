@@ -49,10 +49,11 @@ public final class PanelAim {
     }
 
     public static Advice advise(AntennaMast.MountedPanel panel, double bearing, double elevation) {
-        int most = PanelBlock.MIDDLE;
+        boolean fixed = panel.beam() != null && !panel.beam().turns();
+        int most = fixed ? 0 : PanelBlock.MIDDLE;
         double fromFace = turn(bearingOf(panel.facing()), bearing);
-        int wantSwing = (int) Math.round(fromFace / PanelPattern.STEP_DEGREES);
-        int wantTilt = panel.yagi() != null ? panel.tilt() : (int) Math.clamp(Math.round(elevation / PanelPattern.STEP_DEGREES), -most, most);
+        int wantSwing = fixed ? (int) Math.round(fromFace / 90.0) : (int) Math.round(fromFace / PanelPattern.STEP_DEGREES);
+        int wantTilt = panel.beam() != null ? panel.tilt() : (int) Math.clamp(Math.round(elevation / PanelPattern.STEP_DEGREES), -most, most);
         Direction better = faceFor(bearing);
         boolean reachable = Math.abs(wantSwing) <= most;
         int swing = Math.clamp(wantSwing, -most, most);
@@ -72,34 +73,6 @@ public final class PanelAim {
             if (best == null || score(one) < score(best)) best = one;
         }
         return best;
-    }
-
-    public record Assigned(java.util.UUID target, String name, net.minecraft.world.phys.Vec3 at, double bearing,
-                           double elevation, int panel) {}
-
-    public static List<Assigned> assigned(net.minecraft.server.level.ServerLevel level,
-                                          net.minecraft.core.BlockPos controller, List<java.util.UUID> aims,
-                                          List<AntennaMast.MountedPanel> panels) {
-        dev.openchannel.radio.AntennaStore store = dev.openchannel.radio.AntennaStore.of(level);
-        Vec3 from = store.tipOf(level, controller);
-        if (from == null) return List.of();
-        List<java.util.UUID> targets = new java.util.ArrayList<>();
-        List<Vec3> where = new java.util.ArrayList<>();
-        List<double[]> wants = new java.util.ArrayList<>();
-        for (java.util.UUID target : aims) {
-            Vec3 to = store.tipOf(level, target);
-            if (to == null) continue;
-            targets.add(target);
-            where.add(to);
-            wants.add(new double[]{bearing(from, to), elevation(from, to)});
-        }
-        int[] panelOf = assign(panels, wants);
-        List<Assigned> out = new java.util.ArrayList<>(targets.size());
-        for (int k = 0; k < targets.size(); k++) {
-            out.add(new Assigned(targets.get(k), store.nameOf(targets.get(k)), where.get(k), wants.get(k)[0],
-                    wants.get(k)[1], panelOf[k]));
-        }
-        return out;
     }
 
     public static int[] assign(List<AntennaMast.MountedPanel> panels, List<double[]> wants) {

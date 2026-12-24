@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": [
+    {
+      "item": "openchannel:fm_dipole_ring"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:fm_dipole"
+  }
+}

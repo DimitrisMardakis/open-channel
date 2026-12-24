@@ -62,7 +62,7 @@ public final class YagiTests {
     }
 
     private static Antenna.Panel yagi(YagiSize size, Frequency frequency, double bearing) {
-        return Antenna.Panel.upright(bearing, 0).withYagi(Yagi.cutFor(size, frequency));
+        return Antenna.Panel.upright(bearing, 0).withBeam(Yagi.cutFor(size, frequency));
     }
 
     private static Vec3 toward(Antenna antenna, double bearing) {
@@ -245,7 +245,7 @@ public final class YagiTests {
                 player.setShiftKeyDown(true);
                 for (int i = 0; i < 3; i++) click(helper, player, at, ItemStack.EMPTY);
                 player.setShiftKeyDown(false);
-                check(helper, store.panelsAt(base).getFirst().yagi().cutMegahertz() == 104
+                check(helper, ((Yagi) store.panelsAt(base).getFirst().beam()).cutMegahertz() == 104
                         && !store.snapshotOf(base).outsideAntenna(FAR_OFF) && store.snapshotOf(base).outsideAntenna(F),
                         "sneaking changes the frequency: " + store.panelsAt(base));
                 Antenna tower = store.antennaAt(helper.getLevel(), base);

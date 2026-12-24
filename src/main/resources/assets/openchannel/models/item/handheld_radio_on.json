@@ -1,6 +1,109 @@
 {
-  "parent": "minecraft:item/handheld",
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
   "textures": {
-    "layer0": "openchannel:item/handheld_radio_on"
+    "particle": "openchannel:item/handheld_radio_on"
+  },
+  "base": {
+    "parent": "minecraft:builtin/entity",
+    "gui_light": "side",
+    "textures": {
+      "particle": "openchannel:item/handheld_radio_body"
+    },
+    "display": {
+      "thirdperson_righthand": {
+        "rotation": [
+          75,
+          180,
+          0
+        ],
+        "translation": [
+          0,
+          2.5,
+          1.5
+        ],
+        "scale": [
+          0.45,
+          0.45,
+          0.45
+        ]
+      },
+      "firstperson_righthand": {
+        "rotation": [
+          8,
+          168,
+          0
+        ],
+        "translation": [
+          -0.5,
+          5,
+          0
+        ],
+        "scale": [
+          0.45,
+          0.45,
+          0.45
+        ]
+      },
+      "ground": {
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "translation": [
+          0,
+          2,
+          0
+        ],
+        "scale": [
+          0.4,
+          0.4,
+          0.4
+        ]
+      },
+      "fixed": {
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "translation": [
+          0,
+          -1.8,
+          0
+        ],
+        "scale": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      "head": {
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "translation": [
+          0,
+          13,
+          0
+        ],
+        "scale": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      }
+    }
+  },
+  "perspectives": {
+    "gui": {
+      "parent": "minecraft:item/generated",
+      "textures": {
+        "layer0": "openchannel:item/handheld_radio_on"
+      }
+    }
   }
 }

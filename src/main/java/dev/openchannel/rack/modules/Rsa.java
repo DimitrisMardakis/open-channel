@@ -31,10 +31,11 @@ public final class Rsa {
         return ModuleBehaviour.builder()
                 .jack("Audio In", 2.5f, 2f, 0, 1)
                 .jack("Audio Out", 13.5f, 2f, 1, 0)
-                .display(6.5f, 4f, Rsa::scrollingKey)
-                .lamp("Key", Lamp.Color.GREEN, 11.5f, 4f, (stack, status) -> hasKey(stack))
-                .lamp("Pair", 13f, 4f, (stack, status) -> (status & PAIRED) != 0
+                .slip(11.1f, 2.2f, Rsa::scrollingKey)
+                .lamp("Key", Lamp.Color.GREEN, 9.9f, 4.6f, (stack, status) -> hasKey(stack))
+                .lamp("Pair", 12.3f, 4.6f, (stack, status) -> (status & PAIRED) != 0
                         ? Lamp.Color.GREEN : Lamp.Color.RED)
+                .surplus()
                 .status(Rsa::statusOf)
                 .routing((port, in, config, out) -> {})
                 .unchained()

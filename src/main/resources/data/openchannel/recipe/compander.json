@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "U": {
+      "item": "minecraft:repeater"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    },
+    "P": {
+      "item": "minecraft:comparator"
+    },
+    "K": {
+      "item": "openchannel:patch_cable"
+    }
+  },
+  "pattern": [
+    "IUI",
+    "RPR",
+    "IKI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:compander"
+  }
+}

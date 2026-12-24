@@ -103,7 +103,10 @@ final class PanelRenderer {
                 List<Component> lines = display.text().lines(stack, rack.readoutOf(start));
                 pose.pushPose();
                 toFace(pose, rack.getBlockPos(), facing, start, display.u(), display.v());
-                if (paper) writeRows(inked(lines), display.size(), PAPER_ROWS, DialRenderer.INK, pose, buffers);
+                if (display.size().oneLine()) {
+                    if (!lines.isEmpty()) writeOne(lines.getFirst(), lines.getFirst(), display.size().width(),
+                            display.size().height(), DialRenderer.INK, pose, buffers);
+                } else if (paper) writeRows(inked(lines), display.size(), PAPER_ROWS, DialRenderer.INK, pose, buffers);
                 else if (display.size() == Display.Size.LARGE) writeRows(lines, display.size(), ROWS, TEXT_COLOR, pose, buffers);
                 else if (!lines.isEmpty()) writeOne(lines.getFirst(), lines.getFirst(), display.size().width(),
                         display.size().height(), TEXT_COLOR, pose, buffers);

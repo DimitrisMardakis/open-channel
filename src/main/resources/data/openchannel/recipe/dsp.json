@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "G": {
+      "item": "minecraft:gold_ingot"
+    },
+    "D": {
+      "item": "minecraft:diamond"
+    },
+    "P": {
+      "item": "minecraft:comparator"
+    },
+    "8": {
+      "item": "openchannel:noise_blanker"
+    }
+  },
+  "pattern": [
+    "GDG",
+    "P8P",
+    "GDG"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:dsp"
+  }
+}

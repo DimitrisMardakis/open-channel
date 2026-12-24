@@ -30,7 +30,7 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
     private static final String TAG_MODE = "mode";
     private static final int PRESSED = 1;
     private static final int REFRESH_TICKS = 20;
-    private static final int MARK_TICKS = 160;
+    private static final int MARK_TICKS = 160, MARK_REST_TICKS = 60, MARK_LETTER_TICKS = 4, MARK_LETTERS = 100;
     private static final double SEEN_FROM = 32;
     private static final java.util.random.RandomGenerator RANDOM = new java.util.Random();
 
@@ -53,7 +53,7 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
     private final java.util.Map<Integer, Sent> sent = new java.util.HashMap<>();
     @Nullable
     private StationPanel panel;
-    private long panelAt;
+    private long panelAt, titleAt;
 
     private record Sent(StationPanel panel, long at) {}
 
@@ -138,8 +138,11 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
     }
 
     void show(StationPanel fresh) {
+        boolean sameTitle = panel != null && panel.page() == fresh.page() && panel.marked().equals(fresh.marked())
+                && panel.view().source().equals(fresh.view().source());
         panel = fresh;
         panelAt = net.minecraft.Util.getMillis();
+        if (!sameTitle) titleAt = panelAt;
         page = Math.clamp(fresh.page(), 0, StationPanel.PAGES - 1);
         marked = fresh.marked();
     }
@@ -150,6 +153,10 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
 
     public String marked() {
         return marked;
+    }
+
+    public long titleShownMillis() {
+        return net.minecraft.Util.getMillis() - titleAt;
     }
 
     public String playingSource() {
@@ -247,7 +254,7 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
         int at = entries.indexOf(marked.isEmpty() ? source : marked);
         String next = entries.get(at < 0 ? steps > 0 ? 0 : entries.size() - 1 : Math.floorMod(at + steps, entries.size()));
         marked = next.equals(source) ? "" : next;
-        markedUntil = level.getGameTime() + MARK_TICKS;
+        markedUntil = level.getGameTime() + Math.max(MARK_TICKS, MARK_REST_TICKS + MARK_LETTER_TICKS * Math.min(title(next).length(), MARK_LETTERS));
         refresh();
         return true;
     }

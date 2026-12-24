@@ -10,14 +10,11 @@ import dev.openchannel.signal.PathLosses;
 import dev.openchannel.signal.Relay;
 import dev.openchannel.signal.SignalModel;
 import dev.openchannel.block.MainframeBlock;
-import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.Level;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.level.block.Blocks;
 import org.jetbrains.annotations.Nullable;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -105,15 +102,19 @@ public final class SiteTests {
     }
 
     @GameTest(template = "empty")
-    public static void insideASiteEvenCheapCableCarries(GameTestHelper helper) {
+    public static void insideASiteCheapCableCarriesOverHalfTheLongestRun(GameTestHelper helper) {
         UUID site = UUID.randomUUID();
-        Antenna a = mast(new Vec3(0, 64, 0), 32).cabledTo(site, Feeder.THIN, Antenna.Cabled.MOST_RUN_BLOCKS);
-        Antenna b = mast(new Vec3(40, 64, 0), 32).cabledTo(site, Feeder.THIN, Antenna.Cabled.MOST_RUN_BLOCKS);
-        Relay relay = new Relay(List.of(a, b), Level.OVERWORLD, MODEL, new Ground(new AtomicInteger()),
-                Relay.Settings.DEFAULTS);
-        check(helper, between(relay, a, b) == 1f,
-                "the worst legal pair of landlines still carries: " + between(relay, a, b));
+        check(helper, acrossTheSite(site, Feeder.THIN, 64) == 1f, "thin cable is fine for 64 blocks at both ends");
+        check(helper, acrossTheSite(site, Feeder.THIN, Antenna.Cabled.MOST_RUN_BLOCKS) == 0f, "but not for the longest run");
+        check(helper, acrossTheSite(site, Feeder.SHIELDED, Antenna.Cabled.MOST_RUN_BLOCKS) == 1f, "that one needs shielded cable");
         helper.succeed();
+    }
+
+    private static float acrossTheSite(UUID site, Feeder feeder, int run) {
+        Antenna a = mast(new Vec3(0, 64, 0), 32).cabledTo(site, feeder, run);
+        Antenna b = mast(new Vec3(40, 64, 0), 32).cabledTo(site, feeder, run);
+        return between(new Relay(List.of(a, b), Level.OVERWORLD, MODEL, new Ground(new AtomicInteger()),
+                Relay.Settings.DEFAULTS), a, b);
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)

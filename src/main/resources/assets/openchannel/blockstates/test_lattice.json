@@ -36,6 +36,41 @@
       "apply": {
         "model": "openchannel:block/test_lattice_cable_vertical_hardline"
       }
+    },
+    {
+      "when": {
+        "north": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/lattice_bracket"
+      }
+    },
+    {
+      "when": {
+        "east": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/lattice_bracket",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "south": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/lattice_bracket",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "west": "true"
+      },
+      "apply": {
+        "model": "openchannel:block/lattice_bracket",
+        "y": 270
+      }
     }
   ]
 }

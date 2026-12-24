@@ -2,10 +2,13 @@ package dev.openchannel.network;
 
 import dev.openchannel.OpenChannel;
 import dev.openchannel.config.OpenChannelConfig;
+import dev.openchannel.rack.Control;
+import dev.openchannel.rack.Controls;
 import dev.openchannel.radio.CommandRateLimiter;
 import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.FrequencyBand;
+import dev.openchannel.radio.HandheldFront;
 import dev.openchannel.radio.RadioCommands;
 import dev.openchannel.radio.RadioCommands.Result;
 import dev.openchannel.radio.RadioTarget;
@@ -17,6 +20,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
@@ -136,6 +140,27 @@ public final class RadioPayloads {
             } else {
                 report(player, result, OpenChannelConfig.band());
             }
+        }
+    }
+
+    public record UseControl(RadioTarget target, int control, int steps) implements CustomPacketPayload {
+        public static final Type<UseControl> TYPE = new Type<>(OpenChannel.id("use_handheld_control"));
+        public static final StreamCodec<ByteBuf, UseControl> STREAM_CODEC = StreamCodec.composite(
+                RadioTarget.STREAM_CODEC, UseControl::target,
+                ByteBufCodecs.VAR_INT, UseControl::control,
+                ByteBufCodecs.VAR_INT, UseControl::steps,
+                UseControl::new);
+
+        @Override
+        public Type<UseControl> type() { return TYPE; }
+
+        static void handle(UseControl payload, IPayloadContext context) {
+            Player player = context.player();
+            if (player.isSpectator() || !allowed(player)) return;
+            if (RadioCommands.useControl(player, payload.target(), payload.control(), payload.steps()) != Result.OK) return;
+            Control control = HandheldFront.CONTROLS.get(payload.control());
+            double value = Controls.valueOf(RadioCommands.findCarried(player, payload.target().radioId()), control);
+            Controls.click(player.level(), player.position(), control, value, SoundSource.PLAYERS);
         }
     }
 

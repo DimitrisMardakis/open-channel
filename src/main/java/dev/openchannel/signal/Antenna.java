@@ -18,7 +18,7 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
                       List<Branch> branches, int combined, @Nullable Collinear collinear) {
     private static final Vec3 UP = new Vec3(0, 1, 0);
 
-    public record Panel(Vec3 boresight, @Nullable Yagi yagi) {
+    public record Panel(Vec3 boresight, @Nullable Beam beam) {
         public Panel {
             double length = boresight.length();
             boresight = length < 1e-9 ? new Vec3(0, 0, -1) : boresight.scale(1.0 / length);
@@ -28,25 +28,25 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
             this(boresight, null);
         }
 
-        public Panel withYagi(@Nullable Yagi yagi) {
-            return new Panel(boresight, yagi);
+        public Panel withBeam(@Nullable Beam beam) {
+            return new Panel(boresight, beam);
         }
 
         public boolean carries(@Nullable Frequency frequency) {
-            return frequency == null || yagi == null || yagi.carries(frequency);
+            return frequency == null || (beam == null ? AntennaMatching.fmBroadcast(frequency) : beam.carries(frequency));
         }
 
         public double beamDegrees() {
-            return yagi == null ? PanelPattern.BEAMWIDTH_DEGREES : yagi.size().beamDegrees();
+            return beam == null ? PanelPattern.BEAMWIDTH_DEGREES : beam.beamDegrees();
         }
 
         private double boresightDb() {
-            return yagi == null ? PanelPattern.boresightDb() : yagi.boresightDb();
+            return beam == null ? PanelPattern.boresightDb() : beam.boresightDb();
         }
 
         private double relativeDb(double azimuthOffDegrees, double elevationOffDegrees) {
-            return yagi == null ? PanelPattern.relativeDb(azimuthOffDegrees, elevationOffDegrees)
-                    : yagi.relativeDb(azimuthOffDegrees, elevationOffDegrees);
+            return beam == null ? PanelPattern.relativeDb(azimuthOffDegrees, elevationOffDegrees)
+                    : beam.relativeDb(azimuthOffDegrees, elevationOffDegrees);
         }
 
         public static Panel upright(double bearingDegrees, double tiltDegrees) {
@@ -65,7 +65,7 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     public static final double DIPLEXER_DB = 1.5;
     public static final double FM_DIPOLE_GAIN_DB = 3.0;
     public record Cabled(UUID siteId, Feeder cable, int runBlocks) {
-        public static final int MOST_RUN_BLOCKS = 32;
+        public static final int MOST_RUN_BLOCKS = 100;
 
         public Cabled {
             runBlocks = Math.clamp(runBlocks, 0, MOST_RUN_BLOCKS);
@@ -245,8 +245,9 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     }
 
     public double topElementDb(Vec3 toward, @Nullable Frequency frequency) {
-        if (!AntennaMatching.fmBroadcast(frequency) || !carriesFm(frequency)) return 0.0;
+        if (frequency == null) return 0.0;
         if (aimedOn(frequency)) return FM_DIPOLE_GAIN_DB + directivityDb(toward, frequency);
+        if (!AntennaMatching.fmBroadcast(frequency) || !carriesFm(frequency)) return 0.0;
         return FM_DIPOLE_GAIN_DB + (fmDipole ? 0.0 : collinear.overDipoleDb(elevationOf(toward)));
     }
 
@@ -290,7 +291,7 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
         double best = 0.0;
         boolean any = false;
         for (Panel panel : panels) {
-            double here = panel.yagi() == null ? directivityDb(tip.add(panel.boresight())) : panel.boresightDb();
+            double here = panel.beam() == null ? directivityDb(tip.add(panel.boresight())) : panel.boresightDb();
             if (!any || here > best) best = here;
             any = true;
         }

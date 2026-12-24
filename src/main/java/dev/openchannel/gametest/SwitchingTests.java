@@ -2,7 +2,6 @@ package dev.openchannel.gametest;
 
 import com.mojang.serialization.JsonOps;
 import dev.openchannel.OpenChannel;
-import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.item.HandheldRadioItem;
 import dev.openchannel.item.RadioStatus;
 import dev.openchannel.radio.CommandRateLimiter;

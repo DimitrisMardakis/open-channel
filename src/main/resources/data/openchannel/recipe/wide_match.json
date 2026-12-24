@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "C": {
+      "item": "minecraft:copper_ingot"
+    },
+    "U": {
+      "item": "minecraft:repeater"
+    },
+    "K": {
+      "item": "openchannel:patch_cable"
+    }
+  },
+  "pattern": [
+    "ICI",
+    "CUC",
+    "IKI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:wide_match"
+  }
+}

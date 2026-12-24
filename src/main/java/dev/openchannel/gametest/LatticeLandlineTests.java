@@ -156,21 +156,26 @@ public final class LatticeLandlineTests {
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)
-    public static void anOldLandlineRunStopsAtItsOldCap(GameTestHelper helper) {
+    public static void aLandlineRunStopsAtAHundredBlocks(GameTestHelper helper) {
         BlockPos foot = new BlockPos(0, 1, 0);
         tower(helper, foot, 2, LatticeCable.HARDLINE);
         for (int y = 1; y <= 31; y++) {
-            helper.setBlock(new BlockPos(1, y, 0), ModBlocks.HARDLINE_LANDLINE.get());
+            for (BlockPos column : new BlockPos[]{new BlockPos(1, y, 0), new BlockPos(2, y, 1), new BlockPos(1, y, 2)}) {
+                helper.setBlock(column, ModBlocks.HARDLINE_LANDLINE.get());
+            }
         }
-        helper.setBlock(new BlockPos(2, 31, 0), ModBlocks.HARDLINE_LANDLINE.get());
-        BlockPos rack = new BlockPos(2, 31, 1);
-        Checks.mainframe(helper, new BlockPos(2, 31, 2));
+        for (BlockPos corner : new BlockPos[]{new BlockPos(2, 31, 0), new BlockPos(2, 1, 2), new BlockPos(0, 31, 2)}) {
+            helper.setBlock(corner, ModBlocks.HARDLINE_LANDLINE.get());
+        }
+        for (int y = 31; y >= 28; y--) helper.setBlock(new BlockPos(0, y, 1), ModBlocks.HARDLINE_LANDLINE.get());
+        BlockPos rack = new BlockPos(0, 27, 1);
+        Checks.mainframe(helper, new BlockPos(0, 26, 1));
         Checks.landlineRack(helper, rack);
 
         helper.runAfterDelay(10, () -> {
             Antenna.Cabled wired = base(helper, foot).cabled();
             check(helper, wired != null && wired.runBlocks() == Antenna.Cabled.MOST_RUN_BLOCKS,
-                    "thirty-two blocks of landline join the base: "
+                    "a hundred blocks of landline join the base: "
                             + (wired == null ? "none" : wired.runBlocks()));
             check(helper, wired != null && wired.cable() == Feeder.HARDLINE
                     && wired.lossDb() == Feeder.HARDLINE.lossDb(Antenna.Cabled.MOST_RUN_BLOCKS),
@@ -179,13 +184,13 @@ public final class LatticeLandlineTests {
             check(helper, antenna != null && antenna.cabled() != null, "and the store has it on the site");
 
             helper.setBlock(rack, ModBlocks.HARDLINE_LANDLINE.get());
-            BlockPos moved = new BlockPos(2, 29, 1);
+            BlockPos moved = new BlockPos(0, 25, 1);
             Checks.mainframe(helper, moved);
-            Checks.landlineRack(helper, new BlockPos(2, 30, 1));
+            Checks.landlineRack(helper, new BlockPos(0, 26, 1));
             UUID movedSite = MainframeBlock.siteIdAt(helper.getLevel().dimension(), helper.absolutePos(moved));
             helper.runAfterDelay(10, () -> {
                 check(helper, base(helper, foot).cabled() == null,
-                        "one more block past thirty-two and the base is off the site");
+                        "one more block past a hundred and the base is off the site");
                 Antenna lone = standingAt(helper, foot);
                 check(helper, lone != null && lone.cabled() == null, "the tower remains, not on the site");
                 check(helper, AntennaStore.of(helper.getLevel()).wiredTo(movedSite) == 0,

@@ -29,8 +29,12 @@ public class SurgeProtectionBlock extends Block {
     private static final VoxelShape POST = Shapes.or(SLAB, Block.box(4.8, 3.4, 4.8, 11.2, 4.2, 11.2),
             Block.box(5.3, 4.2, 5.3, 10.7, 14.8, 10.7));
     private static final VoxelShape CABINET = Shapes.or(SLAB, Block.box(3.6, 3.4, 3.6, 12.4, 13.8, 12.4));
-    private static final VoxelShape GAP_X = Shapes.or(SLAB, Block.box(2.8, 3.4, 6.4, 13.2, 12.4, 9.6));
-    private static final VoxelShape GAP_Z = Shapes.or(SLAB, Block.box(6.4, 3.4, 2.8, 9.6, 12.4, 13.2));
+    private static final VoxelShape GAP_X = Shapes.or(SLAB, Block.box(3.3, 3.4, 6.4, 12.7, 12.4, 9.6));
+    private static final VoxelShape GAP_Z = Shapes.or(SLAB, Block.box(6.4, 3.4, 3.3, 9.6, 12.4, 12.7));
+
+    private static final VoxelShape CABINET_FOR_CABLES = Shapes.or(SLAB, Block.box(4, 3.4, 4, 12, 13.8, 12));
+    private static final VoxelShape GAP_X_FOR_CABLES = Shapes.or(SLAB, Block.box(4, 3.4, 6.4, 12, 12.4, 9.6));
+    private static final VoxelShape GAP_Z_FOR_CABLES = Shapes.or(SLAB, Block.box(6.4, 3.4, 4, 9.6, 12.4, 12));
 
     public SurgeProtectionBlock(Properties properties) {
         super(properties);
@@ -93,6 +97,14 @@ public class SurgeProtectionBlock extends Block {
             case POST -> POST;
             case CABINET -> CABINET;
             case GAP -> gapAlongX(state) ? GAP_X : GAP_Z;
+        };
+    }
+
+    public static VoxelShape cableShape(BlockState state) {
+        return switch (state.getValue(STYLE)) {
+            case POST -> POST;
+            case CABINET -> CABINET_FOR_CABLES;
+            case GAP -> gapAlongX(state) ? GAP_X_FOR_CABLES : GAP_Z_FOR_CABLES;
         };
     }
 

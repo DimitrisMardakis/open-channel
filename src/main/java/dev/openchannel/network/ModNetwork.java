@@ -7,7 +7,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 public final class ModNetwork {
-    private static final String PROTOCOL_VERSION = "33";
+    private static final String PROTOCOL_VERSION = "35";
 
     private ModNetwork() {}
 
@@ -36,6 +36,8 @@ public final class ModNetwork {
                         RadioPayloads.NextPreset::handle)
                 .playToServer(RadioPayloads.SetPower.TYPE, RadioPayloads.SetPower.STREAM_CODEC,
                         RadioPayloads.SetPower::handle)
+                .playToServer(RadioPayloads.UseControl.TYPE, RadioPayloads.UseControl.STREAM_CODEC,
+                        RadioPayloads.UseControl::handle)
                 .playToServer(RadioPayloads.SetCode.TYPE, RadioPayloads.SetCode.STREAM_CODEC, RadioPayloads.SetCode::handle)
                 .playToServer(RadioPayloads.AskCode.TYPE, RadioPayloads.AskCode.STREAM_CODEC, RadioPayloads.AskCode::handle)
                 .playToServer(RadioPayloads.UseRsaKey.TYPE, RadioPayloads.UseRsaKey.STREAM_CODEC,
@@ -74,6 +76,7 @@ public final class ModNetwork {
                 .playToClient(SignalFilterPayload.TYPE, SignalFilterPayload.STREAM_CODEC, SignalFilterPayload::handle)
                 .playToClient(LampPayload.TYPE, LampPayload.STREAM_CODEC, LampPayload::handle)
                 .playToServer(ControlPayload.TYPE, ControlPayload.STREAM_CODEC, ControlPayload::handle)
+                .playToServer(CableColourPayload.TYPE, CableColourPayload.STREAM_CODEC, CableColourPayload::handle)
                 .playToClient(ReadoutPayload.TYPE, ReadoutPayload.STREAM_CODEC, ReadoutPayload::handle)
                 .playToServer(LabelPayload.TYPE, LabelPayload.STREAM_CODEC, LabelPayload::handle);
     }

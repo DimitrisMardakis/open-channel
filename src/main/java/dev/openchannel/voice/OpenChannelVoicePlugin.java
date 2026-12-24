@@ -73,8 +73,12 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
             if (!isRadioChannel(event.getId())) return;
             SignalStrength.Frame quality = SignalStrength.nextFrame(event.getId());
             SignalPitch.Frame pitch = SignalPitch.nextFrame(event.getId());
+            float carried = RadioActivity.carriedVolume();
+            SignalStrength.Frame volume = SignalStrength.known(event.getId()) ? SignalStrength.nextVolume(event.getId())
+                    : new SignalStrength.Frame(carried, carried);
             RadioActivity.received(quality.end(), SignalStrength.spareDb(event.getId()));
             applyStatic(event, quality, pitch);
+            atVolume(event, volume);
         });
         registration.registerEvent(ClientReceiveSoundEvent.LocationalSound.class, event -> {
             if (!isSpeakerChannel(event.getId())) return;
@@ -82,10 +86,13 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
             SignalStrength.Frame quality = SignalStrength.nextFrame(event.getId());
             SignalPitch.Frame pitch = SignalPitch.nextFrame(event.getId());
             applyStatic(event, quality, pitch);
-            if (event.getRawAudio() != null) {
-                event.setRawAudio(RadioAudio.atVolume(event.getRawAudio(), volume.start(), volume.end()));
-            }
+            atVolume(event, volume);
         });
+    }
+
+    private static void atVolume(ClientReceiveSoundEvent event, SignalStrength.Frame volume) {
+        if (event.getRawAudio() == null) return;
+        event.setRawAudio(RadioAudio.atVolume(event.getRawAudio(), volume.start(), volume.end()));
     }
 
     private static void applyStatic(ClientReceiveSoundEvent event, SignalStrength.Frame quality,
@@ -147,7 +154,8 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                 if (connection == null || packet == null) continue;
                 api.sendStaticSoundPacketTo(connection, packet);
                 SignalSync.REPORTS.report(receiver.getKey(), channel, receiver.getValue(),
-                        plan.inEarSpareDb().getOrDefault(receiver.getKey(), 0f), now);
+                        plan.inEarSpareDb().getOrDefault(receiver.getKey(), 0f),
+                        plan.inEarVolume().getOrDefault(receiver.getKey(), 1f), now);
                 SignalSync.REPORTS.reportPitch(receiver.getKey(), channel,
                         plan.inEarPitch().getOrDefault(receiver.getKey(), 1f), now);
                 SignalSync.REPORTS.reportAudio(receiver.getKey(), channel,

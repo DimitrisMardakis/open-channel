@@ -79,10 +79,21 @@ public final class RadioCommands {
         if (lookup.radio().isEmpty()) return lookup.failure();
 
         RadioState radio = lookup.radio().get();
-        int slot = radio.presets().nextFrom(radio.storedFrequency());
+        RadioPresets presets = radio.presets();
+        int active = radio.activePreset();
+        boolean tunedHere = RadioPresets.isValidSlot(active) && presets.get(active).filter(radio.storedFrequency()::equals).isPresent();
+        int slot = tunedHere ? presets.nextAfter(active) : presets.nextFrom(radio.storedFrequency());
         if (slot < 0) return Result.NO_PRESETS;
-        radio.setFrequency(band.clamp(radio.presets().get(slot).orElseThrow()));
+        radio.setActivePreset(slot);
+        radio.setFrequency(band.clamp(presets.get(slot).orElseThrow()));
         return Result.OK;
+    }
+
+    public static Result useControl(Player player, RadioTarget target, int control, int steps) {
+        if (Math.abs((long) steps) > MAX_STEPS) return Result.INVALID;
+        ItemStack stack = findCarried(player, target.radioId());
+        if (stack.isEmpty()) return Result.RADIO_NOT_FOUND;
+        return HandheldFront.turn(stack, control, steps) ? Result.OK : Result.INVALID;
     }
 
     public static Result setCode(Player player, RadioTarget target, ScrambleCode code) {

@@ -168,7 +168,7 @@ public final class StationBroadcaster {
                     plan.inEarGarbled().contains(player), plan.inEarCode().getOrDefault(player, ScrambleCode.NONE),
                     plan.inEarInterceptors().getOrDefault(player, List.of())));
             SignalSync.REPORTS.report(player, inEar, heard.getValue(),
-                    plan.inEarSpareDb().getOrDefault(player, 0f), now);
+                    plan.inEarSpareDb().getOrDefault(player, 0f), plan.inEarVolume().getOrDefault(player, 1f), now);
             SignalSync.REPORTS.reportPitch(player, inEar, plan.inEarPitch().getOrDefault(player, 1f), now);
             SignalSync.REPORTS.reportAudio(player, inEar, plan.inEarAudio().getOrDefault(player, List.of()), now);
             SignalSync.REPORTS.reportFilter(player, inEar,

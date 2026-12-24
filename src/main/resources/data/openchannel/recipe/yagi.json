@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "C": {
+      "item": "minecraft:copper_ingot"
+    },
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "S": {
+      "item": "openchannel:test_cable_shielded"
+    }
+  },
+  "pattern": [
+    "CCC",
+    "III",
+    "CSC"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:yagi"
+  }
+}

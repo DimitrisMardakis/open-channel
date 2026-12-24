@@ -2,7 +2,6 @@ package dev.openchannel.client;
 
 import dev.openchannel.OpenChannel;
 import dev.openchannel.rack.Control;
-import dev.openchannel.rack.WheelLink;
 import net.minecraft.resources.ResourceLocation;
 import software.bernie.geckolib.animation.AnimationState;
 import software.bernie.geckolib.model.GeoModel;

@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "s": {
+      "item": "minecraft:spyglass"
+    },
+    "M": {
+      "item": "minecraft:map"
+    },
+    "O": {
+      "item": "minecraft:compass"
+    },
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "t": {
+      "item": "minecraft:cartography_table"
+    }
+  },
+  "pattern": [
+    "sMO",
+    "ItI",
+    "I I"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:drafting_table"
+  }
+}

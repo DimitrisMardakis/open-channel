@@ -103,7 +103,8 @@ public final class LatticeTower {
     private static boolean cutAntennaBeside(LevelReader level, BlockPos lattice) {
         for (Direction side : Direction.Plane.HORIZONTAL) {
             BlockState state = level.getBlockState(lattice.relative(side));
-            if (CollinearBlock.hangsOn(state, side) || YagiBlock.hangsOn(state, side)) return true;
+            if (CollinearBlock.hangsOn(state, side) || YagiBlock.hangsOn(state, side)
+                    || LogPeriodicBlock.hangsOn(state, side)) return true;
         }
         return false;
     }

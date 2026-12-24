@@ -53,13 +53,17 @@ public abstract class SideAntennaBlock extends Block {
     @Override
     protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moving) {
         super.onPlace(state, level, pos, old, moving);
-        LatticeTower.towerChangedAt(level, mastOf(state, pos));
+        LatticeTower.towerChangedAt(level, towerOf(state, pos));
     }
 
     @Override
     protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState now, boolean moving) {
         super.onRemove(state, level, pos, now, moving);
-        if (!now.is(this)) LatticeTower.towerChangedAt(level, mastOf(state, pos));
+        if (!now.is(this)) LatticeTower.towerChangedAt(level, towerOf(state, pos));
+    }
+
+    protected BlockPos towerOf(BlockState state, BlockPos pos) {
+        return mastOf(state, pos);
     }
 
     @Override

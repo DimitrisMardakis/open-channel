@@ -1,3 +1,22 @@
 {
-  "parent": "openchannel:block/collinear_item"
+  "parent": "openchannel:block/collinear_item",
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        4.74,
+        -0.47,
+        0
+      ],
+      "scale": [
+        0.87,
+        0.87,
+        0.87
+      ]
+    }
+  }
 }

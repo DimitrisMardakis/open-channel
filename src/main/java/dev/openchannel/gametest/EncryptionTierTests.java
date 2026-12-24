@@ -6,7 +6,6 @@ import dev.openchannel.block.RadioBlockEntity;
 import dev.openchannel.block.MainframeBlockEntity;
 import dev.openchannel.draft.DraftLive;
 import dev.openchannel.draft.DraftPayloads;
-import dev.openchannel.draft.DraftPin;
 import dev.openchannel.rack.ModuleSize;
 import dev.openchannel.rack.circuit.AudioStep;
 import dev.openchannel.rack.modules.Rsa;
@@ -28,7 +27,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
@@ -228,6 +226,46 @@ public final class EncryptionTierTests {
         check(helper, source.equals(Interceptor.crackedCode(helper.getLevel().getServer(), rack.moduleAt(0))),
                 "it reaches the source code after enough attempts");
         helper.succeed();
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void theInterceptorShowsHowFarItIs(GameTestHelper helper) {
+        BlockPos cabinet = new BlockPos(1, 1, 1);
+        Checks.mainframe(helper, cabinet);
+        helper.setBlock(cabinet.above(), ModBlocks.EQUIPMENT_RACK.get());
+        RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(cabinet.above());
+        rack.insert(2, new ItemStack(ModItems.INTERCEPTOR.get()));
+        helper.runAfterDelay(10, () -> {
+            interceptorShows(helper, rack, 0, 0, "NO SIGNAL");
+            ScrambleCode source = ScrambleCode.scrambler(7);
+            Interceptor.step(rack, 2, source);
+            interceptorShows(helper, rack, 0, Interceptor.SEARCHING, "SEARCHING 0%");
+            for (int i = 0; i < 66; i++) Interceptor.step(rack, 2, source);
+            interceptorShows(helper, rack, 4, Interceptor.SEARCHING, "SEARCHING 42%");
+            for (int i = 0; i < 89; i++) Interceptor.step(rack, 2, source);
+            interceptorShows(helper, rack, 9, Interceptor.SEARCHING, "SEARCHING 99%");
+            for (int i = 0; i < 2; i++) Interceptor.step(rack, 2, source);
+            interceptorShows(helper, rack, Interceptor.PROGRESS_LAMPS, Interceptor.OPEN, "OPEN");
+            for (int i = 0; i < 9; i++) Interceptor.step(rack, 2, ScrambleCode.rsa(UUID.randomUUID()));
+            interceptorShows(helper, rack, 0, Interceptor.SEARCHING, "RSA");
+            helper.succeed();
+        });
+    }
+
+    private static void interceptorShows(GameTestHelper helper, RackBlockEntity rack, int lit, int state, String text) {
+        rack.refreshPanels();
+        int status = rack.statusOf(2);
+        ItemStack stack = rack.moduleAt(2);
+        var lamps = ModItems.INTERCEPTOR.get().behaviour().lamps();
+        long amber = lamps.stream().filter(lamp -> lamp.name().startsWith("Progress") && lamp.lit(stack, status)).count();
+        check(helper, amber == lit && Interceptor.progressOf(status) == lit, text + " lights " + lit + ": " + amber);
+        for (int i = 0; i < Interceptor.PROGRESS_LAMPS; i++) {
+            check(helper, lamps.get(i).lit(stack, status) == i < lit, text + " fills from the left: " + (i + 1));
+        }
+        check(helper, dev.openchannel.rack.Lamp.working(status)
+                && (status & (Interceptor.OPEN | Interceptor.SEARCHING)) == state, text + " state lamp: " + status);
+        check(helper, rack.readoutOf(2).getFirst().getString().equals(text), "the paper says " + rack.readoutOf(2));
+        for (int bay : new int[]{0, 3}) check(helper, rack.statusOf(bay) == 0, "bay " + bay + " stays dark");
     }
 
     @GameTest(template = "empty")

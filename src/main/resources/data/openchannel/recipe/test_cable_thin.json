@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "k": {
+      "item": "minecraft:dried_kelp"
+    },
+    "C": {
+      "item": "minecraft:copper_ingot"
+    }
+  },
+  "pattern": [
+    "kkk",
+    "CCC",
+    "kkk"
+  ],
+  "result": {
+    "count": 16,
+    "id": "openchannel:test_cable_thin"
+  }
+}

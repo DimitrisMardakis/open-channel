@@ -41,8 +41,9 @@ public final class StationRenderer implements BlockEntityRenderer<StationBlockEn
     private static final int WIDE = 148, TALL = 78, ROW = 11;
     private static final float UNIT = 0.08f;
     private static final float LARGEST_TITLE = 1.8f;
-    private static final double FARTHEST_OUTLINE = 32;
+    static final double FARTHEST_OUTLINE = 32;
     private static final String MORE = "...";
+    private static final long SCROLL_STEP_MILLIS = 200, SCROLL_REST_MILLIS = 1500;
     private static final String KEY = "message.openchannel.station_panel_";
     private static final double[][] SIDE = {{0, 0}, {StationFront.LOW, 0}, {StationFront.TALL, StationFront.RUN},
             {StationFront.TALL, StationFront.WIDE}, {0, StationFront.WIDE}};
@@ -50,17 +51,23 @@ public final class StationRenderer implements BlockEntityRenderer<StationBlockEn
     public StationRenderer(BlockEntityRendererProvider.Context context) {}
 
     @Override
+    public boolean shouldRender(StationBlockEntity station, Vec3 camera) {
+        return true;
+    }
+
+    @Override
     public void render(StationBlockEntity station, float partialTick, PoseStack pose, MultiBufferSource buffers, int light,
                        int overlay) {
         BlockPos at = station.getBlockPos();
         Direction facing = station.facing();
+        buffers = PartBuffers.over(buffers);
         StationPanel panel = station.panel();
-        boolean on = station.isOn();
+        boolean on = station.isOn(), close = ControlRenderer.close(pose);
         int screen = 0, name = 0;
         for (int i = 0; i < StationFront.CONTROLS.size(); i++) {
             Control control = StationFront.CONTROLS.get(i);
             if (control == StationFront.NAME) name = i;
-            if (control.kind() == Control.Kind.SLOT) continue;
+            if (control.kind() == Control.Kind.SLOT || !close && ControlRenderer.small(control)) continue;
             pose.pushPose();
             moveTo(pose, at, facing, StationFront.faceOf(i), control.u(), control.v(), control.size());
             if (control == StationFront.SCREEN) {
@@ -79,7 +86,7 @@ public final class StationRenderer implements BlockEntityRenderer<StationBlockEn
             PanelRenderer.lamp(on && panel != null && lamp.lit().test(panel) ? lamp.color() : null, pose, buffers, light, partialTick);
             pose.popPose();
         }
-        SocketRenderer.render(at, RackFace.socketSide(facing), StationFront.PORT_U, StationFront.PORT_V, Port.Type.OUT, pose,
+        if (close) SocketRenderer.render(at, RackFace.socketSide(facing), StationFront.PORT_U, StationFront.PORT_V, Port.Type.OUT, pose,
                 buffers, light, partialTick);
         if (!PanelRenderer.near(at)) return;
         writeName(station, name, facing, pose, buffers);
@@ -93,9 +100,9 @@ public final class StationRenderer implements BlockEntityRenderer<StationBlockEn
         Page page = new Page(Minecraft.getInstance().font, pose, buffers);
         if (typing != null) page.link(typing);
         else switch (station.marked().isEmpty() ? station.page() : StationPanel.TRACKS) {
-            case StationPanel.TRACKS -> page.tracks(panel, station.marked());
+            case StationPanel.TRACKS -> page.tracks(panel, station.marked(), station.titleShownMillis());
             case StationPanel.FREQUENCIES -> page.frequencies(panel);
-            default -> page.playing(panel, station.positionNow());
+            default -> page.playing(panel, station.positionNow(), station.titleShownMillis());
         }
         pose.popPose();
     }
@@ -153,7 +160,7 @@ public final class StationRenderer implements BlockEntityRenderer<StationBlockEn
         return RackFace.point(at, facing, u, 16 - side[0], -side[1] * RackFace.PIXEL);
     }
 
-    private static void line(VertexConsumer lines, PoseStack.Pose pose, Vec3 from, Vec3 to) {
+    static void line(VertexConsumer lines, PoseStack.Pose pose, Vec3 from, Vec3 to) {
         Vec3 along = to.subtract(from).normalize();
         for (Vec3 end : List.of(from, to)) {
             lines.addVertex(pose, (float) end.x, (float) end.y, (float) end.z).setColor(0f, 0f, 0f, 0.4f)
@@ -162,7 +169,7 @@ public final class StationRenderer implements BlockEntityRenderer<StationBlockEn
     }
 
     private record Page(Font font, PoseStack pose, MultiBufferSource buffers) {
-        private void playing(StationPanel panel, long position) {
+        private void playing(StationPanel panel, long position, long shown) {
             StationView view = panel.view();
             boolean wrong = panel.problem() != null;
             int y = wrapped(panel.state(), 0, 0, WIDE, wrong ? 2 : 1, wrong ? RED : INK);
@@ -172,7 +179,7 @@ public final class StationRenderer implements BlockEntityRenderer<StationBlockEn
             pose.pushPose();
             pose.translate(0, y + (42 - y - 7 * size) / 2, 0);
             pose.scale(size, size, size);
-            text(fitted(title, WIDE), 0, 0, INK);
+            text(scrolled(title, WIDE, shown), 0, 0, INK);
             pose.popPose();
             if (view.lengthMillis() == StationView.LIVE) {
                 text(Component.translatable("screen.openchannel.station_live").getString(), 0, 50, INK);
@@ -195,7 +202,7 @@ public final class StationRenderer implements BlockEntityRenderer<StationBlockEn
             }).getString();
         }
 
-        private void tracks(StationPanel panel, String marked) {
+        private void tracks(StationPanel panel, String marked, long shown) {
             List<String> entries = panel.entries();
             if (entries.isEmpty()) {
                 wrapped(Component.translatable(KEY + "empty"), 0, 0, WIDE, 3, INK);
@@ -210,7 +217,8 @@ public final class StationRenderer implements BlockEntityRenderer<StationBlockEn
                 if (chosen) box(0, y, WIDE, y + ROW, INK);
                 int color = chosen ? PAPER_INK : INK;
                 if (entry.equals(panel.view().source())) box(3, y + 3, 7, y + 8, color);
-                text(fitted(panel.title(entry), WIDE - 14), 11, y + 2, color);
+                String title = panel.title(entry);
+                text(chosen ? scrolled(title, WIDE - 14, shown) : fitted(title, WIDE - 14), 11, y + 2, color);
             }
         }
 
@@ -256,6 +264,15 @@ public final class StationRenderer implements BlockEntityRenderer<StationBlockEn
 
         private String fitted(String text, int room) {
             return font.width(text) <= room ? text : font.plainSubstrByWidth(text, room - font.width(MORE)) + MORE;
+        }
+
+        private String scrolled(String text, int room, long shown) {
+            if (font.width(text) <= room) return text;
+            int last = text.length() - font.plainSubstrByWidth(text, room, true).length();
+            int steps = text.codePointCount(0, last);
+            long now = shown % (2 * SCROLL_REST_MILLIS + steps * SCROLL_STEP_MILLIS);
+            int step = Math.clamp((now - SCROLL_REST_MILLIS) / SCROLL_STEP_MILLIS, 0, steps);
+            return font.plainSubstrByWidth(text.substring(text.offsetByCodePoints(0, step)), room);
         }
 
         private void right(String text, float y, int color) {

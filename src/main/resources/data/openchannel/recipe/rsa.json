@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "D": {
+      "item": "minecraft:diamond"
+    },
+    "e": {
+      "item": "minecraft:ender_pearl"
+    },
+    "2": {
+      "item": "openchannel:cipher"
+    },
+    "K": {
+      "item": "openchannel:patch_cable"
+    }
+  },
+  "pattern": [
+    "IDI",
+    "e2e",
+    "IKI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:rsa"
+  }
+}

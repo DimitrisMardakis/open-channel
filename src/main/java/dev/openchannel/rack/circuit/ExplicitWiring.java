@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.world.item.DyeColor;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -24,6 +25,7 @@ public final class ExplicitWiring implements SiteWiring {
     private static final String TAG_STATION = "station";
     private static final String TAG_COAX = "coax";
     private static final String TAG_OVER = "over";
+    private static final String TAG_COLOUR = "colour";
 
     private ExplicitWiring() {}
 
@@ -51,7 +53,8 @@ public final class ExplicitWiring implements SiteWiring {
             CompoundTag one = (CompoundTag) raw;
             out.add(Wire.coax(readEnd(one.getCompound(TAG_FROM)), readEnd(one.getCompound(TAG_TO)),
                     Feeder.byId(one.getString(TAG_COAX)))
-                    .over(Arrays.stream(one.getLongArray(TAG_OVER)).mapToObj(BlockPos::of).toList()));
+                    .over(Arrays.stream(one.getLongArray(TAG_OVER)).mapToObj(BlockPos::of).toList())
+                    .coloured(DyeColor.byName(one.getString(TAG_COLOUR), null)));
         }
         return out;
     }
@@ -66,6 +69,7 @@ public final class ExplicitWiring implements SiteWiring {
             one.put(TAG_TO, writeEnd(wire.to()));
             if (wire.isCoax()) one.putString(TAG_COAX, wire.coax().id());
             if (!wire.over().isEmpty()) one.putLongArray(TAG_OVER, wire.over().stream().map(BlockPos::asLong).toList());
+            if (wire.colour() != null) one.putString(TAG_COLOUR, wire.colour().getName());
             list.add(one);
         }
         tag.put(TAG_WIRES, list);

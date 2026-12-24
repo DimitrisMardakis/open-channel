@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "G": {
+      "item": "minecraft:gold_ingot"
+    },
+    "E": {
+      "item": "minecraft:ender_eye"
+    },
+    "P": {
+      "item": "minecraft:comparator"
+    },
+    "3": {
+      "item": "openchannel:receiver"
+    },
+    "D": {
+      "item": "minecraft:diamond"
+    }
+  },
+  "pattern": [
+    "GEG",
+    "P3P",
+    "GDG"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:interceptor"
+  }
+}

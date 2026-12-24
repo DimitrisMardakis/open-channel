@@ -13,7 +13,6 @@ import dev.openchannel.signal.BlockSource;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.LinkLosses;
 import dev.openchannel.signal.MastLosses;
-import dev.openchannel.signal.PathLosses;
 import dev.openchannel.signal.Relay;
 import dev.openchannel.signal.PathLossCache;
 import dev.openchannel.signal.SignalModel;
@@ -51,7 +50,13 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class RadioNetwork {
     public record RadioDevice(UUID id, @Nullable UUID holder, ResourceKey<Level> dimension, Vec3 position,
                               Frequency frequency, boolean transmits, boolean receives, double gainDb, Vec3 velocity,
-                              ScrambleCode code) {
+                              ScrambleCode code, float volume) {
+        public RadioDevice(UUID id, @Nullable UUID holder, ResourceKey<Level> dimension, Vec3 position,
+                           Frequency frequency, boolean transmits, boolean receives, double gainDb, Vec3 velocity,
+                           ScrambleCode code) {
+            this(id, holder, dimension, position, frequency, transmits, receives, gainDb, velocity, code, 1f);
+        }
+
         public RadioDevice(UUID id, @Nullable UUID holder, ResourceKey<Level> dimension, Vec3 position,
                            Frequency frequency, boolean transmits, boolean receives, double gainDb, Vec3 velocity) {
             this(id, holder, dimension, position, frequency, transmits, receives, gainDb, velocity, ScrambleCode.NONE);
@@ -69,12 +74,12 @@ public final class RadioNetwork {
 
         public RadioDevice at(Vec3 position) {
             return new RadioDevice(id, holder, dimension, position, frequency, transmits, receives, gainDb, velocity,
-                    code);
+                    code, volume);
         }
 
         public RadioDevice withCode(ScrambleCode code) {
             return new RadioDevice(id, holder, dimension, position, frequency, transmits, receives, gainDb, velocity,
-                    code);
+                    code, volume);
         }
 
         public double gainDb() {
@@ -106,6 +111,9 @@ public final class RadioNetwork {
 
         public static Link better(Link a, Link b) {
             if (a.garbled() != b.garbled()) return a.garbled() ? b : a;
+            float loud = a.receiver().volume(), other = b.receiver().volume();
+            if (loud <= 0 != other <= 0) return loud <= 0 ? b : a;
+            if (a.quality() == b.quality()) return loud >= other ? a : b;
             return a.quality() >= b.quality() ? a : b;
         }
 
@@ -447,7 +455,8 @@ public final class RadioNetwork {
             devices.add(new RadioDevice(id, player.getUUID(), level.dimension(), eye,
                     band.clamp(HandheldRadioItem.storedFrequency(stack)), true, true, 0.0, velocity,
                     server == null ? ScrambleCode.NONE
-                            : ScrambleSeal.of(server).open(stack.get(ModDataComponents.SCRAMBLER_CODE.get()))));
+                            : ScrambleSeal.of(server).open(stack.get(ModDataComponents.SCRAMBLER_CODE.get())),
+                    CarriedRadio.volume(stack)));
         });
         return devices;
     }

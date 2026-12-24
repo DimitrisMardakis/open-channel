@@ -1,0 +1,26 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "N": {
+      "item": "minecraft:note_block"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    },
+    "U": {
+      "item": "minecraft:repeater"
+    }
+  },
+  "pattern": [
+    "INI",
+    "RUR"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:robot_voice"
+  }
+}

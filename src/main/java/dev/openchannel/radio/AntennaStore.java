@@ -1,6 +1,6 @@
 package dev.openchannel.radio;
 
-import dev.openchannel.signal.CutAntenna;
+import dev.openchannel.signal.Covers;
 import dev.openchannel.block.PanelAim;
 import dev.openchannel.block.AntennaMast;
 import dev.openchannel.OpenChannel;
@@ -299,15 +299,15 @@ public final class AntennaStore extends SavedData {
         public boolean outsideAntenna(@Nullable Frequency frequency) {
             if (!AntennaMatching.fmBroadcast(frequency) || !hasTopElement() || fmDipole) return false;
             for (AntennaMast.MountedPanel panel : panels) {
-                if (panel.yagi() == null || panel.yagi().carries(frequency)) return false;
+                if (panel.carries(frequency)) return false;
             }
             return collinear == null || !collinear.carries(frequency);
         }
 
         @Nullable
-        public CutAntenna onlyCut() {
+        public Covers onlyCut() {
             if (fmDipole || panels.size() + (collinear == null ? 0 : 1) != 1) return null;
-            return collinear != null ? collinear : panels.getFirst().yagi();
+            return collinear != null ? collinear : panels.getFirst().beam();
         }
     }
 
@@ -493,7 +493,7 @@ public final class AntennaStore extends SavedData {
         List<Antenna.Panel> out = new ArrayList<>(entry.panels().size());
         for (AntennaMast.MountedPanel panel : entry.panels()) {
             out.add(Antenna.Panel.of(north, up, PanelAim.bearingOf(panel), PanelAim.tiltOf(panel))
-                    .withYagi(panel.yagi()));
+                    .withBeam(panel.beam()));
         }
         return out;
     }
@@ -588,23 +588,6 @@ public final class AntennaStore extends SavedData {
         }
         return leftOff(seats, id -> capacityOf(level, id))
                 .contains(entry.id());
-    }
-
-    @Nullable
-    public BlockPos nearestTo(ServerLevel level, Vec3 where, double within) {
-        BlockAnchor anchor = BlockAnchors.current();
-        BlockPos best = null;
-        double bestSquared = within * within;
-        for (Entry entry : byPos.values()) {
-            Vec3 foot = anchor.worldPosition(level, entry.at());
-            if (foot == null) continue;
-            double apart = foot.distanceToSqr(where);
-            if (apart <= bestSquared) {
-                bestSquared = apart;
-                best = entry.at();
-            }
-        }
-        return best;
     }
 
     @Nullable

@@ -28,6 +28,7 @@ import dev.openchannel.rack.circuit.ExplicitWiring;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.circuit.Wire;
 import dev.openchannel.registry.ModBlocks;
+import it.unimi.dsi.fastutil.HashCommon;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -43,7 +44,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.client.model.data.ModelData;
+import net.neoforged.neoforge.client.model.data.ModelProperty;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -63,6 +67,7 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 
 public class RackBlockEntity extends BlockEntity implements ACDevice {
+    public static final ModelProperty<List<Item>> FITTED = new ModelProperty<>();
     private static final double POWER_FACTOR = 0.9;
     private static final int REGROUP_TICKS = 20;
     private static final int PRESSED = 1;
@@ -97,7 +102,7 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
     }
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, RackBlockEntity rack) {
-        if (rack.group == null || level.getGameTime() % REGROUP_TICKS == 0) {
+        if (rack.group == null || Math.floorMod(level.getGameTime() + HashCommon.mix(pos.asLong()), REGROUP_TICKS) == 0) {
             rack.group = RackGroup.around(level, pos);
             rack.remember();
             rack.runTests();
@@ -487,6 +492,7 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         power.load(tag);
+        List<Item> before = fitted();
         Arrays.fill(modules, ItemStack.EMPTY);
         for (Tag raw : tag.getList(TAG_MODULES, Tag.TAG_COMPOUND)) {
             CompoundTag entry = (CompoundTag) raw;
@@ -494,12 +500,25 @@ public class RackBlockEntity extends BlockEntity implements ACDevice {
             if (bay < 0 || bay >= RackBays.COUNT) continue;
             modules[bay] = ItemStack.parseOptional(registries, entry.getCompound(TAG_ITEM));
         }
+        if (level != null && level.isClientSide && !fitted().equals(before)) {
+            requestModelDataUpdate();
+            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_IMMEDIATE);
+        }
         clientWires = tag.contains(TAG_CLIENT_WIRES)
                 ? ExplicitWiring.read(tag.getCompound(TAG_CLIENT_WIRES))
                 : List.of();
         if (tag.contains(TAG_LAMPS)) lamps = tag.getInt(TAG_LAMPS);
         if (tag.contains(TAG_READOUTS)) loadReadouts(tag.getCompound(TAG_READOUTS), registries);
         CableEnds.changed(this);
+    }
+
+    private List<Item> fitted() {
+        return Arrays.stream(modules).map(ItemStack::getItem).toList();
+    }
+
+    @Override
+    public ModelData getModelData() {
+        return ModelData.builder().with(FITTED, fitted()).build();
     }
 
     private void loadReadouts(CompoundTag saved, HolderLookup.Provider registries) {

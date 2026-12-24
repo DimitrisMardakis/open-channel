@@ -9,7 +9,6 @@ import dev.openchannel.signal.Feeder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -115,6 +114,14 @@ public final class ModBlocks {
                     .sound(SoundType.METAL)
                     .noOcclusion());
 
+    public static final DeferredBlock<LogPeriodicBlock> LOG_PERIODIC = BLOCKS.registerBlock("log_periodic",
+            LogPeriodicBlock::new,
+            BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_BLACK)
+                    .strength(1.0f)
+                    .sound(SoundType.METAL)
+                    .noOcclusion());
+
     public static final DeferredBlock<PanelBlock> SECTOR_PANEL = BLOCKS.registerBlock("sector_panel",
             PanelBlock::new,
             BlockBehaviour.Properties.of()
@@ -200,6 +207,9 @@ public final class ModBlocks {
     public static final DeferredItem<StyledBlockItem> YAGI_ITEM = yagiItem("yagi", YagiSize.SHORT);
     public static final DeferredItem<StyledBlockItem> YAGI_LONG_ITEM = yagiItem("yagi_long", YagiSize.LONG);
 
+    public static final DeferredItem<BlockItem> LOG_PERIODIC_ITEM =
+            ITEMS.registerSimpleBlockItem("log_periodic", LOG_PERIODIC, new Item.Properties());
+
     public static final DeferredItem<BlockItem> SECTOR_PANEL_ITEM =
             ITEMS.registerSimpleBlockItem("sector_panel", SECTOR_PANEL, new Item.Properties());
 
@@ -218,9 +228,10 @@ public final class ModBlocks {
     public static final DeferredBlock<dev.openchannel.draft.DraftingTableBlock> DRAFTING_TABLE =
             BLOCKS.registerBlock("drafting_table", dev.openchannel.draft.DraftingTableBlock::new,
                     BlockBehaviour.Properties.of()
-                            .mapColor(MapColor.WOOD)
+                            .mapColor(MapColor.COLOR_GRAY)
                             .strength(2.0f)
-                            .sound(SoundType.WOOD)
+                            .sound(SoundType.METAL)
+                            .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK)
                             .noOcclusion());
 
     @SuppressWarnings("DataFlowIssue")

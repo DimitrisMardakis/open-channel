@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": [
+    {
+      "item": "openchannel:surge_protector"
+    },
+    {
+      "item": "openchannel:surge_protector_gap"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:surge_protector_cabinet"
+  }
+}

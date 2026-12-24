@@ -15,17 +15,26 @@ import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
 
 public final class RadioRenderer implements BlockEntityRenderer<RadioBlockEntity> {
     public RadioRenderer(BlockEntityRendererProvider.Context context) {}
+
+    @Override
+    public boolean shouldRender(RadioBlockEntity radio, Vec3 camera) {
+        return true;
+    }
 
     @Override
     public void render(RadioBlockEntity radio, float partialTick, PoseStack pose, MultiBufferSource buffers, int light,
                        int overlay) {
         BlockPos at = radio.getBlockPos();
         Direction facing = radio.getBlockState().getValue(RadioBlock.FACING);
+        boolean close = ControlRenderer.close(pose);
+        buffers = PartBuffers.over(buffers);
         for (int i = 0; i < RadioFront.CONTROLS.size(); i++) {
             Control control = RadioFront.CONTROLS.get(i);
+            if (!close && ControlRenderer.small(control)) continue;
             pose.pushPose();
             ControlRenderer.moveTo(pose, at, RadioFront.sideOf(radio, i), control.u(), control.v(), RadioFront.OUT,
                     control.size());

@@ -14,10 +14,18 @@ import dev.openchannel.signal.AntennaRole;
 import dev.openchannel.signal.Feeder;
 import dev.openchannel.signal.FmDipole;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -75,6 +83,47 @@ public final class LatticeAntennaTests {
             check(helper, antenna.id().equals(AntennaStore.of(helper.getLevel()).idAt(helper.absolutePos(FOOT))),
                     "the base position is the antenna position");
             helper.succeed();
+        });
+    }
+
+    private static boolean bracketsOnly(BlockState state, Direction... sides) {
+        java.util.List<Direction> wanted = java.util.List.of(sides);
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            if (state.getValue(TestLatticeBlock.bracket(side)) != wanted.contains(side)) return false;
+        }
+        return true;
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100)
+    public static void latticesSideBySideAreBoltedTogether(GameTestHelper helper) {
+        build(helper, FOOT, 3, LatticeCable.HARDLINE);
+        BlockPos in = FOOT.above(2), arm = in.east();
+        helper.runAfterDelay(2, () -> {
+            check(helper, bracketsOnly(helper.getBlockState(in)), "a lattice with only others above and below has no bracket");
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            BlockPos spot = helper.absolutePos(arm);
+            BlockState placed = ModBlocks.TEST_LATTICE.get().getStateForPlacement(new BlockPlaceContext(player,
+                    InteractionHand.MAIN_HAND, new ItemStack(ModBlocks.TEST_LATTICE_ITEM.get()),
+                    new BlockHitResult(Vec3.atCenterOf(spot), Direction.UP, spot, false)));
+            check(helper, placed != null && bracketsOnly(placed, Direction.WEST), "the new one has its half towards the tower: " + placed);
+            helper.setBlock(arm, placed);
+            check(helper, bracketsOnly(helper.getBlockState(in), Direction.EAST), "the tower gets the other half");
+            check(helper, helper.getBlockState(in).getValue(TestLatticeBlock.CABLE) == LatticeCable.HARDLINE, "and keeps its cable");
+            check(helper, bracketsOnly(helper.getBlockState(FOOT.above(3))) && bracketsOnly(helper.getBlockState(FOOT.above(1))),
+                    "the lattices above and below get none");
+            check(helper, bracketsOnly(placed.rotate(Rotation.CLOCKWISE_90), Direction.NORTH)
+                    && bracketsOnly(placed.mirror(Mirror.FRONT_BACK), Direction.EAST), "it turns and mirrors with the block");
+            check(helper, helper.getBlockState(in).getShape(helper.getLevel(), helper.absolutePos(in)).max(Direction.Axis.X) == 1,
+                    "the hitbox reaches the side of the block there");
+            helper.runAfterDelay(2, () -> {
+                Antenna antenna = standingAt(helper, FOOT);
+                check(helper, antenna != null && antenna.mastBlocks() == 3, "an arm doesn't change the tower");
+                helper.setBlock(arm, Blocks.STONE);
+                check(helper, bracketsOnly(helper.getBlockState(in)), "another block gets no bracket");
+                helper.setBlock(arm, Blocks.AIR);
+                check(helper, bracketsOnly(helper.getBlockState(in)), "and without the arm it is gone");
+                helper.succeed();
+            });
         });
     }
 

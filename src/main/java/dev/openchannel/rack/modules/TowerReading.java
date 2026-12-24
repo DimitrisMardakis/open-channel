@@ -1,6 +1,7 @@
 package dev.openchannel.rack.modules;
 
-import dev.openchannel.signal.CutAntenna;
+import dev.openchannel.signal.Covers;
+import dev.openchannel.signal.LogPeriodic;
 import dev.openchannel.signal.Yagi;
 import dev.openchannel.block.AntennaBaseBlockEntity;
 import dev.openchannel.block.PanelAim;
@@ -72,7 +73,7 @@ public record TowerReading(@Nullable BlockPos bound, @Nullable AntennaStore.Snap
         if (!powered) return Component.translatable(KEY + "no_power");
         if (leftOff) return Component.translatable(KEY + "left_off");
         if (dipole == FmDipole.OUTSIDE) {
-            CutAntenna only = tower.onlyCut();
+            Covers only = tower.onlyCut();
             return only == null ? Component.translatable(dipole.translationKey() + "_all")
                     : Component.translatable(dipole.translationKey(), only.lowest(), only.highest());
         }
@@ -111,12 +112,15 @@ public record TowerReading(@Nullable BlockPos bound, @Nullable AntennaStore.Snap
         int many = tower.panels().size();
         List<String> aims = tower.panels().stream().map(PanelAim::bearingOf).sorted().map(PanelBlock::degrees)
                 .distinct().map(bearing -> bearing + "\u00b0").toList();
-        long yagis = tower.panels().stream().filter(panel -> panel.yagi() != null).count();
-        if (yagis == 1 && many == 1) {
-            Yagi yagi = tower.panels().getFirst().yagi();
+        long yagis = tower.panels().stream().filter(panel -> panel.beam() instanceof Yagi).count();
+        long logs = tower.panels().stream().filter(panel -> panel.beam() instanceof LogPeriodic).count();
+        if (many == 1 && tower.panels().getFirst().beam() instanceof LogPeriodic log) {
+            return Component.translatable(KEY + "fm_log", aims.getFirst(), Integer.toString(log.fromMegahertz()));
+        }
+        if (many == 1 && tower.panels().getFirst().beam() instanceof Yagi yagi) {
             return Component.translatable(KEY + "fm_yagi", aims.getFirst(), yagi.lowest(), yagi.highest());
         }
-        String kind = yagis == 0 ? "panels" : yagis == many ? "yagis" : "mixed";
+        String kind = yagis + logs == 0 ? "panels" : yagis == many ? "yagis" : logs == many ? "logs" : "mixed";
         if (aims.size() > MOST_AIMS) return Component.translatable(KEY + "fm_many_" + kind, Integer.toString(many));
         return Component.translatable(KEY + (many == 1 ? "fm_panel" : "fm_" + kind),
                 aims.stream().collect(Collectors.joining(", ")), Integer.toString(many));

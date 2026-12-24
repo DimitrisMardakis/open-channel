@@ -387,6 +387,27 @@ public final class RackModuleStore extends SavedData {
         return false;
     }
 
+    @Nullable
+    public Wire findWire(Predicate<Wire> which) {
+        for (CompoundTag wires : siteWiring.values()) {
+            for (Wire wire : ExplicitWiring.read(wires)) if (which.test(wire)) return wire;
+        }
+        return null;
+    }
+
+    public boolean colourWire(Wire wire, @Nullable net.minecraft.world.item.DyeColor colour) {
+        if (wire.colour() == colour) return false;
+        for (UUID key : List.copyOf(siteWiring.keySet())) {
+            List<Wire> wires = new ArrayList<>(wiresOf(key));
+            int at = wires.indexOf(wire);
+            if (at < 0) continue;
+            wires.set(at, wire.coloured(colour));
+            setWiringOf(key, ExplicitWiring.write(wires));
+            return true;
+        }
+        return false;
+    }
+
     public int removeEverywhere(Predicate<Wire> which) {
         int removed = 0;
         for (UUID key : List.copyOf(siteWiring.keySet())) {

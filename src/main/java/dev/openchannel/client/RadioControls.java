@@ -3,7 +3,9 @@ package dev.openchannel.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.openchannel.item.HandheldRadioItem;
 import dev.openchannel.network.RadioPayloads;
+import dev.openchannel.radio.CarriedRadio;
 import dev.openchannel.radio.RadioTarget;
+import dev.openchannel.voice.RadioActivity;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -73,7 +75,9 @@ public final class RadioControls {
 
     private static void onClientTick() {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player == null || minecraft.screen != null) return;
+        if (minecraft.player == null) return;
+        RadioActivity.carrying(CarriedRadio.quietest(minecraft.player));
+        if (minecraft.screen != null) return;
 
         while (FREQUENCY_UP.consumeClick()) step(minecraft, 1);
         while (FREQUENCY_DOWN.consumeClick()) step(minecraft, -1);

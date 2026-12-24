@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "b": {
+      "item": "minecraft:iron_bars"
+    }
+  },
+  "pattern": [
+    "IbI",
+    "IbI",
+    "IbI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:equipment_rack"
+  }
+}

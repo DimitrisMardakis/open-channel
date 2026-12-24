@@ -1,5 +1,6 @@
 package dev.openchannel.cable;
 
+import dev.openchannel.block.SurgeProtectionBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
@@ -15,8 +16,9 @@ import java.util.List;
 public final class CableSpace {
     public static final int CELLS = 4;
     public static final double CELL = 1.0 / CELLS;
-    private static final int MARGIN = 4;
+    public static final int MARGIN = 4;
     private static final double SLACK = 0.01;
+    private static final double PUSHED_OUT = 0.03;
     private static final AABB WHOLE = new AABB(0, 0, 0, 1, 1, 1);
 
     private final int minX;
@@ -65,14 +67,18 @@ public final class CableSpace {
             for (int y = minY; y <= maxY; y++) {
                 for (int z = minZ; z <= maxZ; z++) {
                     BlockState state = level.getBlockState(at.set(x, y, z));
-                    VoxelShape shape = state.isAir() || state.getCollisionShape(level, at).isEmpty()
-                            ? Shapes.empty() : state.getShape(level, at);
+                    VoxelShape shape = shapeOf(level, at, state);
                     shapes[index++] = shape;
                     fingerprint = fingerprint * 31 + (shape.isEmpty() ? 0 : System.identityHashCode(shape));
                 }
             }
         }
         return new CableSpace(minX, minY, minZ, sizeX, sizeY, sizeZ, shapes, fingerprint);
+    }
+
+    private static VoxelShape shapeOf(BlockGetter level, BlockPos at, BlockState state) {
+        if (state.isAir() || state.getCollisionShape(level, at).isEmpty()) return Shapes.empty();
+        return state.getBlock() instanceof SurgeProtectionBlock ? SurgeProtectionBlock.cableShape(state) : state.getShape(level, at);
     }
 
     public long fingerprint() {
@@ -164,6 +170,38 @@ public final class CableSpace {
             if (!clear(from.lerp(to, i / (double) samples), half)) return false;
         }
         return true;
+    }
+
+    double slide(Direction.Axis axis, double x, double y, double z, double much, double along, double beside, double spare) {
+        if (much == 0) return 0;
+        boolean onX = axis == Direction.Axis.X, onY = axis == Direction.Axis.Y, onZ = axis == Direction.Axis.Z;
+        double halfX = onX ? along : beside, halfY = onY ? along : beside, halfZ = onZ ? along : beside;
+        double minX = x - halfX, maxX = x + halfX, minY = y - halfY, maxY = y + halfY, minZ = z - halfZ, maxZ = z + halfZ;
+        double back = Math.min(much, 0) - spare, on = Math.max(much, 0) + spare;
+        int fromX = Mth.floor(minX + (onX ? back : 0)) - this.minX, toX = Mth.floor(maxX + (onX ? on : 0)) - this.minX;
+        int fromY = Mth.floor(minY + (onY ? back : 0)) - this.minY, toY = Mth.floor(maxY + (onY ? on : 0)) - this.minY;
+        int fromZ = Mth.floor(minZ + (onZ ? back : 0)) - this.minZ, toZ = Mth.floor(maxZ + (onZ ? on : 0)) - this.minZ;
+        double left = much;
+        for (int blockX = Math.max(0, fromX); blockX <= Math.min(sizeX - 1, toX); blockX++) {
+            for (int blockY = Math.max(0, fromY); blockY <= Math.min(sizeY - 1, toY); blockY++) {
+                for (int blockZ = Math.max(0, fromZ); blockZ <= Math.min(sizeZ - 1, toZ); blockZ++) {
+                    int baseX = blockX + this.minX, baseY = blockY + this.minY, baseZ = blockZ + this.minZ;
+                    for (AABB box : boxesAt(index(blockX, blockY, blockZ))) {
+                        if (!onX && (box.minX + baseX >= maxX || box.maxX + baseX <= minX)) continue;
+                        if (!onY && (box.minY + baseY >= maxY || box.maxY + baseY <= minY)) continue;
+                        if (!onZ && (box.minZ + baseZ >= maxZ || box.maxZ + baseZ <= minZ)) continue;
+                        double gap = much > 0
+                                ? onX ? box.minX + baseX - maxX : onY ? box.minY + baseY - maxY : box.minZ + baseZ - maxZ
+                                : onX ? minX - box.maxX - baseX : onY ? minY - box.maxY - baseY : minZ - box.maxZ - baseZ;
+                        if (gap < -PUSHED_OUT) continue;
+                        double may = gap < 0 ? gap : Math.max(0, gap - spare);
+                        if (much > 0) left = Math.min(left, may);
+                        else left = Math.max(left, -may);
+                    }
+                }
+            }
+        }
+        return left;
     }
 
     private int index(int x, int y, int z) {

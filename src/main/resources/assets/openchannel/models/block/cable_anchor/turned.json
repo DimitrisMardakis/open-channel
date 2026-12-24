@@ -1,0 +1,11 @@
+{
+  "parent": "minecraft:block/block",
+  "loader": "neoforge:obj",
+  "model": "openchannel:models/block/cable_anchor/turned.obj",
+  "automatic_culling": false,
+  "emissive_ambient": false,
+  "textures": {
+    "0": "openchannel:block/cable_anchor",
+    "particle": "openchannel:block/cable_anchor_particle"
+  }
+}

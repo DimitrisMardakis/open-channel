@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "g": {
+      "item": "minecraft:glass_pane"
+    },
+    "C": {
+      "item": "minecraft:copper_ingot"
+    },
+    "Q": {
+      "item": "minecraft:quartz"
+    },
+    "S": {
+      "item": "openchannel:test_cable_shielded"
+    }
+  },
+  "pattern": [
+    "gCg",
+    "gQg",
+    "gSg"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:collinear"
+  }
+}

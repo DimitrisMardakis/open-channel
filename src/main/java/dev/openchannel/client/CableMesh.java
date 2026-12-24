@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 
 final class CableMesh {
     private static final float STRIP = 2f / 16f;
@@ -28,6 +29,16 @@ final class CableMesh {
     private record Quad(Corner a, Corner b, Corner c, Corner d, float normalX, float normalY, float normalZ) {}
 
     record Piece(List<Quad> quads) {
+        void glow(long section, VertexConsumer buffer, int color, UnaryOperator<Vec3> placed) {
+            Vec3 origin = Vec3.atLowerCornerOf(SectionPos.of(section).origin());
+            for (Quad quad : quads) {
+                for (Corner corner : List.of(quad.a, quad.b, quad.c, quad.d)) {
+                    Vec3 at = placed.apply(origin.add(corner.x, corner.y, corner.z));
+                    buffer.addVertex((float) at.x, (float) at.y, (float) at.z).setColor(color);
+                }
+            }
+        }
+
         void draw(AddSectionGeometryEvent.SectionRenderingContext context, TextureAtlasSprite sprite) {
             VertexConsumer buffer = context.getOrCreateChunkBuffer(RenderType.solid());
             BlockAndTintGetter region = context.getRegion();

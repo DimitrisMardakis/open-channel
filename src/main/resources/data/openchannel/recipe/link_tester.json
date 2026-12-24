@@ -1,0 +1,33 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "A": {
+      "item": "minecraft:amethyst_shard"
+    },
+    "s": {
+      "item": "minecraft:spyglass"
+    },
+    "P": {
+      "item": "minecraft:comparator"
+    },
+    "O": {
+      "item": "minecraft:compass"
+    },
+    "K": {
+      "item": "openchannel:patch_cable"
+    }
+  },
+  "pattern": [
+    "IAI",
+    "sPO",
+    "IKI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:link_tester"
+  }
+}

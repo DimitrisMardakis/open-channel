@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "C": {
+      "item": "minecraft:copper_ingot"
+    },
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "T": {
+      "item": "openchannel:test_cable_thin"
+    }
+  },
+  "pattern": [
+    " C ",
+    "CIC",
+    " T "
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:fm_dipole"
+  }
+}

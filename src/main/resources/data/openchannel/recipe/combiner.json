@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "G": {
+      "item": "minecraft:gold_ingot"
+    },
+    "K": {
+      "item": "openchannel:patch_cable"
+    },
+    "4": {
+      "item": "openchannel:full_block_rack"
+    }
+  },
+  "pattern": [
+    "GKG",
+    "K4K",
+    "GKG"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:combiner"
+  }
+}

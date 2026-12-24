@@ -23,7 +23,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 public class HandheldRadioItem extends Item {
-    public static Consumer<InteractionHand> frequencyScreenOpener = hand -> {};
+    public static Consumer<InteractionHand> closeUpOpener = hand -> {};
 
     public HandheldRadioItem(Properties properties) {
         super(properties);
@@ -34,7 +34,7 @@ public class HandheldRadioItem extends Item {
         ItemStack stack = player.getItemInHand(hand);
 
         if (player.isSecondaryUseActive()) {
-            if (level.isClientSide) frequencyScreenOpener.accept(hand);
+            if (level.isClientSide) closeUpOpener.accept(hand);
             return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
         }
 

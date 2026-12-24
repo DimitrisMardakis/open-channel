@@ -43,6 +43,10 @@ public final class SignalStrength {
         if (stream != null) stream.volume = volume;
     }
 
+    public static boolean known(UUID channel) {
+        return BY_CHANNEL.containsKey(channel);
+    }
+
     public static Frame nextVolume(UUID channel) {
         Stream stream = BY_CHANNEL.get(channel);
         if (stream == null) return Frame.SILENT;

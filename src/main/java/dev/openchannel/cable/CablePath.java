@@ -11,10 +11,10 @@ import java.util.List;
 
 public final class CablePath {
     private static final double OFF_THE_GROUND = 0.06;
-    private static final double BEND = 0.25;
-    private static final double SLANT = 0.2;
-    private static final int BEND_STEPS = 4;
-    private static final double ROUND = 0.55;
+    private static final double THIN = 0.003;
+    private static final double[] REACHES = {1, -0.35, -0.85};
+    private static final double[] ONCE = {1};
+    private static final int ARC_ROUNDS = 5;
     private static final double[] SLACKS = {1, 0.75, 1.25, 0.5, 1.5, 0.25};
     private static final double SEGMENT = 0.4;
     private static final int FEWEST_SEGMENTS = 6;
@@ -27,35 +27,103 @@ public final class CablePath {
     }
 
     public static List<Vec3> build(CableSpace space, CableRoute route, double half, CableCrowd crowd) {
-        List<Vec3> stops = route.stops(), path = new ArrayList<>();
-        int last = stops.size() - 1;
-        for (int i = 0; i < last; i++) {
-            CableSocket from = i == 0 ? route.start() : null, to = i + 1 == last ? route.end() : null;
-            List<Vec3> leg = leg(space, stops.get(i), from, stops.get(i + 1), to, half, crowd);
-            path.addAll(i == 0 ? leg : leg.subList(1, leg.size()));
+        List<Vec3> best = null;
+        int least = Integer.MAX_VALUE;
+        for (double reach : route.drums().isEmpty() ? ONCE : REACHES) {
+            List<Vec3> path = build(space, route, half, crowd, reach);
+            int touching = crowd.touches(path, half);
+            if (touching >= least) continue;
+            least = touching;
+            best = path;
+            if (touching == 0) break;
         }
-        return bend(space, path, route.holds(), half);
+        return CableLay.thinned(best, THIN);
     }
 
-    private static List<Vec3> leg(CableSpace space, Vec3 a, @Nullable CableSocket start, Vec3 b,
-                                  @Nullable CableSocket end, double half, CableCrowd crowd) {
+    private static List<Vec3> build(CableSpace space, CableRoute route, double half, CableCrowd crowd, double reach) {
+        CableSocket start = route.start(), end = route.end();
+        List<List<Vec3>> arcs = arcs(space, route, half, crowd, reach);
+        List<Vec3> path = new ArrayList<>();
+        path.add(start.at());
+        for (int i = 0; i <= arcs.size(); i++) {
+            Vec3 from = i == 0 ? start.at() : arcs.get(i - 1).getLast();
+            Vec3 to = i == arcs.size() ? end.at() : arcs.get(i).getFirst();
+            Vec3 fromWay = i == 0 ? null : outward(arcs.get(i - 1).reversed());
+            Vec3 toWay = i == arcs.size() ? null : outward(arcs.get(i));
+            List<Vec3> leg = leg(space, from, i == 0 ? start : null, fromWay, to, i == arcs.size() ? end : null, toWay,
+                    half, crowd);
+            path.addAll(leg.subList(1, leg.size()));
+            if (i < arcs.size()) path.addAll(arcs.get(i).subList(1, arcs.get(i).size()));
+        }
+        return path;
+    }
+
+    private static Vec3 outward(List<Vec3> arc) {
+        return arc.getFirst().subtract(arc.get(1)).normalize();
+    }
+
+    private static List<List<Vec3>> arcs(CableSpace space, CableRoute route, double half, CableCrowd crowd,
+                                         double reach) {
+        List<CableDrum> drums = new ArrayList<>(route.drums());
+        List<Vec3> stops = route.stops();
+        List<List<Vec3>> arcs = new ArrayList<>();
+        for (CableDrum drum : drums) arcs.add(List.of(drum.axis()));
+        for (int round = 0; round < ARC_ROUNDS && !drums.isEmpty(); round++) {
+            for (int i = 0; i < drums.size(); i++) {
+                Vec3 in = arcs.get(i).getFirst(), on = arcs.get(i).getLast();
+                Vec3 before = i > 0 ? arcs.get(i - 1).getLast()
+                        : route.start().out(lead(route.start().at(), in, half));
+                Vec3 after = i + 1 < drums.size() ? arcs.get(i + 1).getFirst()
+                        : route.end().out(lead(on, route.end().at(), half));
+                Vec3 inWay = leaving(in, before), onWay = leaving(on, after);
+                if (round == 0) drums.set(i, drums.get(i).settled(inWay, onWay));
+                arcs.set(i, CableArc.over(space, drums.get(i), inWay, onWay,
+                        stops.get(i).distanceTo(stops.get(i + 1)), stops.get(i + 1).distanceTo(stops.get(i + 2)), half,
+                        crowd, reach));
+            }
+        }
+        return arcs;
+    }
+
+    private static Vec3 leaving(Vec3 from, Vec3 to) {
+        Vec3 way = to.subtract(from);
+        return way.add(0, -4 * sag(way.horizontalDistance()), 0);
+    }
+
+    private static double lead(Vec3 a, Vec3 b, double half) {
+        return Mth.clamp(a.distanceTo(b) * 0.2, half + 0.16, 0.4);
+    }
+
+    private static CableLay.End end(Vec3 at, @Nullable CableSocket socket, @Nullable Vec3 way) {
+        return new CableLay.End(at, socket != null ? Vec3.atLowerCornerOf(socket.facing().getNormal()) : way);
+    }
+
+    private static List<Vec3> leg(CableSpace space, Vec3 a, @Nullable CableSocket start, @Nullable Vec3 startWay, Vec3 b,
+                                  @Nullable CableSocket end, @Nullable Vec3 endWay, double half, CableCrowd crowd) {
+        CableLay.End first = end(a, start, startWay), last = end(b, end, endWay);
         List<Vec3> hanging = null;
-        boolean ports = start != null || end != null;
+        int least = Integer.MAX_VALUE;
         for (double slack : SLACKS) {
             List<Vec3> tried = hang(a, start, b, end, half, slack);
             if (!hangsFree(space, tried, half)) {
                 if (slack == 1) break;
                 continue;
             }
-            if (hanging == null) hanging = tried;
-            if (!ports || crowd.touches(tried, half) == 0) return tried;
+            CableLay lay = new CableLay(space, crowd, tried, first, last, half, 0, sag(a, start, b, end, half) * slack, true, false);
+            lay.settle(null);
+            List<Vec3> settled = lay.points();
+            int touching = crowd.touches(settled, half);
+            if (touching >= least) continue;
+            least = touching;
+            hanging = settled;
+            if (touching == 0) break;
         }
         if (hanging != null) return hanging;
         CableSocket from = start != null ? start : new CableSocket(a, toward(a, b));
         CableSocket to = end != null ? end : new CableSocket(b, toward(b, a));
-        List<Vec3> hugging = hug(space, from, to, half, crowd);
-        if (hugging == null) return hang(a, start, b, end, half, 1);
-        return CableSlack.loosen(space, hugging, from, to, half, crowd);
+        List<Vec3> way = way(space, from, to, half, crowd);
+        return way == null ? hang(a, start, b, end, half, 1) : CableSlack.unroll(space, way, first, last, half, crowd,
+                start != null && end != null);
     }
 
     private static Direction toward(Vec3 from, Vec3 to) {
@@ -72,9 +140,15 @@ public final class CablePath {
         return hang(start.at(), start, end.at(), end, half, 1);
     }
 
+    private static double sag(Vec3 a, @Nullable CableSocket start, Vec3 b, @Nullable CableSocket end, double half) {
+        double lead = lead(a, b, half);
+        Vec3 from = start == null ? a : start.out(lead), to = end == null ? b : end.out(lead);
+        return sag(Math.hypot(to.x - from.x, to.z - from.z));
+    }
+
     private static List<Vec3> hang(Vec3 a, @Nullable CableSocket start, Vec3 b, @Nullable CableSocket end, double half,
                                    double slack) {
-        double lead = Mth.clamp(a.distanceTo(b) * 0.2, half + 0.16, 0.4);
+        double lead = lead(a, b, half);
         Vec3 from = start == null ? a : start.out(lead), to = end == null ? b : end.out(lead);
         double sag = sag(Math.hypot(to.x - from.x, to.z - from.z)) * slack;
         int segments = Mth.clamp(Mth.ceil(from.distanceTo(to) / SEGMENT), FEWEST_SEGMENTS, MOST_SEGMENTS);
@@ -95,178 +169,27 @@ public final class CablePath {
         return true;
     }
 
-    private static final class Run {
-        private final Direction.Axis axis;
-        private final double[] at;
-        private final double length;
-        @Nullable
-        private final CableSocket anchor;
-        private final boolean[] held = new boolean[3];
-
-        private Run(Direction.Axis axis, double[] at, double length, @Nullable CableSocket anchor) {
-            this.axis = axis;
-            this.at = at;
-            this.length = length;
-            this.anchor = anchor;
-        }
-
-        private static Run lead(CableSocket anchor) {
-            return new Run(anchor.facing().getAxis(), new double[]{anchor.at().x, anchor.at().y, anchor.at().z}, 0,
-                    anchor);
-        }
+    public static boolean findsAWay(CableSpace space, CableSocket start, CableSocket end, double half) {
+        return way(space, start, end, half, CableCrowd.NONE) != null;
     }
 
     @Nullable
-    public static List<Vec3> hug(CableSpace space, CableSocket start, CableSocket end, double half) {
-        return hug(space, start, end, half, CableCrowd.NONE);
-    }
-
-    @Nullable
-    private static List<Vec3> hug(CableSpace space, CableSocket start, CableSocket end, double half, CableCrowd crowd) {
-        List<Vec3i> cells = CableRouter.route(space, cellBy(space, start), start.facing(),
-                cellBy(space, end), end.facing().getOpposite(), crowd.cells(space, half));
+    private static List<Vec3> way(CableSpace space, CableSocket start, CableSocket end, double half, CableCrowd crowd) {
+        List<Vec3i> cells = CableRouter.route(space, cellBy(space, start), start.facing(), cellBy(space, end),
+                end.facing().getOpposite(), crowd.cells(space, half));
         if (cells == null) return null;
-        List<Vec3> straight = along(space, cells, start, end, half, true);
-        if (crowd.touches(straight, half) == 0) return straight;
-        List<Vec3> crooked = along(space, cells, start, end, half, false);
-        return fits(space, crooked, half) && crowd.touches(crooked, half) < crowd.touches(straight, half)
-                ? crooked : straight;
-    }
-
-    private static boolean fits(CableSpace space, List<Vec3> corners, double half) {
-        for (int i = 2; i + 1 < corners.size(); i++) {
-            if (!space.clear(corners.get(i - 1), corners.get(i), half * 0.8)) return false;
+        List<Vec3> way = new ArrayList<>(cells.size() + 2);
+        way.add(start.at());
+        for (Vec3i cell : cells) {
+            way.add(new Vec3(space.center(Direction.Axis.X, cell.getX()), space.center(Direction.Axis.Y, cell.getY()),
+                    space.center(Direction.Axis.Z, cell.getZ())));
         }
-        return true;
-    }
-
-    private static List<Vec3> along(CableSpace space, List<Vec3i> cells, CableSocket start, CableSocket end, double half,
-                                    boolean straight) {
-        List<Run> runs = new ArrayList<>();
-        runs.add(Run.lead(start));
-        int from = 0;
-        while (from < cells.size() - 1) {
-            Direction.Axis axis = axisOf(cells.get(from), cells.get(from + 1));
-            int to = from + 1;
-            while (to < cells.size() - 1 && axisOf(cells.get(to), cells.get(to + 1)) == axis) to++;
-            runs.add(run(space, cells.subList(from, to + 1), axis, half));
-            from = to;
-        }
-        Run last = Run.lead(end);
-        if (runs.size() == 1 && runs.getFirst().axis == last.axis) return List.of(start.at(), end.at());
-        runs.add(last);
-        if (straight) straighten(runs);
-        List<Vec3> points = new ArrayList<>(runs.size() + 1);
-        points.add(start.at());
-        for (int i = 1; i < runs.size(); i++) points.add(corner(runs.get(i - 1), runs.get(i)));
-        points.add(end.at());
-        return points;
+        way.add(end.at());
+        return way;
     }
 
     private static Vec3i cellBy(CableSpace space, CableSocket anchor) {
         Vec3 out = anchor.out(CableSpace.CELL * 0.48);
         return new Vec3i(space.cellX(out.x), space.cellY(out.y), space.cellZ(out.z));
-    }
-
-    private static Direction.Axis axisOf(Vec3i from, Vec3i to) {
-        return from.getX() != to.getX() ? Direction.Axis.X : from.getY() != to.getY() ? Direction.Axis.Y : Direction.Axis.Z;
-    }
-
-    private static Run run(CableSpace space, List<Vec3i> cells, Direction.Axis axis, double half) {
-        Vec3i first = cells.getFirst();
-        Run run = new Run(axis, new double[]{space.center(Direction.Axis.X, first.getX()),
-                space.center(Direction.Axis.Y, first.getY()), space.center(Direction.Axis.Z, first.getZ())},
-                cells.size() * CableSpace.CELL, null);
-        Direction against = null;
-        int most = 0;
-        double closest = 0;
-        for (Direction side : Direction.values()) {
-            if (side.getAxis() == axis) continue;
-            int touching = 0;
-            double gap = CableSpace.CELL;
-            for (Vec3i cell : cells) {
-                if (!space.filled(cell.getX() + side.getStepX(), cell.getY() + side.getStepY(),
-                        cell.getZ() + side.getStepZ())) continue;
-                touching++;
-                gap = Math.min(gap, space.gap(cell.getX(), cell.getY(), cell.getZ(), side));
-            }
-            if (touching > 0) run.held[side.getAxis().ordinal()] = true;
-            if (touching <= most) continue;
-            most = touching;
-            against = side;
-            closest = gap;
-        }
-        if (against != null) {
-            run.at[against.getAxis().ordinal()] += against.getAxisDirection().getStep()
-                    * (CableSpace.CELL / 2 + closest - half);
-        }
-        return run;
-    }
-
-    private static void straighten(List<Run> runs) {
-        int middle = runs.size() / 2;
-        for (int i = 1; i < middle; i++) follow(runs.get(i), runs.get(i - 1));
-        for (int i = runs.size() - 2; i >= middle; i--) follow(runs.get(i), runs.get(i + 1));
-    }
-
-    private static int across(Run a, Run b) {
-        return 3 - a.axis.ordinal() - b.axis.ordinal();
-    }
-
-    private static void follow(Run run, Run other) {
-        for (int axis = 0; axis < 3; axis++) {
-            if (axis == run.axis.ordinal() || axis == other.axis.ordinal() || run.held[axis]) continue;
-            if (Math.abs(run.at[axis] - other.at[axis]) < CableSpace.CELL) run.at[axis] = other.at[axis];
-        }
-    }
-
-    private static Vec3 slant(Run lead, Run run) {
-        Vec3 out = lead.anchor.out(Math.min(SLANT, run.length / 3));
-        double[] at = run.at.clone();
-        at[run.axis.ordinal()] = out.get(run.axis);
-        return new Vec3(at[0], at[1], at[2]);
-    }
-
-    private static Vec3 corner(Run before, Run after) {
-        if (before.axis == after.axis) return before.anchor != null ? slant(before, after) : slant(after, before);
-        double[] at = new double[3];
-        int across = across(before, after);
-        at[before.axis.ordinal()] = after.at[before.axis.ordinal()];
-        at[after.axis.ordinal()] = before.at[after.axis.ordinal()];
-        if (before.anchor != null) at[across] = after.at[across];
-        else if (after.anchor != null) at[across] = before.at[across];
-        else at[across] = (before.at[across] + after.at[across]) / 2;
-        return new Vec3(at[0], at[1], at[2]);
-    }
-
-    private static List<Vec3> bend(CableSpace space, List<Vec3> points, List<Vec3> holds, double half) {
-        List<Vec3> out = new ArrayList<>(points.size() * 2);
-        out.add(points.getFirst());
-        int last = points.size() - 1;
-        for (int i = 1; i < last; i++) {
-            Vec3 at = points.get(i), in = at.subtract(points.get(i - 1)), on = points.get(i + 1).subtract(at);
-            double inLength = in.length(), onLength = on.length();
-            if (inLength < 1.0e-4 || onLength < 1.0e-4) continue;
-            in = in.scale(1 / inLength);
-            on = on.scale(1 / onLength);
-            if (in.dot(on) > 0.95) {
-                out.add(at);
-                continue;
-            }
-            Vec3 inward = on.subtract(in);
-            boolean roundAnEdge = !space.clear(at.add(inward.scale(half + 0.03)), 0.01);
-            double reach = Math.min(roundAnEdge || holds.contains(at) ? half : BEND, Math.min(i == 1 ? inLength * 0.8 : inLength / 2,
-                    i == last - 1 ? onLength * 0.8 : onLength / 2));
-            Vec3 a = at.subtract(in.scale(reach)), d = at.add(on.scale(reach));
-            Vec3 b = a.add(in.scale(reach * ROUND)), c = d.subtract(on.scale(reach * ROUND));
-            for (int step = 0; step <= BEND_STEPS; step++) out.add(bezier(a, b, c, d, step / (double) BEND_STEPS));
-        }
-        out.add(points.getLast());
-        return out;
-    }
-
-    static Vec3 bezier(Vec3 a, Vec3 b, Vec3 c, Vec3 d, double t) {
-        double s = 1 - t;
-        return a.scale(s * s * s).add(b.scale(3 * s * s * t)).add(c.scale(3 * s * t * t)).add(d.scale(t * t * t));
     }
 }

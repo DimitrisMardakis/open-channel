@@ -196,7 +196,10 @@ public final class Controls {
     }
 
     private static void click(Level level, BlockPos at, Found found) {
-        Control control = found.control();
+        click(level, at.getCenter(), found.control(), found.value(), SoundSource.BLOCKS);
+    }
+
+    public static void click(Level level, Vec3 at, Control control, double value, SoundSource source) {
         SoundEvent sound = switch (control.kind()) {
             case BUTTON, LABEL, SCREEN, SLOT -> SoundEvents.STONE_BUTTON_CLICK_ON;
             case SWITCH, POWER -> SoundEvents.LEVER_CLICK;
@@ -204,11 +207,11 @@ public final class Controls {
         };
         float pitch = switch (control.kind()) {
             case BUTTON, LABEL, SCREEN, SLOT -> 1f;
-            case SWITCH, POWER -> found.value() != 0 ? 0.6f : 0.5f;
+            case SWITCH, POWER -> value != 0 ? 0.6f : 0.5f;
             case WHEEL -> 1.5f;
-            case KNOB, SLIDER -> 1.2f + 0.6f * (float) control.fraction(found.value());
+            case KNOB, SLIDER -> 1.2f + 0.6f * (float) control.fraction(value);
         };
-        level.playSound(null, at, sound, SoundSource.BLOCKS, control.turns() ? 0.15f : 0.3f, pitch);
+        level.playSound(null, at.x, at.y, at.z, sound, source, control.turns() ? 0.15f : 0.3f, pitch);
     }
 
     private static Component describe(StationBlockEntity station, Control control) {

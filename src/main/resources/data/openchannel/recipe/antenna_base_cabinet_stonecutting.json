@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": [
+    {
+      "item": "openchannel:antenna_base"
+    },
+    {
+      "item": "openchannel:antenna_base_round"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:antenna_base_cabinet"
+  }
+}

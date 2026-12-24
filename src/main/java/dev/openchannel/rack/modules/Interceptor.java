@@ -32,17 +32,25 @@ public final class Interceptor {
     private static final int ATTEMPTS_PER_TICK = 64;
     public static final int OPEN = 2;
     public static final int SEARCHING = 4;
+    public static final int PROGRESS_LAMPS = 10;
+    private static final int PROGRESS_SHIFT = 3;
 
     private Interceptor() {}
 
     public static ModuleBehaviour behaviour() {
-        return ModuleBehaviour.builder()
+        ModuleBehaviour.Builder panel = ModuleBehaviour.builder()
                 .jack("Audio In", 2.5f, 2f, 0, 1)
                 .jack("Audio Out", 13.5f, 2f, 1, 0)
-                .monitor(8f, 4f, lines -> lines)
-                .lamp("State", 13f, 7f, (stack, status) -> (status & OPEN) != 0
+                .strip(8f, 2.1f, lines -> lines);
+        for (int i = 0; i < PROGRESS_LAMPS; i++) {
+            int lamp = i;
+            panel.lamp("Progress " + (lamp + 1), Lamp.Color.AMBER, 2.625f + lamp * 0.95f, 4.9f,
+                    (stack, status) -> progressOf(status) > lamp);
+        }
+        return panel.lamp("State", 13.2f, 4.9f, (stack, status) -> (status & OPEN) != 0
                         ? dev.openchannel.rack.Lamp.Color.GREEN
                         : (status & SEARCHING) != 0 ? dev.openchannel.rack.Lamp.Color.AMBER : null)
+                .surplus()
                 .panel(Interceptor::panel)
                 .routing((port, in, config, out) -> {})
                 .unchained()
@@ -153,16 +161,14 @@ public final class Interceptor {
 
     private static ModulePanel.Shown panel(ServerLevel level, ModuleNode.Id id, ItemStack stack, int page) {
         UUIDHolder holder = read(stack);
-        int status = holder.cracked() != null ? Lamp.WORKING | OPEN
-                : holder.target() != null ? Lamp.WORKING | SEARCHING : 0;
+        int status = Lamp.WORKING | (int) (shareOf(stack) * PROGRESS_LAMPS) << PROGRESS_SHIFT
+                | (holder.cracked() != null ? OPEN : holder.target() != null ? SEARCHING : 0);
         List<Component> lines = List.of(Component.literal(label(stack)));
         return new ModulePanel.Shown(status, lines);
     }
 
-    private static int statusOf(ServerLevel level, ModuleNode.Id id, ItemStack stack) {
-        UUIDHolder holder = read(stack);
-        if (holder.cracked() != null) return Lamp.WORKING | OPEN;
-        return holder.target() != null ? Lamp.WORKING | SEARCHING : 0;
+    public static int progressOf(int status) {
+        return status >> PROGRESS_SHIFT;
     }
 
     private static void update(ItemStack stack, @Nullable UUID target, int tier, int most, int attempts,

@@ -2,7 +2,7 @@ package dev.openchannel.signal;
 
 import dev.openchannel.radio.Frequency;
 
-public record Yagi(YagiSize size, int cut) implements CutAntenna {
+public record Yagi(YagiSize size, int cut) implements CutAntenna, Beam {
     public static final int LOWEST_CUT_MEGAHERTZ = 88;
     public static final int CUT_STEP_MEGAHERTZ = 2;
     public static final int CUTS = 11;
@@ -28,11 +28,13 @@ public record Yagi(YagiSize size, int cut) implements CutAntenna {
         return SPREAD / size.rods();
     }
 
-    public double boresightDb() {
-        return BeamGain.overDipoleDb(size.beamDegrees(), BeamGain.DIPOLE_ELEVATION_DEGREES);
+    @Override
+    public double beamDegrees() {
+        return size.beamDegrees();
     }
 
-    public double relativeDb(double azimuthOffDegrees, double elevationOffDegrees) {
-        return PanelPattern.relativeDb(azimuthOffDegrees, elevationOffDegrees, size.beamDegrees());
+    @Override
+    public boolean turns() {
+        return true;
     }
 }

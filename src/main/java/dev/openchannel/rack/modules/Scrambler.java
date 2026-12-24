@@ -28,8 +28,8 @@ public final class Scrambler {
     public static final int GOOD = 2;
     public static final int WRONG = 4;
     private static final String SEALED = "sealed_code";
-    private static final float FIRST_WHEEL = 2.9f;
-    private static final float WHEEL_SPACING = 2.4f;
+    private static final float FIRST_WHEEL = 7.15f;
+    private static final float WHEEL_SPACING = 1.57f;
 
     private record Wheel(int wheel) implements WheelLink {
         @Override
@@ -45,10 +45,11 @@ public final class Scrambler {
         panel.jack("Audio In", 2.5f, 2f, 0, 1);
         panel.jack("Audio Out", 13.5f, 2f, 1, 0);
         for (int wheel = 0; wheel < ScrambleCode.WHEELS; wheel++) {
-            panel.wheel("Code " + (wheel + 1), FIRST_WHEEL + wheel * WHEEL_SPACING, 2f, new Wheel(wheel));
+            panel.wheel("Code " + (wheel + 1), FIRST_WHEEL + wheel * WHEEL_SPACING, 1.5f, new Wheel(wheel));
         }
-        return panel.lamp("Code", 13f, 2f, (stack, status) -> (status & GOOD) != 0 ? Lamp.Color.GREEN
+        return panel.lamp("Code", 13.85f, 1.5f, (stack, status) -> (status & GOOD) != 0 ? Lamp.Color.GREEN
                         : (status & WRONG) != 0 ? Lamp.Color.RED : null)
+                .surplus()
                 .status(Scrambler::statusOf)
                 .routing((port, in, config, out) -> {})
                 .unchained()

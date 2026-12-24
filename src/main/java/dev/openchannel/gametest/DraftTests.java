@@ -10,6 +10,7 @@ import dev.openchannel.draft.DraftPin;
 import dev.openchannel.draft.DraftReach;
 import dev.openchannel.draft.DraftSpot;
 import dev.openchannel.draft.DraftTower;
+import dev.openchannel.draft.DraftingTableBlock;
 import dev.openchannel.draft.DraftingTableBlockEntity;
 import dev.openchannel.draft.GroundSheet;
 import dev.openchannel.rack.modules.Duplexer;
@@ -39,19 +40,25 @@ import dev.openchannel.signal.WorldTerrain;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -213,6 +220,127 @@ public final class DraftTests {
         helper.succeed();
     }
 
+    private static BlockPos placeTable(GameTestHelper helper, net.minecraft.world.entity.player.Player player,
+                                       Direction looking, BlockPos at) {
+        BlockPos floor = helper.absolutePos(at.below());
+        player.setYRot(looking.toYRot());
+        ItemStack stack = new ItemStack(ModBlocks.DRAFTING_TABLE_ITEM.get());
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        stack.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND,
+                new BlockHitResult(Vec3.atCenterOf(floor), Direction.UP, floor, false)));
+        return at.relative(looking.getClockWise());
+    }
+
+    private static int tablesOnTheGround(GameTestHelper helper, boolean withPlan) {
+        return (int) helper.getEntities(net.minecraft.world.entity.EntityType.ITEM).stream()
+                .filter(item -> item.getItem().is(ModBlocks.DRAFTING_TABLE_ITEM.get()) && withPlan
+                        == item.getItem().has(net.minecraft.core.component.DataComponents.BLOCK_ENTITY_DATA)).count();
+    }
+
+    @GameTest(template = "empty")
+    public static void aTableIsTwoBlocksWithOnePlan(GameTestHelper helper) {
+        BlockPos at = new BlockPos(1, 2, 1);
+        helper.setBlock(at.below(), Blocks.STONE);
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        for (Direction looking : Direction.Plane.HORIZONTAL) {
+            BlockPos other = placeTable(helper, player, looking, at);
+            BlockState left = helper.getBlockState(at), right = helper.getBlockState(other);
+            check(helper, left.is(ModBlocks.DRAFTING_TABLE.get()) && right.is(ModBlocks.DRAFTING_TABLE.get()),
+                    "looking " + looking + " it takes the block to the right too: " + left + ", " + right);
+            check(helper, left.getValue(DraftingTableBlock.FACING) == looking.getOpposite()
+                    && left.getValue(DraftingTableBlock.HALF) == DraftingTableBlock.Half.LEFT
+                    && right == left.setValue(DraftingTableBlock.HALF, DraftingTableBlock.Half.RIGHT), "the halves match");
+            check(helper, helper.getLevel().getBlockEntity(helper.absolutePos(at)) instanceof DraftingTableBlockEntity
+                    && helper.getLevel().getBlockEntity(helper.absolutePos(other)) == null, "and only the left one has a plan");
+            for (BlockPos part : List.of(at, other)) {
+                VoxelShape outline = helper.getBlockState(part).getShape(helper.getLevel(), helper.absolutePos(part));
+                VoxelShape solid = helper.getBlockState(part).getCollisionShape(helper.getLevel(), helper.absolutePos(part));
+                Direction.Axis deep = looking.getAxis(), wide = looking.getClockWise().getAxis();
+                check(helper, outline.min(wide) == 0 && outline.max(wide) == 1 && outline.max(Direction.Axis.Y) <= 1
+                        && outline.min(deep) >= 0 && outline.max(deep) <= 1, "the outline stays in its block: " + outline.bounds());
+                Vec3 middle = Vec3.atLowerCornerOf(BlockPos.ZERO).add(0.5, 0, 0.5);
+                Vec3 near = middle.relative(looking, -0.4), far = middle.relative(looking, 0.4);
+                double low = topAt(outline, near), high = topAt(outline, far);
+                check(helper, low > 0.5 && high > low + 0.25, "it rises away from the player: " + low + " to " + high);
+                check(helper, topAt(solid, near) > 0.6, "and nobody walks up it by accident: " + topAt(solid, near));
+            }
+            for (boolean rightEnd : new boolean[]{false, true}) {
+                BlockPos end = helper.absolutePos(rightEnd ? other : at);
+                List<Vec3> side = DraftingTableBlock.boardSide(left, helper.absolutePos(at), rightEnd);
+                check(helper, side.equals(DraftingTableBlock.boardSide(right, helper.absolutePos(other), rightEnd)),
+                        "both halves show the same outline");
+                VoxelShape aimed = helper.getBlockState(rightEnd ? other : at).getShape(helper.getLevel(), end);
+                Vec3 outward = Vec3.atLowerCornerOf(looking.getClockWise().getNormal()).scale(rightEnd ? 1 : -1);
+                for (Vec3 corner : side) {
+                    Vec3 inBlock = corner.subtract(Vec3.atLowerCornerOf(end));
+                    check(helper, Math.abs(inBlock.subtract(0.5, 0, 0.5).dot(outward) - 0.5) < 1e-6,
+                            "the outline ends where the table ends: " + inBlock);
+                    check(helper, aimed.bounds().inflate(0.03).contains(inBlock), "and fits what you aim at: " + inBlock);
+                }
+                for (int top : new int[]{1, 2}) {
+                    Vec3 corner = side.get(top).subtract(Vec3.atLowerCornerOf(end));
+                    double hit = topAt(aimed, corner.subtract(outward.scale(0.01)).relative(looking, top == 1 ? 0.01 : -0.01));
+                    check(helper, Math.abs(corner.y - hit) < 0.04, "with the same slope: " + corner.y + ", " + hit);
+                }
+            }
+            helper.getLevel().setBlock(helper.absolutePos(at), Blocks.AIR.defaultBlockState(), 3);
+            check(helper, helper.getBlockState(other).isAir(), "without the left half the right one goes too");
+        }
+        helper.setBlock(at.relative(Direction.EAST), Blocks.STONE);
+        placeTable(helper, player, Direction.NORTH, at);
+        check(helper, helper.getBlockState(at).isAir(), "with something in the way there is no table");
+        helper.succeed();
+    }
+
+    private static double topAt(VoxelShape shape, Vec3 spot) {
+        return shape.toAabbs().stream().filter(box -> box.minX <= spot.x && box.maxX >= spot.x && box.minZ <= spot.z
+                && box.maxZ >= spot.z).mapToDouble(box -> box.maxY).max().orElse(0);
+    }
+
+    @GameTest(template = "empty")
+    public static void eitherHalfGivesBackOneTableWithThePlan(GameTestHelper helper) {
+        BlockPos at = new BlockPos(1, 2, 1);
+        helper.setBlock(at.below(), Blocks.STONE);
+        for (boolean creative : new boolean[]{false, true}) {
+            for (boolean onTheRight : new boolean[]{false, true}) {
+                for (boolean planned : new boolean[]{false, true}) {
+                    helper.killAllEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class);
+                    var player = helper.makeMockPlayer(creative ? GameType.CREATIVE : GameType.SURVIVAL);
+                    BlockPos other = placeTable(helper, player, Direction.NORTH, at);
+                    DraftingTableBlockEntity table = helper.getBlockEntity(at);
+                    if (planned) table.put(pin(5, DraftAntenna.TOWER));
+                    ServerLevel level = helper.getLevel();
+                    BlockPos hit = helper.absolutePos(onTheRight ? other : at);
+                    BlockState state = level.getBlockState(hit);
+                    var entity = level.getBlockEntity(hit);
+                    state.getBlock().playerWillDestroy(level, hit, state, player);
+                    level.removeBlock(hit, false);
+                    if (!creative) state.getBlock().playerDestroy(level, player, hit, state, entity, ItemStack.EMPTY);
+                    String how = (creative ? "creative" : "survival") + (onTheRight ? ", right half" : ", left half")
+                            + (planned ? ", with pins" : ", empty");
+                    check(helper, helper.getBlockState(at).isAir() && helper.getBlockState(other).isAir(), how + ": both halves go");
+                    int full = tablesOnTheGround(helper, true), empty = tablesOnTheGround(helper, false);
+                    check(helper, full == (planned ? 1 : 0) && empty == (planned || creative ? 0 : 1),
+                            how + ": " + full + " with a plan and " + empty + " without on the ground");
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void aTableFromBeforeKeepsItsPlan(GameTestHelper helper) {
+        BlockPos at = new BlockPos(1, 2, 1);
+        helper.setBlock(at, ModBlocks.DRAFTING_TABLE.get());
+        DraftingTableBlockEntity table = helper.getBlockEntity(at);
+        table.put(pin(5, DraftAntenna.TOWER));
+        BlockPos beside = at.relative(DraftingTableBlock.towardsOther(helper.getBlockState(at)));
+        helper.setBlock(beside, Blocks.STONE);
+        check(helper, helper.getBlockState(at).isAir() && tablesOnTheGround(helper, true) == 1,
+                "a half without the other one comes off as an item with its plan");
+        helper.succeed();
+    }
+
     @GameTest(template = "empty")
     public static void aTableTakesOnlySoManyPins(GameTestHelper helper) {
         BlockPos at = new BlockPos(1, 1, 1);
@@ -318,11 +446,13 @@ public final class DraftTests {
         helper.startSequence()
                 .thenWaitUntil(() -> check(helper, level.getChunkSource().getChunkNow(chunk.x, chunk.z) == null,
                         "the chunk unloads"))
-                .thenExecute(() -> DraftPayloads.survey(level, memory, key, after::set))
-                .thenWaitUntil(() -> check(helper, before.get() != null && after.get() != null, "the ground is read"))
-                .thenExecute(() -> {
+                .thenWaitUntil(() -> {
+                    DraftPayloads.survey(level, memory, key, after::set);
+                    check(helper, before.get() != null && after.get() != null, "the ground is read");
                     check(helper, after.get().at(hill.getX(), hill.getZ()) == 121,
                             "the last known ground stays: " + after.get().at(hill.getX(), hill.getZ()));
+                })
+                .thenExecute(() -> {
                     check(helper, before.get().blank(), "land nobody loaded is blank");
                     check(helper, level.getChunkSource().getChunkNow(chunk.x, chunk.z) == null,
                             "and looking at the map does not load the chunk again");

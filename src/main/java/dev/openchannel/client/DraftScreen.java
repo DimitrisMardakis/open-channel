@@ -2,7 +2,6 @@ package dev.openchannel.client;
 
 import com.mojang.math.Axis;
 import dev.openchannel.config.OpenChannelConfig;
-import dev.openchannel.draft.DraftAntenna;
 import dev.openchannel.draft.DraftLink;
 import dev.openchannel.draft.DraftLive;
 import dev.openchannel.draft.DraftPayloads;
@@ -845,7 +844,7 @@ public class DraftScreen extends Screen {
             return;
         }
         if (spot instanceof DraftPin pin && pin.antenna().aims()) {
-            renderBeam(graphics, x, y, pin.aimDegrees(), pin.antenna().beamDegrees());
+            renderBeam(graphics, x, y, pin.aimDegrees(), pin.antenna().beamDegrees(pin.frequency()));
         }
         graphics.fill(x, y - 5, x + 1, y + 1, colour);
         graphics.fill(x - 2, y - 11, x + 3, y - 4, colour);

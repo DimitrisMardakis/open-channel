@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "K": {
+      "item": "openchannel:patch_cable"
+    },
+    "U": {
+      "item": "minecraft:repeater"
+    }
+  },
+  "pattern": [
+    "IKI",
+    "KUK",
+    "IKI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:full_block_rack"
+  }
+}

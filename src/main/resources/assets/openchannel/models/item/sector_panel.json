@@ -1,3 +1,22 @@
 {
-  "parent": "openchannel:block/sector_panel_item"
+  "parent": "openchannel:block/sector_panel_item",
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        3.69,
+        -0.75,
+        0
+      ],
+      "scale": [
+        0.81,
+        0.81,
+        0.81
+      ]
+    }
+  }
 }

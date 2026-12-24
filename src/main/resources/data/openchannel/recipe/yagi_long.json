@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "C": {
+      "item": "minecraft:copper_ingot"
+    },
+    "9": {
+      "item": "openchannel:yagi"
+    },
+    "I": {
+      "item": "minecraft:iron_ingot"
+    }
+  },
+  "pattern": [
+    "CCC",
+    "9II",
+    "CCC"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:yagi_long"
+  }
+}

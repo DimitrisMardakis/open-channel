@@ -4,7 +4,7 @@
 
 Open Channel is an addon for [Simple Voice Chat](https://modrinth.com/plugin/simple-voice-chat) on NeoForge 1.21.1. It aims for realistic radio behaviour while staying light on servers, even with large worlds and big antenna networks.
 
-> **Alpha.** Expect bugs. Back up your worlds. Not survival ready and most things are subject to change/be rebalanced.
+> Expect bugs and back up your worlds. Some things can still change or be rebalanced.
 
 was lowkey built for the portolan modpack but we decided it was good enough to be its own standalone mod
 
@@ -20,8 +20,8 @@ was lowkey built for the portolan modpack but we decided it was good enough to b
 A handheld radio can reach so far until it falls off completely. Build antennas to cover more ground and link distant places together.
 - **Lattice towers:** build a lattice on top of an antenna base. The taller the tower, the longer it reaches effectively. On AM the height has to fit the frequency.
 - **Tower cables:** thin, shielded and hardline (tiered) cables lose different amounts of signal on the way up the tower.
-- **Landline rack:** a landline, or a thin, shielded or hardline cable plugged in at both ends, runs from the antenna base to a landline rack, a module that fills a whole equipment rack. One rack per antenna, and its panel names the tower and shows what it is doing. Everything else plugs in with patch cables of up to 16 blocks.
-- **Cable anchors:** put them on a ceiling, wall or floor and hang cables over them. Plug in one end, click the anchors on the way, then the other end. Cables on the same anchor sit side by side.
+- **Landline rack:** a landline, or a thin, shielded or hardline cable plugged in at both ends, up to 100 blocks long, runs from the antenna base to a landline rack, a module that fills a whole equipment rack. One rack per antenna, and its panel names the tower and shows what it is doing. Everything else plugs in with patch cables of up to 16 blocks.
+- **Cable anchors:** put them on a ceiling, wall or floor and hang cables over them. Plug in one end, click the anchors on the way, then the other end. Cables on the same anchor sit side by side. Hold a carpet and right-click any cable to give it that colour.
 - **What you connect decides what a tower does:**
   - **A transmitter** makes it send, for example your own radio station.
   - **A receiver** makes it listen. It doesn't send anything on by itself.
@@ -30,7 +30,8 @@ A handheld radio can reach so far until it falls off completely. Build antennas 
   - **Nothing connected**, or everything switched off, and the tower does nothing.
 - **Sector panels** aim a tower's FM signal in one direction, with adjustable swing and tilt. They are stronger ahead and much weaker behind. Hang them on the side of the top 4 blocks that count. A tower with panels doesn't need a dipole, and four panels around it are about the same as one dipole. They only work on 88 to 108 MHz.
 - **Yagi antenna:** the furthest reach in one direction, but only on a small part of the FM band. The short one covers about 4 MHz, the long one reaches further with a narrower beam and covers about 3 MHz. Hang it on the side of the top 4 blocks that count. Right-click it to turn it, sneak and right-click to choose the frequency. It helps small towers most. Yagis for different frequencies can share a tower.
-- **FM needs an antenna on the tower:** put an FM dipole on top for 88 to 108 MHz, or hang a collinear, sector panels or a Yagi on its side, with cable all the way down to the base. Any cable works, a better one loses less. AM and the other bands don't need one.
+- **Log-periodic antenna:** one direction, but on every frequency from 100 MHz up, also outside FM, like aviation and marine. Hang it on the side of the top 4 blocks that count and use another one on it to make the boom longer, up to 3 blocks. Longer reaches further with a narrower beam. Right-click a boom of 2 or 3 to make it start at 88 MHz instead, which costs some reach. It always points straight away from the tower. On its own frequency a Yagi reaches further.
+- **FM needs an antenna on the tower:** put an FM dipole on top for 88 to 108 MHz, or hang a collinear, sector panels, a Yagi or a log-periodic on its side, with cable all the way down to the base. Any cable works, a better one loses less. AM and the other bands don't need one, but a log-periodic helps above FM.
 - **Collinear antenna:** hang up to 3 sections above each other on the side of the tower instead of a dipole, with the top one in the top 4 blocks that count. More sections reach further all around, but the beam gets flatter, so it is weaker right below the tower and up in the air. It also only works on a part of the FM band, right-click it to choose which. With 3 sections that is about 6 MHz. It helps small and middle towers most.
 - **Drafting table:** plan towers before you build them. It shows a contour map of the land that has been explored, plus live markers for your own stations and placed radios. A station is yours when a landline rack on its site is. Put down pins, pick the antenna, frequency, height and cable, and see which towers would reach each other, with how many dB to spare and what ground is in the way. Pick a tower and the map colours where a handheld would hear it. Your own towers show up on the map too, but only for you. To share one, right-click its landline rack with a name tag that has the other player's name on it, while they are online. Do it again to stop. It is an estimate and doesn't know about buildings.
 - **Equipment racks and a mainframe** tie each site's equipment together. The mainframe touches one rack, and every rack joined to that one by touching or by patch cable belongs to the site. The controls are on the front of a rack and the cable ports on the back, so leave room behind it.

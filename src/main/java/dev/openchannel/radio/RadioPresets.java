@@ -73,10 +73,12 @@ public record RadioPresets(List<Optional<Frequency>> slots) {
     }
 
     public int nextFrom(Frequency current) {
-        int start = indexOf(current);
+        return nextAfter(indexOf(current));
+    }
+
+    public int nextAfter(int start) {
         for (int offset = 1; offset <= SLOTS; offset++) {
             int slot = Math.floorMod(start + offset, SLOTS);
-            if (start < 0) slot = offset - 1;
             if (slots.get(slot).isPresent()) return slot;
         }
         return -1;

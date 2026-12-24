@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "openchannel:landline"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:test_cable_thin"
+  }
+}

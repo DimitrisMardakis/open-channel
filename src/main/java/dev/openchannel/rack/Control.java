@@ -85,6 +85,10 @@ public record Control(Kind kind, String key, String name, float u, float v, doub
         return new Control(Kind.SLIDER, "", name, u, v, 0, steps, 1, 0, value -> "", null, link);
     }
 
+    public static Control steppedKnob(String name, float u, float v, int steps, ControlLink link) {
+        return new Control(Kind.KNOB, "", name, u, v, 0, steps, 1, 0, value -> "", null, link);
+    }
+
     public boolean pushes() {
         return kind == Kind.BUTTON || kind == Kind.POWER;
     }
@@ -98,7 +102,7 @@ public record Control(Kind kind, String key, String name, float u, float v, doub
     }
 
     public boolean endless() {
-        return turns() && kind != Kind.SLIDER && link != null;
+        return turns() && kind != Kind.SLIDER && link != null && max <= min;
     }
 
     public double notch() {

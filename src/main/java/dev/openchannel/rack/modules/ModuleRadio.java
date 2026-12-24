@@ -95,7 +95,7 @@ public final class ModuleRadio {
 
             @Override
             public void setFrequency(Frequency frequency) {
-                int active = activePreset(stack);
+                int active = ModuleRadio.activePreset(stack);
                 stack.set(ModDataComponents.FREQUENCY.get(), frequency);
                 if (tunable(stack)) {
                     stack.set(ModDataComponents.PRESETS.get(), presetsOf(stack).with(active, frequency));

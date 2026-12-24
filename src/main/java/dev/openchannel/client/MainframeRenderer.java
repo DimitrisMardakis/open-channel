@@ -12,15 +12,23 @@ import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
 
 public final class MainframeRenderer implements BlockEntityRenderer<MainframeBlockEntity> {
     public MainframeRenderer(BlockEntityRendererProvider.Context context) {}
+
+    @Override
+    public boolean shouldRender(MainframeBlockEntity mainframe, Vec3 camera) {
+        return true;
+    }
 
     @Override
     public void render(MainframeBlockEntity mainframe, float partialTick, PoseStack pose, MultiBufferSource buffers, int light,
                        int overlay) {
         BlockPos at = mainframe.getBlockPos();
         Direction facing = mainframe.getBlockState().getValue(MainframeBlock.FACING);
+        if (ControlRenderer.behind(pose, facing)) return;
+        buffers = PartBuffers.over(buffers);
         MainframeFront.Panel panel = mainframe.panel();
         int lit = panel.lit();
         for (int i = 0; i < MainframeFront.LAMPS; i++) {

@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "k": {
+      "item": "minecraft:dried_kelp"
+    },
+    "n": {
+      "item": "minecraft:iron_nugget"
+    },
+    "C": {
+      "item": "minecraft:copper_ingot"
+    }
+  },
+  "pattern": [
+    " k ",
+    "nCn",
+    " k "
+  ],
+  "result": {
+    "count": 4,
+    "id": "openchannel:patch_cable"
+  }
+}

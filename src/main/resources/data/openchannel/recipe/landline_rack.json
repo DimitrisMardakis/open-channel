@@ -1,0 +1,33 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "T": {
+      "item": "openchannel:test_cable_thin"
+    },
+    "V": {
+      "item": "minecraft:lever"
+    },
+    "P": {
+      "item": "minecraft:comparator"
+    },
+    "C": {
+      "item": "minecraft:copper_ingot"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    }
+  },
+  "pattern": [
+    "ITI",
+    "VPC",
+    "IRI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:landline_rack"
+  }
+}

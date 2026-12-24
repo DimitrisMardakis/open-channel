@@ -1,3 +1,22 @@
 {
-  "parent": "openchannel:block/collinear_whip_item"
+  "parent": "openchannel:block/collinear_whip_item",
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "translation": [
+        3.98,
+        -0.36,
+        0
+      ],
+      "scale": [
+        0.89,
+        0.89,
+        0.89
+      ]
+    }
+  }
 }

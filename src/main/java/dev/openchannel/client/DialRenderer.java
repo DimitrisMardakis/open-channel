@@ -14,6 +14,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import software.bernie.geckolib.animatable.GeoAnimatable;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.animation.AnimatableManager;
@@ -37,34 +38,42 @@ final class DialRenderer {
     private static final float NEEDLE_TRAVEL = 6.4f;
     private static final int LETTER_HEIGHT = 7;
 
-    private static final Map<BlockEntity, Map<Integer, Dial>> DIALS = new WeakHashMap<>();
+    private static final Map<Object, Map<Integer, Dial>> DIALS = new WeakHashMap<>();
     private static final GeoObjectRenderer<Dial> DIAL = new GeoObjectRenderer<>(new DialModel());
 
     private DialRenderer() {}
 
     static void render(BlockEntity owner, int bay, BlockPos at, Direction facing, float u, float v, double out, boolean on,
                        double needle, String text, PoseStack pose, MultiBufferSource buffers, int light, float partialTick) {
+        Vec3 center = RackFace.point(at, facing, u, v, out);
+        Vec3 eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        pose.pushPose();
+        pose.translate(center.x - at.getX(), center.y - at.getY(), center.z - at.getZ());
+        pose.mulPose(Axis.YP.rotationDegrees(180f - facing.toYRot()));
+        render(owner, bay, on, needle, eye.closerThan(at.getCenter(), TEXT_DISTANCE) ? text : null, pose, buffers, light, partialTick);
+        pose.popPose();
+    }
+
+    static void render(Object owner, int bay, boolean on, double needle, @Nullable String text, PoseStack pose,
+                       MultiBufferSource buffers, int light, float partialTick) {
         Dial dial = DIALS.computeIfAbsent(owner, key -> new HashMap<>()).computeIfAbsent(bay, key -> new Dial());
         dial.on = on;
         dial.target = needle;
         int lit = on ? LightTexture.FULL_BRIGHT : light;
         pose.pushPose();
-        ControlRenderer.moveTo(pose, at, facing, u, v, out, Surplus.DIAL_SIZE);
+        ControlRenderer.sized(pose, Surplus.DIAL_SIZE);
         DIAL.render(pose, dial, buffers, null, null, lit, partialTick);
         pose.popPose();
-        Vec3 eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
-        if (eye.closerThan(at.getCenter(), TEXT_DISTANCE)) write(text, at, facing, u, v - TEXT_ABOVE, out, lit, pose, buffers);
+        if (text != null) write(text, lit, pose, buffers);
     }
 
-    private static void write(String text, BlockPos at, Direction side, float u, float v, double out, int light,
-                              PoseStack pose, MultiBufferSource buffers) {
+    private static void write(String text, int light, PoseStack pose, MultiBufferSource buffers) {
         Font font = Minecraft.getInstance().font;
-        Vec3 center = RackFace.point(at, side, u, v, out + TEXT_OUT);
         float wide = Math.max(1, font.width(text) - 1);
         float scale = (float) (Math.min(TEXT_HEIGHT / LETTER_HEIGHT, WIDEST_TEXT / wide) * RackFace.PIXEL);
         pose.pushPose();
-        pose.translate(center.x - at.getX(), center.y - at.getY(), center.z - at.getZ());
-        pose.mulPose(Axis.YP.rotationDegrees(-side.toYRot()));
+        pose.translate(0, TEXT_ABOVE * RackFace.PIXEL, -TEXT_OUT);
+        pose.mulPose(Axis.YP.rotationDegrees(180));
         pose.scale(scale, -scale, scale);
         font.drawInBatch(text, -wide / 2f, -LETTER_HEIGHT / 2f, INK, false, pose.last().pose(), buffers,
                 Font.DisplayMode.POLYGON_OFFSET, 0, light);

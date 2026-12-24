@@ -120,7 +120,7 @@ public final class CoaxCableTests {
             lay(helper, rf, one, Feeder.THIN, Cabling.Result.COAX_SIDES, "not from the RF jack");
             lay(helper, one, two, Feeder.THIN, Cabling.Result.COAX_SIDES, "nor base to base");
             lay(helper, one, one, Feeder.THIN, Cabling.Result.SAME_PLUG, "nor to itself");
-            lay(helper, coax, new Cabling.Base(one.at().offset(40, 0, 0)), Feeder.THIN, Cabling.Result.COAX_TOO_LONG,
+            lay(helper, coax, new Cabling.Base(one.at().offset(Antenna.Cabled.MOST_RUN_BLOCKS + 10, 0, 0)), Feeder.THIN, Cabling.Result.COAX_TOO_LONG,
                     "nor too far");
             lay(helper, one, coax, Feeder.SHIELDED, Cabling.Result.DONE, "either end can come first");
             lay(helper, coax, two, Feeder.THIN, Cabling.Result.PORT_IN_USE, "one base per rack");

@@ -17,7 +17,9 @@ public record Display(Size size, float u, float v, Text text, @Nullable ToDouble
         SMALL("display", 7f, 1.7f),
         LARGE("monitor", 12f, 4.6f),
         PAPER("paper", 12f, 5.6f),
-        NOTE("note", 7.4f, 3.5f);
+        NOTE("note", 7.4f, 3.5f),
+        SLIP("slip", 5.4f, 1.8f),
+        STRIP("strip", 11.6f, 1.8f);
 
         private final String model;
         private final float width;
@@ -30,7 +32,11 @@ public record Display(Size size, float u, float v, Text text, @Nullable ToDouble
         }
 
         public boolean isPaper() {
-            return this == PAPER || this == NOTE;
+            return this == PAPER || this == NOTE || oneLine();
+        }
+
+        public boolean oneLine() {
+            return this == SLIP || this == STRIP;
         }
 
         public String model() {

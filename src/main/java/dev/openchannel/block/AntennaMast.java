@@ -1,5 +1,9 @@
 package dev.openchannel.block;
 
+import dev.openchannel.radio.Frequency;
+import dev.openchannel.signal.AntennaMatching;
+import dev.openchannel.signal.Beam;
+import dev.openchannel.signal.LogPeriodic;
 import dev.openchannel.signal.Yagi;
 import dev.openchannel.signal.YagiSize;
 import org.jetbrains.annotations.Nullable;
@@ -20,7 +24,7 @@ public final class AntennaMast {
 
     private AntennaMast() {}
 
-    public record MountedPanel(Direction facing, int swing, int tilt, int height, @Nullable Yagi yagi) {
+    public record MountedPanel(Direction facing, int swing, int tilt, int height, @Nullable Beam beam) {
         private static final int HEIGHT_MASK = 0x1FF, SIZE_AT = 17, CUT_AT = 20;
 
         public MountedPanel(Direction facing, int swing, int tilt, int height) {
@@ -32,26 +36,43 @@ public final class AntennaMast {
                 return new MountedPanel(state.getValue(YagiBlock.FACING),
                         state.getValue(YagiBlock.SWING) - PanelBlock.MIDDLE, 0, 0, YagiBlock.yagiOf(state));
             }
+            if (state.getBlock() instanceof LogPeriodicBlock) {
+                return new MountedPanel(state.getValue(LogPeriodicBlock.FACING), 0, 0, 0, LogPeriodicBlock.of(state));
+            }
             return new MountedPanel(state.getValue(PanelBlock.FACING),
                     state.getValue(PanelBlock.SWING) - PanelBlock.MIDDLE,
                     state.getValue(PanelBlock.TILT) - PanelBlock.MIDDLE, 0);
         }
 
         public MountedPanel at(int height) {
-            return new MountedPanel(facing, swing, tilt, height, yagi);
+            return new MountedPanel(facing, swing, tilt, height, beam);
+        }
+
+        public boolean carries(@Nullable Frequency frequency) {
+            return beam == null ? AntennaMatching.fmBroadcast(frequency) : beam.carries(frequency);
         }
 
         public int packed() {
-            int own = yagi == null ? 0 : yagi.size().ordinal() + 1 << SIZE_AT | yagi.cut() << CUT_AT;
+            int own = switch (beam) {
+                case Yagi yagi -> yagi.size().ordinal() + 1 << SIZE_AT | yagi.cut() << CUT_AT;
+                case LogPeriodic log -> YagiSize.values().length + log.boom() << SIZE_AT | (log.wide() ? 1 : 0) << CUT_AT;
+                case null, default -> 0;
+            };
             return facing.get2DDataValue() | (swing + 2) << 2 | (tilt + 2) << 5 | height << 8 | own;
         }
 
         public static MountedPanel unpacked(int packed) {
-            int size = Math.min(packed >> SIZE_AT & 7, YagiSize.values().length);
             return new MountedPanel(Direction.from2DDataValue(packed & 3),
                     Math.clamp(((packed >> 2) & 7) - 2, -2, 2), Math.clamp(((packed >> 5) & 7) - 2, -2, 2),
                     packed >> 8 & HEIGHT_MASK,
-                    size == 0 ? null : new Yagi(YagiSize.values()[size - 1], packed >> CUT_AT & 15));
+                    beamOf(packed >> SIZE_AT & 7, packed >> CUT_AT & 15));
+        }
+
+        @Nullable
+        private static Beam beamOf(int kind, int cut) {
+            int yagis = YagiSize.values().length;
+            if (kind == 0) return null;
+            return kind <= yagis ? new Yagi(YagiSize.values()[kind - 1], cut) : new LogPeriodic(kind - yagis, cut == 1);
         }
     }
 
@@ -75,7 +96,8 @@ public final class AntennaMast {
             for (Direction side : Direction.Plane.HORIZONTAL) {
                 at.setWithOffset(foot, side.getStepX(), height, side.getStepZ());
                 BlockState state = level.getBlockState(at);
-                if (!(state.getBlock() instanceof PanelBlock || state.getBlock() instanceof YagiBlock)
+                if (!(state.getBlock() instanceof PanelBlock || state.getBlock() instanceof YagiBlock
+                        || state.getBlock() instanceof LogPeriodicBlock && state.getValue(LogPeriodicBlock.SPOT) == 0)
                         || state.getValue(SideAntennaBlock.FACING) != side) continue;
                 if (out == null) out = new ArrayList<>(4);
                 out.add(MountedPanel.of(state).at(height));

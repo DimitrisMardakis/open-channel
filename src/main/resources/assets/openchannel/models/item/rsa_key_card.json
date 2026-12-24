@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "openchannel:item/patch_cable"
+    "layer0": "openchannel:item/rsa_key_card"
   }
 }

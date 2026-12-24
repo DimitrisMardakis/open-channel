@@ -26,11 +26,6 @@ public enum Feeder {
         return dbPerBlock * Math.max(0, mastBlocks);
     }
 
-    public int bestMastBlocks() {
-        if (dbPerBlock <= 0) return Integer.MAX_VALUE;
-        return (int) Math.round(20.0 / Math.log(10) / dbPerBlock);
-    }
-
     public Feeder orWorse(Feeder other) {
         return other.dbPerBlock > this.dbPerBlock ? other : this;
     }

@@ -1,7 +1,6 @@
 package dev.openchannel.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Axis;
 import dev.openchannel.block.RackBlock;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.rack.RackBays;
@@ -10,40 +9,35 @@ import dev.openchannel.rack.RackModuleItem;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
-import net.minecraft.client.renderer.entity.ItemRenderer;
 import net.minecraft.core.Direction;
-import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 
 public final class RackRenderer implements BlockEntityRenderer<RackBlockEntity> {
-    private static final float BAY_HEIGHT = 4f / 16f;
+    public RackRenderer(BlockEntityRendererProvider.Context context) {}
 
-    private final ItemRenderer items;
-
-    public RackRenderer(BlockEntityRendererProvider.Context context) {
-        this.items = context.getItemRenderer();
+    @Override
+    public boolean shouldRender(RackBlockEntity rack, Vec3 camera) {
+        return true;
     }
 
     @Override
     public void render(RackBlockEntity rack, float partialTick, PoseStack pose, MultiBufferSource buffers,
                        int light, int overlay) {
         Direction facing = rack.getBlockState().getValue(RackBlock.FACING);
-        float turn = 180f - facing.toYRot();
+        boolean close = ControlRenderer.close(pose);
+        boolean front = !ControlRenderer.behind(pose, facing);
+        boolean back = close && !ControlRenderer.behind(pose, RackFace.socketSide(facing));
+        MultiBufferSource parts = PartBuffers.over(buffers);
         for (int start = 0; start < RackBays.COUNT; start++) {
             ItemStack stack = rack.moduleAt(start);
             if (!(stack.getItem() instanceof RackModuleItem module)) continue;
-            int lowest = RackBays.lowest(start, module.size());
-            pose.pushPose();
-            pose.translate(0.5, 0.5, 0.5);
-            pose.mulPose(Axis.YP.rotationDegrees(turn));
-            pose.translate(0, (RackBays.COUNT - 1 - lowest) * BAY_HEIGHT, 0);
-            items.renderStatic(stack, ItemDisplayContext.NONE, light, overlay, pose, buffers, rack.getLevel(), 0);
-            pose.popPose();
-            SocketRenderer.render(rack, RackFace.socketSide(facing), start, module.behaviour().ports(), pose, buffers, light, partialTick);
-            ControlRenderer.render(rack, facing, start, module.behaviour().controls(), stack, pose, buffers, light,
+            if (back) SocketRenderer.render(rack, RackFace.socketSide(facing), start, module.behaviour().ports(), pose, parts, light, partialTick);
+            if (!front) continue;
+            ControlRenderer.render(rack, facing, start, module.behaviour().controls(), stack, close, pose, parts, light,
                     partialTick);
-            GaugeRenderer.render(rack, facing, start, module.behaviour().gauges(), stack, pose, buffers, light, partialTick);
-            PanelRenderer.render(rack, facing, start, module.behaviour(), stack, pose, buffers, light, partialTick);
+            GaugeRenderer.render(rack, facing, start, module.behaviour().gauges(), stack, pose, parts, light, partialTick);
+            PanelRenderer.render(rack, facing, start, module.behaviour(), stack, pose, parts, light, partialTick);
         }
     }
 }

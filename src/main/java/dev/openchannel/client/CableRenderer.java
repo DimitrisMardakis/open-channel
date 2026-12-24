@@ -8,6 +8,7 @@ import dev.openchannel.cable.AnchorRows;
 import dev.openchannel.cable.CableCrowd;
 import dev.openchannel.cable.CableRoute;
 import dev.openchannel.cable.CableSocket;
+import dev.openchannel.cable.CableDrum;
 import dev.openchannel.cable.CableEnds;
 import dev.openchannel.cable.CablePath;
 import dev.openchannel.cable.CableSpace;
@@ -15,6 +16,7 @@ import dev.openchannel.rack.Port;
 import dev.openchannel.rack.RackFace;
 import dev.openchannel.rack.RackModuleItem;
 import dev.openchannel.rack.circuit.Wire;
+import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.Feeder;
 import dev.openchannel.station.StationBlockEntity;
 import net.minecraft.Util;
@@ -27,6 +29,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.thread.ProcessorMailbox;
 import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -39,33 +42,43 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.UnaryOperator;
 
 public final class CableRenderer {
-    private static final double MOST_BLOCKS = 64;
+    private static final double MOST_BLOCKS = Antenna.Cabled.MOST_RUN_BLOCKS + 4;
     private static final int LOOKS_PER_TICK = 4;
     private static final int LOOK_AGAIN_TICKS = 10;
 
     private enum Look {
-        PATCH("block/cable_black", Feeder.NONE),
-        THIN("block/test_cable_thin", Feeder.THIN),
-        SHIELDED("block/test_cable_shielded", Feeder.SHIELDED),
-        HARDLINE("block/test_cable_hardline", Feeder.HARDLINE);
+        PATCH(Feeder.NONE),
+        THIN(Feeder.THIN),
+        SHIELDED(Feeder.SHIELDED),
+        HARDLINE(Feeder.HARDLINE);
 
-        private final ResourceLocation texture;
+        private final ResourceLocation plain;
+        private final Map<DyeColor, ResourceLocation> coloured = new EnumMap<>(DyeColor.class);
         private final double half;
 
-        Look(String texture, Feeder coax) {
-            this.texture = OpenChannel.id(texture);
+        Look(Feeder coax) {
+            String name = "block/cable/" + name().toLowerCase(Locale.ROOT);
+            this.plain = OpenChannel.id(name);
+            for (DyeColor colour : DyeColor.values()) coloured.put(colour, OpenChannel.id(name + "_" + colour.getName()));
             this.half = AnchorRows.pixels(coax) / 32.0;
+        }
+
+        private ResourceLocation texture(@Nullable DyeColor colour) {
+            return colour == null ? plain : coloured.getOrDefault(colour, plain);
         }
 
         private static Look of(Feeder coax) {
@@ -83,6 +96,8 @@ public final class CableRenderer {
         private final Look look;
         @Nullable
         private CableRoute route;
+        @Nullable
+        private DyeColor colour;
         private long fingerprint;
         private long job;
         private boolean crowded;
@@ -92,6 +107,8 @@ public final class CableRenderer {
         private SectionPos lowest;
         @Nullable
         private SectionPos highest;
+        @Nullable
+        private AABB around;
         private List<Vec3> path = List.of();
         private Map<Long, CableMesh.Piece> pieces = Map.of();
 
@@ -116,7 +133,7 @@ public final class CableRenderer {
     private static final Set<BlockEntity> ENDS = new HashSet<>();
     private static final Map<Wire, Cable> CABLES = new HashMap<>();
     private static final Set<Cable> STALE = new TreeSet<>(Comparator.comparing(cable -> cable.wire, Wire.ORDER));
-    private static final Map<BlockPos, Map<Wire, AnchorRows.Spot>> ANCHORS = new HashMap<>();
+    private static final Map<BlockPos, List<Wire>> ANCHORS = new HashMap<>();
     private static final Map<Wire, Laid> LAID = new TreeMap<>(Wire.ORDER);
     private static final ProcessorMailbox<Runnable> LAYING =
             ProcessorMailbox.create(Util.backgroundExecutor(), "openchannel-cables");
@@ -167,12 +184,14 @@ public final class CableRenderer {
 
     private static void gather(ClientLevel level) {
         Set<Wire> wires = new HashSet<>();
+        Map<Wire, DyeColor> colours = new HashMap<>();
         Set<BlockPos> wiredStations = new HashSet<>();
         for (BlockEntity end : ENDS) {
             if (!(end instanceof RackBlockEntity rack)) continue;
             for (Wire wire : rack.clientWires()) {
                 if (!keptBy(rack, wire)) continue;
-                wires.add(wire);
+                wires.add(wire.plain());
+                if (wire.colour() != null) colours.put(wire.plain(), wire.colour());
                 if (wire.from().isStation()) wiredStations.add(wire.from().station());
             }
         }
@@ -186,9 +205,10 @@ public final class CableRenderer {
         Map<BlockPos, List<Wire>> over = new HashMap<>();
         for (Wire wire : wires) for (BlockPos at : wire.over()) over.computeIfAbsent(at, one -> new ArrayList<>()).add(wire);
         ANCHORS.clear();
-        over.forEach((at, there) -> ANCHORS.put(at, AnchorRows.spots(there)));
+        ANCHORS.putAll(over);
         for (Wire wire : wires) {
             Cable cable = CABLES.computeIfAbsent(wire, Cable::new);
+            colour(cable, colours.get(wire));
             CableRoute route = route(level, wire);
             if (route == null) {
                 lift(cable);
@@ -199,19 +219,38 @@ public final class CableRenderer {
         }
     }
 
+    private static void colour(Cable cable, @Nullable DyeColor colour) {
+        if (cable.colour == colour) return;
+        cable.colour = colour;
+        cable.pieces.keySet().forEach(CableRenderer::redraw);
+    }
+
+    static List<CableColouring.Shown> near(UnaryOperator<Vec3> world, Vec3 eye, double far) {
+        List<CableColouring.Shown> near = new ArrayList<>();
+        for (Cable cable : CABLES.values()) {
+            if (cable.around == null) continue;
+            Vec3 middle = cable.around.getCenter();
+            double reach = far + middle.distanceTo(new Vec3(cable.around.maxX, cable.around.maxY, cable.around.maxZ));
+            if (middle.distanceToSqr(eye) > reach * reach && world.apply(middle).distanceToSqr(eye) > reach * reach) continue;
+            near.add(new CableColouring.Shown(cable.wire, cable.path, cable.look.half, cable.colour));
+        }
+        return near;
+    }
+
     @Nullable
     private static CableRoute route(ClientLevel level, Wire wire) {
         CableSocket start = socket(level, wire, true), end = socket(level, wire, false);
         if (start == null || end == null) return null;
-        List<Vec3> holds = new ArrayList<>();
+        List<CableDrum> drums = new ArrayList<>();
         for (BlockPos at : wire.over()) {
             BlockState anchor = level.getBlockState(at);
-            Map<Wire, AnchorRows.Spot> spots = ANCHORS.getOrDefault(at, Map.of());
-            AnchorRows.Spot spot = spots.get(wire);
-            if (spot == null || !(anchor.getBlock() instanceof CableAnchorBlock)) continue;
-            holds.add(AnchorRows.hold(at, anchor.getValue(CableAnchorBlock.FACING), spots.keySet(), spot));
+            List<Wire> there = ANCHORS.getOrDefault(at, List.of());
+            if (!there.contains(wire) || !(anchor.getBlock() instanceof CableAnchorBlock)) continue;
+            Direction.Axis bar = CableAnchorBlock.bar(anchor);
+            drums.add(AnchorRows.drum(at, anchor.getValue(CableAnchorBlock.FACING), bar,
+                    AnchorRows.spots(at, bar, there).get(wire)));
         }
-        return new CableRoute(start, holds, end);
+        return new CableRoute(start, drums, end);
     }
 
     private static boolean keptBy(RackBlockEntity rack, Wire wire) {
@@ -255,7 +294,7 @@ public final class CableRenderer {
             List<Vec3> path = List.of();
             Map<Long, CableMesh.Piece> pieces = Map.of();
             try {
-                CableCrowd crowd = new CableCrowd(route.stops());
+                CableCrowd crowd = new CableCrowd(route.ends());
                 LAID.forEach((wire, laid) -> {
                     if (Wire.ORDER.compare(wire, cable.wire) < 0 && laid.around.intersects(around)) {
                         crowd.add(laid.path, laid.half);
@@ -281,6 +320,7 @@ public final class CableRenderer {
         makeRoom(cable, drawn.path());
         hide(cable);
         cable.path = drawn.path();
+        cable.around = cable.path.isEmpty() ? null : around(cable.path);
         cable.pieces = drawn.pieces();
         for (long section : cable.pieces.keySet()) {
             BY_SECTION.computeIfAbsent(section, at -> new ArrayList<>()).add(cable);
@@ -320,6 +360,7 @@ public final class CableRenderer {
         }
         cable.pieces = Map.of();
         cable.path = List.of();
+        cable.around = null;
     }
 
     private static void drop(Cable cable) {
@@ -342,7 +383,7 @@ public final class CableRenderer {
         for (Cable cable : here) {
             CableMesh.Piece piece = cable.pieces.get(section);
             TextureAtlasSprite sprite = Minecraft.getInstance().getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
-                    .apply(cable.look.texture);
+                    .apply(cable.look.texture(cable.colour));
             event.addRenderer(context -> piece.draw(context, sprite));
         }
     }

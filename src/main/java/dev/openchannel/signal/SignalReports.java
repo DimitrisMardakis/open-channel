@@ -60,7 +60,11 @@ public final class SignalReports {
     }
 
     public void report(UUID listener, UUID channel, float quality, float spareDb, long nowMillis) {
-        latest.put(new Key(listener, channel), new Report(quality, spareDb, 1f, nowMillis));
+        report(listener, channel, quality, spareDb, 1f, nowMillis);
+    }
+
+    public void report(UUID listener, UUID channel, float quality, float spareDb, float volume, long nowMillis) {
+        latest.put(new Key(listener, channel), new Report(quality, spareDb, volume, nowMillis));
     }
 
     public void reportSpeaker(UUID listener, UUID channel, float quality, float volume, long nowMillis) {

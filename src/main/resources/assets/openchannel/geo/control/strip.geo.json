@@ -1,0 +1,169 @@
+{
+  "format_version": "1.12.0",
+  "minecraft:geometry": [
+    {
+      "description": {
+        "identifier": "geometry.strip",
+        "texture_width": 128,
+        "texture_height": 128,
+        "visible_bounds_width": 1,
+        "visible_bounds_height": 1,
+        "visible_bounds_offset": [
+          0,
+          0,
+          0
+        ]
+      },
+      "bones": [
+        {
+          "name": "off",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -5.8,
+                -0.9,
+                -0.15
+              ],
+              "size": [
+                11.6,
+                1.8,
+                0.15
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    90
+                  ],
+                  "uv_size": [
+                    96,
+                    14
+                  ]
+                },
+                "east": {
+                  "uv": [
+                    1,
+                    91
+                  ],
+                  "uv_size": [
+                    2,
+                    2
+                  ]
+                },
+                "west": {
+                  "uv": [
+                    1,
+                    91
+                  ],
+                  "uv_size": [
+                    2,
+                    2
+                  ]
+                },
+                "up": {
+                  "uv": [
+                    1,
+                    91
+                  ],
+                  "uv_size": [
+                    2,
+                    2
+                  ]
+                },
+                "down": {
+                  "uv": [
+                    1,
+                    91
+                  ],
+                  "uv_size": [
+                    2,
+                    2
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "on",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -5.8,
+                -0.9,
+                -0.15
+              ],
+              "size": [
+                11.6,
+                1.8,
+                0.15
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    0,
+                    104
+                  ],
+                  "uv_size": [
+                    96,
+                    14
+                  ]
+                },
+                "east": {
+                  "uv": [
+                    1,
+                    105
+                  ],
+                  "uv_size": [
+                    2,
+                    2
+                  ]
+                },
+                "west": {
+                  "uv": [
+                    1,
+                    105
+                  ],
+                  "uv_size": [
+                    2,
+                    2
+                  ]
+                },
+                "up": {
+                  "uv": [
+                    1,
+                    105
+                  ],
+                  "uv_size": [
+                    2,
+                    2
+                  ]
+                },
+                "down": {
+                  "uv": [
+                    1,
+                    105
+                  ],
+                  "uv_size": [
+                    2,
+                    2
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

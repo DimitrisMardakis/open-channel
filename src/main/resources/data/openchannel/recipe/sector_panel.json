@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "C": {
+      "item": "minecraft:copper_ingot"
+    },
+    "g": {
+      "item": "minecraft:glass_pane"
+    },
+    "S": {
+      "item": "openchannel:test_cable_shielded"
+    }
+  },
+  "pattern": [
+    "ICg",
+    "ISg",
+    "ICg"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:sector_panel"
+  }
+}

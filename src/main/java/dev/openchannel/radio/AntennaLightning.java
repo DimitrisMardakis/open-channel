@@ -1,5 +1,6 @@
 package dev.openchannel.radio;
 
+import dev.openchannel.block.LogPeriodicBlock;
 import dev.openchannel.block.YagiBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import dev.openchannel.block.AntennaBaseBlockEntity;
@@ -61,6 +62,11 @@ public final class AntennaLightning {
             for (Direction side : Direction.Plane.HORIZONTAL) {
                 BlockPos beside = at.relative(side);
                 BlockState hung = level.getBlockState(beside);
+                if (LogPeriodicBlock.hangsOn(hung, side)) {
+                    for (int out = hung.getValue(LogPeriodicBlock.BOOM) - 1; out >= 0; out--) {
+                        level.setBlock(beside.relative(side, out), Blocks.AIR.defaultBlockState(), 3);
+                    }
+                }
                 if (CollinearBlock.hangsOn(hung, side) || YagiBlock.hangsOn(hung, side)) {
                     level.setBlock(beside, Blocks.AIR.defaultBlockState(), 3);
                 }

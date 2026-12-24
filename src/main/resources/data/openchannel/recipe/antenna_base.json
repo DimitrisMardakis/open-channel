@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "T": {
+      "item": "openchannel:test_cable_thin"
+    },
+    "c": {
+      "tag": "c:concretes"
+    },
+    "C": {
+      "item": "minecraft:copper_ingot"
+    }
+  },
+  "pattern": [
+    "ITI",
+    "cCc",
+    "ccc"
+  ],
+  "result": {
+    "count": 1,
+    "id": "openchannel:antenna_base"
+  }
+}

@@ -20,8 +20,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.renderer.GeoObjectRenderer;
 
@@ -33,22 +34,42 @@ import java.util.WeakHashMap;
 final class ControlRenderer {
     private record Slot(int bay, int control) {}
 
-    private static final Map<BlockEntity, Map<Slot, ControlAnimatable>> SHOWN = new WeakHashMap<>();
+    private static final Map<Object, Map<Slot, ControlAnimatable>> SHOWN = new WeakHashMap<>();
     private record Look(Control.Kind kind, boolean plain, boolean letters) {}
 
     private static final Map<Look, GeoObjectRenderer<ControlAnimatable>> BY_LOOK = new HashMap<>();
 
     private static final String GLOWING = "on";
+    private static final float SMALL_PARTS_DISTANCE = 64;
 
     private ControlRenderer() {}
 
+    static boolean close(PoseStack pose) {
+        return pose.last().pose().getTranslation(new Vector3f()).length() < SMALL_PARTS_DISTANCE;
+    }
+
+    static boolean behind(PoseStack pose, Direction side) {
+        Vector3f eye = pose.last().pose().invertAffine(new Matrix4f()).transformPosition(new Vector3f()).sub(0.5f, 0.5f, 0.5f);
+        float out = eye.dot(side.step());
+        float aside = (float) Math.sqrt(Math.max(0, eye.lengthSquared() - out * out));
+        return 0.5f - out > aside + 1;
+    }
+
+    static boolean small(Control control) {
+        return switch (control.kind()) {
+            case BUTTON, SWITCH, KNOB, WHEEL -> true;
+            case SLIDER, LABEL, POWER, SCREEN, SLOT -> false;
+        };
+    }
+
     static void render(RackBlockEntity rack, Direction facing, int start, List<Control> controls, ItemStack stack,
-                       PoseStack pose, MultiBufferSource buffers, int light, float partialTick) {
+                       boolean close, PoseStack pose, MultiBufferSource buffers, int light, float partialTick) {
         BlockPos at = rack.getBlockPos();
         boolean working = Lamp.working(rack.statusOf(start));
         for (int i = 0; i < controls.size(); i++) {
             Control control = controls.get(i);
             boolean label = control.kind() == Control.Kind.LABEL;
+            if (!close && small(control)) continue;
             WheelLink wheel = control.link() instanceof WheelLink link ? link : null;
             boolean letters = wheel != null && wheel.notches() == ScrambleCode.LETTERS;
             double value = label ? working ? 1 : 0 : wheel != null ? rack.wheelsOf(start).digit(wheel.wheel())
@@ -61,7 +82,7 @@ final class ControlRenderer {
         }
     }
 
-    static void draw(BlockEntity owner, int bay, int index, Control control, double value, PoseStack pose,
+    static void draw(Object owner, int bay, int index, Control control, double value, PoseStack pose,
                      MultiBufferSource buffers, int light, float partialTick) {
         ControlAnimatable shown = shownAt(owner, new Slot(bay, index), control);
         shown.show(value);
@@ -89,7 +110,7 @@ final class ControlRenderer {
         int wide = font.width(symbol);
         pose.pushPose();
         toPanelFace(pose, rack.getBlockPos(), facing, start, control.u(), control.v());
-        float scale = 1.35f / 7f * (float) RackFace.PIXEL;
+        float scale = control.size() * 1.35f / 7f * (float) RackFace.PIXEL;
         pose.scale(scale, -scale, scale);
         font.drawInBatch(Component.literal(symbol).getVisualOrderText(), -wide / 2f, -3.5f, 0xFFFFFFFF,
                 false, pose.last().pose(), buffers, Font.DisplayMode.POLYGON_OFFSET, 0, LightTexture.FULL_BRIGHT);
@@ -115,6 +136,10 @@ final class ControlRenderer {
         Vec3 center = RackFace.point(rack, facing, u, fromTop, out);
         pose.translate(center.x - rack.getX(), center.y - rack.getY(), center.z - rack.getZ());
         pose.mulPose(Axis.YP.rotationDegrees(180f - facing.toYRot()));
+        sized(pose, size);
+    }
+
+    static void sized(PoseStack pose, float size) {
         pose.scale(size, size, size);
         pose.translate(-0.5f, -0.51f, -0.5f);
     }
@@ -127,7 +152,11 @@ final class ControlRenderer {
         shownAt(found.owner(), new Slot(place.bay(), place.control()), found.control()).press();
     }
 
-    private static ControlAnimatable shownAt(BlockEntity owner, Slot slot, Control control) {
+    static void press(Object owner, int index, Control control) {
+        shownAt(owner, new Slot(0, index), control).press();
+    }
+
+    private static ControlAnimatable shownAt(Object owner, Slot slot, Control control) {
         Map<Slot, ControlAnimatable> onRack = SHOWN.computeIfAbsent(owner, key -> new HashMap<>());
         ControlAnimatable shown = onRack.get(slot);
         if (shown == null || shown.control() != control) {

@@ -1,12 +1,12 @@
 package dev.openchannel.station;
 
-import dev.openchannel.block.Landline;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.rack.AudioSource;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.signal.Antenna;
+import dev.openchannel.signal.Feeder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -99,7 +99,15 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
 
     @Override
     public void feedTransmitters(List<ModuleNode.Id> transmitters) {
-        if (this.transmitters.equals(transmitters)) return;
+        connect(site, transmitters);
+    }
+
+    private void connect(@Nullable Antenna.Cabled site, List<ModuleNode.Id> transmitters) {
+        if (java.util.Objects.equals(this.site, site) && this.transmitters.equals(transmitters)) {
+            write();
+            return;
+        }
+        this.site = site;
         this.transmitters = List.copyOf(transmitters);
         setChanged();
         write();
@@ -116,16 +124,24 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
         return station == null ? null : StationBroadcaster.framesOf(station);
     }
 
-    public static void feedTransmitters(net.minecraft.server.MinecraftServer server, Station station,
-                                        List<ModuleNode.Id> transmitters) {
+    @Nullable
+    private static Antenna.Cabled onSite(@Nullable UUID site) {
+        return site == null ? null : new Antenna.Cabled(site, Feeder.NONE, 0);
+    }
+
+    public static boolean connect(net.minecraft.server.MinecraftServer server, Station station, @Nullable UUID siteId,
+                                  List<ModuleNode.Id> transmitters) {
+        Antenna.Cabled site = onSite(siteId);
+        if (java.util.Objects.equals(site, station.site()) && transmitters.equals(station.transmitters())) return false;
         ServerLevel level = server.getLevel(station.dimension());
         if (level != null && level.isLoaded(station.at())
                 && level.getBlockEntity(station.at()) instanceof StationBlockEntity here
                 && station.id().equals(here.stationId())) {
-            here.feedTransmitters(transmitters);
-            return;
+            here.connect(site, transmitters);
+            return true;
         }
-        StationStore.of(server).remember(station.feeding(transmitters));
+        StationStore.of(server).remember(station.connectedTo(site, transmitters));
+        return true;
     }
 
     public net.minecraft.core.Direction facing() {
@@ -398,14 +414,6 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
         return site;
     }
 
-    public void remeasure() {
-        if (level == null || level.isClientSide) return;
-        Antenna.Cabled now = Landline.traceFrom(level, level.dimension(), worldPosition);
-        if (java.util.Objects.equals(now, site)) return;
-        site = now;
-        write();
-    }
-
     public void apply(String name, Frequency frequency, String source, boolean on) {
         boolean wasOn = this.on;
         String was = this.source;
@@ -461,7 +469,7 @@ public class StationBlockEntity extends BlockEntity implements AudioSource {
         super.onLoad();
         dev.openchannel.cable.CableEnds.changed(this);
         if (level instanceof ServerLevel server) {
-            site = Landline.traceFrom(level, level.dimension(), worldPosition);
+            site = onSite(dev.openchannel.rack.RackModuleStore.of(server).siteOfStation(worldPosition));
             Station known = id == null ? null : StationStore.of(server.getServer()).get(id);
             if (known != null && known.on() == on) {
                 source = known.source();

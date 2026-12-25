@@ -129,7 +129,7 @@ public final class TransmitterTests {
             RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
             StationBlockEntity studio = (StationBlockEntity) helper.getBlockEntity(STATION);
             studio.apply("Jazz", F, "jazz.mp3", true);
-            check(helper, studio.siteId() != null, "the station is on the mainframe's site");
+            check(helper, studio.siteId() == null, "touching the mainframe alone puts the station on no site");
             check(helper, rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get())), "a transmitter is fitted");
             BlockPos rackAt = helper.absolutePos(RACK);
             ModuleNode.Id transmitter = new ModuleNode.Id(rackAt, 0);
@@ -138,6 +138,7 @@ public final class TransmitterTests {
             check(helper, heard(helper, studio.station()).isEmpty(), "with no transmitter it is off air");
             Cabling.Result source = Checks.feedTransmitter(helper, STATION, RACK);
             check(helper, source == Cabling.Result.DONE, "the station binds to the transmitter: " + source);
+            check(helper, studio.siteId() != null, "and its cable puts it on the rack's site");
             check(helper, heard(helper, studio.station()).isEmpty(), "a transmitter alone is still off air");
 
             Cabling.Result wire = Checks.feedLandlineRack(helper, RACK, LINE);
@@ -164,7 +165,7 @@ public final class TransmitterTests {
             RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
             StationBlockEntity studio = (StationBlockEntity) helper.getBlockEntity(STATION);
             studio.apply("Jazz", AM, "jazz.mp3", true);
-            check(helper, studio.siteId() != null, "the station is on the mainframe's site");
+            check(helper, studio.siteId() == null, "touching the mainframe alone puts the station on no site");
             check(helper, rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get())), "a transmitter is fitted");
             BlockPos rackAt = helper.absolutePos(RACK);
             ModuleNode.Id transmitter = new ModuleNode.Id(rackAt, 0);
@@ -173,6 +174,7 @@ public final class TransmitterTests {
             check(helper, heard(helper, studio.station(), AM).isEmpty(), "with no transmitter it is off air");
             Cabling.Result source = Checks.feedTransmitter(helper, STATION, RACK);
             check(helper, source == Cabling.Result.DONE, "the station binds to the transmitter: " + source);
+            check(helper, studio.siteId() != null, "and its cable puts it on the rack's site");
             check(helper, heard(helper, studio.station(), AM).isEmpty(), "a transmitter alone is still off air");
 
             Cabling.Result wire = Checks.feedLandlineRack(helper, RACK, LINE);
@@ -205,7 +207,7 @@ public final class TransmitterTests {
             RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(RACK);
             StationBlockEntity studio = (StationBlockEntity) helper.getBlockEntity(STATION);
             studio.apply("Jazz", F, "jazz.mp3", true);
-            check(helper, studio.siteId() != null, "the station is on the mainframe's site");
+            check(helper, studio.siteId() == null, "touching the mainframe alone puts the station on no site");
             check(helper, rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get())), "a transmitter is fitted");
             BlockPos rackAt = helper.absolutePos(RACK);
             ModuleNode.Id transmitter = new ModuleNode.Id(rackAt, 0);

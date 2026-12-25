@@ -123,7 +123,7 @@ public final class StationTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 60)
-    public static void theStationBlockFindsItsMainframe(GameTestHelper helper) {
+    public static void aStationTouchingAMainframeStillNeedsACable(GameTestHelper helper) {
         BlockPos at = new BlockPos(1, 2, 1), cable = new BlockPos(2, 2, 1), cabinet = new BlockPos(3, 2, 1);
         helper.setBlock(at, ModBlocks.STATION.get());
         helper.setBlock(cable, ModBlocks.HARDLINE_LANDLINE.get());
@@ -132,11 +132,10 @@ public final class StationTests {
             StationBlockEntity block = (StationBlockEntity) helper.getBlockEntity(at);
             StationStore store = StationStore.of(helper.getLevel().getServer());
             Station saved = store.get(block.stationId());
-            check(helper, saved != null && saved.site() != null && saved.site().runBlocks() == 1,
-                    "down one block of landline it finds the mainframe: " + saved);
-            helper.setBlock(cable, Blocks.AIR);
-            Station cut = store.get(block.stationId());
-            check(helper, cut != null && cut.site() == null, "and cutting the cable cuts it off: " + cut);
+            check(helper, saved != null && saved.site() == null, "a landline to the mainframe does nothing: " + saved);
+            helper.setBlock(cable, ModBlocks.MAINFRAME.get());
+            Station beside = store.get(block.stationId());
+            check(helper, beside != null && beside.site() == null, "and neither does touching one: " + beside);
             helper.setBlock(at, Blocks.AIR);
             helper.succeed();
         });

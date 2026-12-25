@@ -63,7 +63,7 @@ public final class Cabling {
     }
 
     public enum Result {
-        DONE, SAME_PLUG, SAME_MODULE, NO_PORT, NO_SITE, WRONG_SITE, PORT_IN_USE, WRONG_WAY, COAX_ONLY,
+        DONE, SAME_PLUG, SAME_MODULE, NO_PORT, WRONG_SITE, PORT_IN_USE, WRONG_WAY, COAX_ONLY,
         NOT_TRANSMITTER, TOO_LONG, TOO_MANY_RACKS, TUNER_SIDES, RECEIVER_SIDES, DIPLEXER_SIDES, DUPLEXER_SIDES,
         COMBINER_SIDES, SCRAMBLER_SIDES, SPLITTER_SIDES, SPLITTER_IN, TEST_SOCKET, TWO_DIPLEXERS, COAX_SIDES, COAX_TOO_LONG, COAX_NOT_ENOUGH, ANCHOR_FULL
     }
@@ -374,15 +374,13 @@ public final class Cabling {
         Station station = (Station) (first instanceof Station ? first : second);
         Plug other = first instanceof Station ? second : first;
         if (!(other instanceof ModulePort port)) return Result.NOT_TRANSMITTER;
-        if (!(level.getBlockEntity(station.at()) instanceof StationBlockEntity studio)) return Result.NO_PORT;
+        if (!(level.getBlockEntity(station.at()) instanceof StationBlockEntity)) return Result.NO_PORT;
         Resolved end = resolve(level, port);
         if (end == null) return Result.NO_PORT;
         if (!end.port().takesIn()) return Result.WRONG_WAY;
         if (forTests(end)) return Result.TEST_SOCKET;
         if (Combiner.isCombiner(end.stack())) return Result.COMBINER_SIDES;
         if (splitterOut(end)) return Result.SPLITTER_IN;
-        if (studio.siteId() == null || end.site() == null) return Result.NO_SITE;
-        if (!studio.siteId().equals(end.site())) return Result.WRONG_SITE;
         RackModuleStore store = RackModuleStore.of(level);
         if (store.anyWire(had -> had.fromStation(station.at()))) return Result.PORT_IN_USE;
         if (occupied(store, end)) return Result.PORT_IN_USE;

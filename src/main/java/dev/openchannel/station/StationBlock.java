@@ -117,7 +117,6 @@ public class StationBlock extends BaseEntityBlock {
         Controls.Place control = Controls.at(level, pos, hit.getDirection(), hit.getLocation(), player.getEyePosition());
         if (control == null) return InteractionResult.PASS;
         if (level.isClientSide) controlPresser.accept(control, player.isShiftKeyDown());
-        else if (level.getBlockEntity(pos) instanceof StationBlockEntity station) station.remeasure();
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
 

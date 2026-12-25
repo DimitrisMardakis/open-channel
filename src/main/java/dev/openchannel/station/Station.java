@@ -51,7 +51,7 @@ public record Station(UUID id, ResourceKey<Level> dimension, BlockPos at, String
                 playback, mode, site, transmitters);
     }
 
-    public Station feeding(List<ModuleNode.Id> transmitters) {
+    public Station connectedTo(@Nullable Antenna.Cabled site, List<ModuleNode.Id> transmitters) {
         return new Station(id, dimension, at, name, frequency, source, on, playback, mode, site, transmitters);
     }
 

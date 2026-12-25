@@ -200,15 +200,12 @@ public final class StationBroadcaster {
         ServerLevel home = server.getLevel(station.dimension());
         if (home == null) return false;
         RackModuleStore racks = RackModuleStore.of(home);
-        List<ModuleNode.Id> now = station.site() == null ? List.of()
-                : racks.transmittersOf(station.site().siteId(), station.at());
+        List<ModuleNode.Id> now = racks.transmittersOf(station.at());
         if (now.isEmpty()) {
             now = station.transmitters().stream()
                     .filter(id -> racks.routeOf(id).status() != Transmitter.Status.NO_TRANSMITTER).toList();
         }
-        if (now.equals(station.transmitters())) return false;
-        StationBlockEntity.feedTransmitters(server, station, now);
-        return true;
+        return StationBlockEntity.connect(server, station, racks.siteOfStation(station.at()), now);
     }
 
     @Nullable

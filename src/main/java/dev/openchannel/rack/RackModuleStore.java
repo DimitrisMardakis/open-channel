@@ -111,6 +111,9 @@ public final class RackModuleStore extends SavedData {
 
     private record StationKey(UUID site, BlockPos station) {}
 
+    private Map<BlockPos, UUID> stationSites = Map.of();
+    private long stationSitesAt = -1;
+
     private final Map<ModuleNode.Id, Optional<SoundLine>> soundLines = new HashMap<>();
     private long soundLinesAt = -1;
     private Map<BlockPos, TowerEnd> towerEnds = Map.of();
@@ -1116,8 +1119,30 @@ public final class RackModuleStore extends SavedData {
         return List.copyOf(out);
     }
 
-    public List<ModuleNode.Id> transmittersOf(UUID site, BlockPos station) {
-        return stationPaths(site, station).stream().map(StationPath::transmitter).toList();
+    @Nullable
+    private UUID wiringOfStation(BlockPos station) {
+        if (stationSitesAt != revision) {
+            Map<BlockPos, UUID> sites = new HashMap<>();
+            siteWiring.forEach((site, wires) -> {
+                for (Wire wire : ExplicitWiring.read(wires)) {
+                    if (wire.from().isStation()) sites.put(wire.from().station(), site);
+                }
+            });
+            stationSites = sites;
+            stationSitesAt = revision;
+        }
+        return stationSites.get(station);
+    }
+
+    @Nullable
+    public UUID siteOfStation(BlockPos station) {
+        UUID site = wiringOfStation(station);
+        return LOOSE.equals(site) ? null : site;
+    }
+
+    public List<ModuleNode.Id> transmittersOf(BlockPos station) {
+        UUID site = wiringOfStation(station);
+        return site == null ? List.of() : stationPaths(site, station).stream().map(StationPath::transmitter).toList();
     }
 
     private void syncStations(UUID site, List<Wire> changed) {
@@ -1129,20 +1154,18 @@ public final class RackModuleStore extends SavedData {
         dev.openchannel.station.StationStore known = dev.openchannel.station.StationStore.of(level.getServer());
         for (dev.openchannel.station.Station station : known.all()) {
             if (!station.dimension().equals(level.dimension()) || !stations.contains(station.at())) continue;
-            List<ModuleNode.Id> feeds = transmittersOf(site, station.at());
-            if (!feeds.equals(station.transmitters())) {
-                dev.openchannel.station.StationBlockEntity.feedTransmitters(level.getServer(), station, feeds);
-            }
+            dev.openchannel.station.StationBlockEntity.connect(level.getServer(), station,
+                    siteOfStation(station.at()), transmittersOf(station.at()));
         }
     }
 
     private void afterWiring(UUID site, List<Wire> changed) {
         if (level == null) return;
+        syncStations(site, changed);
         if (site.equals(LOOSE)) {
             refreshBases(changed);
             return;
         }
-        syncStations(site, changed);
         for (Found found : installedOn(site)) {
             if (!LandlineRack.isLandlineRack(found.stack())) continue;
             BlockPos reached = baseFedBy(site, new ModuleNode.Id(found.rackAt(), found.bay()));

@@ -14,6 +14,10 @@ import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.modules.Transmitter;
 import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.registry.ModItems;
+import dev.openchannel.radio.Frequency;
+import dev.openchannel.station.Station;
+import dev.openchannel.station.StationBlockEntity;
+import dev.openchannel.station.StationStore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -24,6 +28,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.Objects;
 import java.util.UUID;
 
 import static dev.openchannel.gametest.Checks.check;
@@ -36,6 +41,7 @@ public final class RackJoiningTests {
     private static final BlockPos FOOT = new BlockPos(3, 1, 3);
     private static final BlockPos LINE = new BlockPos(3, 1, 2);
     private static final BlockPos FAR = new BlockPos(3, 2, 2);
+    private static final BlockPos STUDIO = new BlockPos(0, 1, 3);
 
     private RackJoiningTests() {}
 
@@ -234,6 +240,87 @@ public final class RackJoiningTests {
                 check(helper, Cabling.unplug(helper.getLevel(), home) == 0, "and the cable between them is gone");
                 helper.succeed();
             });
+        });
+    }
+
+    private static StationBlockEntity studio(GameTestHelper helper) {
+        helper.setBlock(STUDIO, ModBlocks.STATION.get());
+        StationBlockEntity studio = (StationBlockEntity) helper.getBlockEntity(STUDIO);
+        studio.apply("Jazz", Frequency.ofHundredths(9835), "jazz.mp3", true);
+        return studio;
+    }
+
+    private static void joins(GameTestHelper helper, StationBlockEntity studio, UUID site, String when) {
+        Station stored = StationStore.of(helper.getLevel().getServer()).get(studio.stationId());
+        check(helper, Objects.equals(site, studio.siteId()), when + ", the station is on " + studio.siteId());
+        check(helper, stored != null && Objects.equals(studio.site(), stored.site())
+                && studio.transmitters().equals(stored.transmitters()), when + ", the store agrees: " + stored);
+        check(helper, studio.site() == null || studio.site().lossDb() == 0.0, "a patch cable costs no signal");
+    }
+
+    private static boolean onAir(GameTestHelper helper, StationBlockEntity studio) {
+        return !Checks.feedOf(helper, studio.station()).antennas().isEmpty();
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 200)
+    public static void aRadioStationFollowsTheRackItIsCabledTo(GameTestHelper helper) {
+        station(helper);
+        remote(helper);
+        StationBlockEntity studio = studio(helper);
+        helper.runAfterDelay(10, () -> {
+            UUID site = siteId(helper, CABINET);
+            ModuleNode.Id transmitter = id(helper, FAR, 2);
+            Cabling.Station output = new Cabling.Station(helper.absolutePos(STUDIO));
+            Cabling.ModulePort audio = port(helper, FAR, 2, "Audio");
+            joins(helper, studio, null, "without a cable");
+            cable(helper, port(helper, FAR, 2, "RF"), port(helper, LINE, 0, "RF"), Cabling.Result.DONE, "to the tower");
+            cable(helper, output, audio, Cabling.Result.DONE, "a loose rack takes a station");
+            joins(helper, studio, null, "on a loose rack");
+            check(helper, transmitter.equals(studio.transmitter()), "it knows its transmitter already");
+            check(helper, !onAir(helper, studio), "but it isn't on air");
+
+            Cabling.ModulePort home = port(helper, HOME, 0, "Audio");
+            cable(helper, home, port(helper, FAR, 0, "Audio"), Cabling.Result.DONE, "the rack joins the mainframe");
+            joins(helper, studio, site, "once its rack has a mainframe");
+            check(helper, transmitter.equals(studio.transmitter()) && onAir(helper, studio), "and it is on air");
+            studio.onLoad();
+            joins(helper, studio, site, "after loading again");
+
+            check(helper, Cabling.unplug(helper.getLevel(), home) == 1, "the rack leaves the mainframe");
+            joins(helper, studio, null, "with its rack gone from the site");
+            check(helper, !onAir(helper, studio), "and it is off air");
+            cable(helper, home, port(helper, FAR, 0, "Audio"), Cabling.Result.DONE, "the rack comes back");
+            joins(helper, studio, site, "back again");
+
+            check(helper, Cabling.unplug(helper.getLevel(), output) == 1, "the station is unplugged");
+            joins(helper, studio, null, "unplugged");
+            check(helper, studio.transmitter() == null && !onAir(helper, studio), "and it feeds nothing");
+            cable(helper, output, audio, Cabling.Result.DONE, "and plugged in once more");
+            joins(helper, studio, site, "plugged in again");
+
+            helper.setBlock(CABINET, Blocks.AIR);
+            helper.runAfterDelay(45, () -> {
+                joins(helper, studio, null, "without the mainframe");
+                check(helper, transmitter.equals(studio.transmitter()), "but the cable stays in");
+                helper.succeed();
+            });
+        });
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void aRadioStationBesideOneMainframeCanBelongToAnother(GameTestHelper helper) {
+        station(helper);
+        BlockPos other = STUDIO.above();
+        StationBlockEntity studio = studio(helper);
+        Checks.mainframe(helper, other);
+        rack(helper, other.above(), ModItems.TRANSMITTER.get());
+        rack(helper, HOME.above(), ModItems.TRANSMITTER.get());
+        helper.runAfterDelay(10, () -> {
+            joins(helper, studio, null, "touching a mainframe without a cable");
+            cable(helper, new Cabling.Station(helper.absolutePos(STUDIO)), port(helper, HOME.above(), 0, "Audio"),
+                    Cabling.Result.DONE, "a cable to the other site");
+            joins(helper, studio, siteId(helper, CABINET), "cabled past the mainframe it touches");
+            helper.succeed();
         });
     }
 

@@ -24,9 +24,31 @@ public final class CarriedRadio {
     }
 
     public static void tune(ItemStack stack, Frequency frequency) {
+        if (HandheldRadioItem.split(stack).tunesSend()) sendOn(stack, frequency);
+        else listenOn(stack, frequency);
+    }
+
+    public static void listenOn(ItemStack stack, Frequency frequency) {
+        remember(stack, frequency, HandheldRadioItem.split(stack));
+    }
+
+    public static void sendOn(ItemStack stack, Frequency frequency) {
+        remember(stack, HandheldRadioItem.frequency(stack), HandheldRadioItem.split(stack).withSend(frequency));
+    }
+
+    public static boolean turnSplit(ItemStack stack, int steps) {
+        Split was = HandheldRadioItem.split(stack), now = was.turned(steps, HandheldRadioItem.frequency(stack));
+        if (now.side() == was.side()) return false;
+        remember(stack, HandheldRadioItem.frequency(stack), now);
+        return true;
+    }
+
+    private static void remember(ItemStack stack, Frequency listen, Split split) {
         int active = activePreset(stack);
-        stack.set(ModDataComponents.FREQUENCY.get(), frequency);
-        stack.set(ModDataComponents.PRESETS.get(), HandheldRadioItem.presets(stack).with(active, frequency));
+        stack.set(ModDataComponents.FREQUENCY.get(), listen);
+        stack.set(ModDataComponents.SPLIT.get(), split);
+        stack.set(ModDataComponents.PRESETS.get(), HandheldRadioItem.presets(stack).with(active, listen));
+        stack.set(ModDataComponents.SPLIT_PRESETS.get(), HandheldRadioItem.splitPresets(stack).with(active, split));
         stack.set(ModDataComponents.ACTIVE_PRESET.get(), active);
     }
 
@@ -35,11 +57,19 @@ public final class CarriedRadio {
         int active = activePreset(stack);
         Frequency was = HandheldRadioItem.frequency(stack);
         RadioPresets presets = HandheldRadioItem.presets(stack);
-        if (presets.get(active).isEmpty()) presets = presets.with(active, was);
+        Split split = HandheldRadioItem.split(stack);
+        Split.Presets splits = HandheldRadioItem.splitPresets(stack);
+        if (presets.get(active).isEmpty()) {
+            presets = presets.with(active, was);
+            splits = splits.with(active, split);
+        }
+        if (presets.get(slot).isPresent()) split = splits.get(slot);
         Frequency now = presets.get(slot).map(OpenChannelConfig.bandOrDefault()::clamp).orElse(was);
         stack.set(ModDataComponents.PRESETS.get(), presets.with(slot, now));
         stack.set(ModDataComponents.ACTIVE_PRESET.get(), slot);
         stack.set(ModDataComponents.FREQUENCY.get(), now);
+        stack.set(ModDataComponents.SPLIT.get(), split);
+        stack.set(ModDataComponents.SPLIT_PRESETS.get(), splits.with(slot, split));
         return true;
     }
 

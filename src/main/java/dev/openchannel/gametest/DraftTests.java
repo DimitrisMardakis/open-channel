@@ -139,7 +139,7 @@ public final class DraftTests {
     public static void thePlanAndTheTowersAgree(GameTestHelper helper) {
         List<DraftPin> kinds = List.of(pin(0, DraftAntenna.TOWER), pin(0, DraftAntenna.TOWER).tall(12),
                 pin(0, DraftAntenna.DIPOLE), pin(0, DraftAntenna.DIPOLE).with(Feeder.THIN).tall(90),
-                pin(0, DraftAntenna.PANEL).aimed(4), pin(0, DraftAntenna.PANEL).aimed(12));
+                pin(0, DraftAntenna.PANEL).aimed(90), pin(0, DraftAntenna.PANEL).aimed(270));
         BlockSource ground = new Ground(FLAT);
         boolean partly = false;
         for (DraftPin from : kinds) {
@@ -206,7 +206,7 @@ public final class DraftTests {
         BlockPos at = new BlockPos(1, 1, 1);
         helper.setBlock(at, ModBlocks.DRAFTING_TABLE.get());
         DraftingTableBlockEntity table = helper.getBlockEntity(at);
-        List<DraftPin> plan = List.of(pin(-70, DraftAntenna.PANEL).aimed(5).named("North"),
+        List<DraftPin> plan = List.of(pin(-70, DraftAntenna.PANEL).aimed(112.5).named("North"),
                 pin(900, DraftAntenna.TOWER).tall(71).with(Feeder.HARDLINE));
         plan.forEach(table::put);
         CompoundTag saved = table.saveWithoutMetadata(helper.getLevel().registryAccess());
@@ -363,7 +363,7 @@ public final class DraftTests {
         DraftPin tame = wild.checked(OpenChannelConfig.DEFAULT_BAND);
         check(helper, tame.name().length() == DraftPin.NAME_LIMIT, "the name is cut to its limit");
         check(helper, tame.height() == dev.openchannel.block.AntennaMast.MOST_BLOCKS, "no taller than a tower gets");
-        check(helper, tame.aim() == DraftPin.AIMS - 1 && DraftPin.CABLES.contains(tame.cable()), "a real aim and cable");
+        check(helper, tame.aim() == 359 && DraftPin.CABLES.contains(tame.cable()), "a real aim and cable");
         check(helper, DraftAntenna.DIPOLE.fits(tame.frequency()), "and a dipole stays on FM: " + tame.frequency());
         check(helper, !DraftAntenna.TOWER.fits(Frequency.ofHundredths(9_800)), "a bare tower does not");
         check(helper, DraftPin.frequencyOf("1000").equals(DraftPin.frequencyOf("1.00")), "1000 is kHz");
@@ -374,9 +374,47 @@ public final class DraftTests {
     }
 
     @GameTest(template = "empty")
+    public static void aLogPeriodicPinPointsOnlyWhereTheBlockCan(GameTestHelper helper) {
+        List<DraftAntenna> fixed = List.of(DraftAntenna.LOG_PERIODIC_1, DraftAntenna.LOG_PERIODIC_2, DraftAntenna.LOG_PERIODIC_3);
+        for (DraftAntenna antenna : DraftAntenna.values()) {
+            for (int aim = 0; aim < 360; aim++) {
+                DraftPin free = pin(0, DraftAntenna.PANEL).aimed(aim), planned = pin(0, antenna).aimed(aim);
+                if (!fixed.contains(antenna)) {
+                    check(helper, planned.aim() == aim, antenna + " keeps every direction: " + planned.aim());
+                    continue;
+                }
+                double off = Math.abs(dev.openchannel.block.PanelAim.turn(free.aim(), planned.aim()));
+                check(helper, planned.aim() % 90 == 0 && off <= 45, antenna + " goes to the nearest side: "
+                        + free.aim() + " to " + planned.aim());
+                check(helper, free.with(antenna).aim() == planned.aim(), "also when a pin changes its antenna");
+
+                var saved = (net.minecraft.nbt.CompoundTag) DraftPin.CODEC
+                        .encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, planned).getOrThrow();
+                saved.remove("degrees");
+                saved.putInt("aim", aim % 16);
+                DraftPin old = pin(0, antenna).aimed(aim % 16 * 22.5);
+                DraftPin loaded = DraftPin.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, saved).getOrThrow();
+                check(helper, loaded.aim() == old.aim(), "an old pin loads with the nearest side: " + aim % 16 + " to " + loaded.aim());
+            }
+        }
+        for (int clicks = 0; clicks < 16; clicks++) {
+            DraftPin turned = pin(0, DraftAntenna.PANEL).aimed(clicks * 22.5);
+            var saved = (net.minecraft.nbt.CompoundTag) DraftPin.CODEC
+                    .encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, turned).getOrThrow();
+            check(helper, DraftPin.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, saved).getOrThrow().equals(turned), "it saves");
+            saved.remove("degrees");
+            saved.putInt("aim", clicks);
+            check(helper, DraftPin.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, saved).getOrThrow().equals(turned),
+                    "an old pin keeps its direction: " + turned.aim());
+        }
+        check(helper, pin(0, DraftAntenna.LOG_PERIODIC_2).aimed(359).aim() == 0, "just left of north is north");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void plansAndGroundSurviveTheWire(GameTestHelper helper) {
         List<DraftPin> pins = new ArrayList<>();
-        for (DraftAntenna antenna : DraftAntenna.values()) pins.add(pin(-900, antenna).aimed(3).with(Feeder.HARDLINE));
+        for (DraftAntenna antenna : DraftAntenna.values()) pins.add(pin(-900, antenna).aimed(67).with(Feeder.HARDLINE));
         ByteBuf buffer = Unpooled.buffer();
         DraftPayloads.Plan plan = new DraftPayloads.Plan(new BlockPos(1, 2, 3), pins, true);
         DraftPayloads.Plan.STREAM_CODEC.encode(buffer, plan);
@@ -772,7 +810,7 @@ public final class DraftTests {
     @GameTest(template = "empty")
     public static void aHandheldHearsAPinWhereTheMapSaysSo(GameTestHelper helper) {
         List<DraftPin> kinds = List.of(pin(0, DraftAntenna.DIPOLE), pin(0, DraftAntenna.DIPOLE).tall(90).with(Feeder.HARDLINE),
-                pin(0, DraftAntenna.PANEL).aimed(4), pin(0, DraftAntenna.TOWER),
+                pin(0, DraftAntenna.PANEL).aimed(90), pin(0, DraftAntenna.TOWER),
                 pin(0, DraftAntenna.TOWER).on(Frequency.ofHundredths(150)).tall(33));
         for (BlockSource ground : List.of(new Ground(FLAT), new Ground(HILL), new Ground(ROLLING), new Ground(ROUGH), SEA)) {
             for (DraftPin pin : kinds) {
@@ -825,7 +863,7 @@ public final class DraftTests {
                 + hidden.at(700, 0));
         check(helper, Math.abs(open.at(-400, 0) - hidden.at(-400, 0)) < 1, "but not on the other side");
         check(helper, open.at(-600, 0) > reach(pin, SEA).at(-600, 0) + 3, "water takes more than land");
-        DraftReach east = reach(pin(0, DraftAntenna.PANEL).aimed(DraftPin.AIMS / 4), flat);
+        DraftReach east = reach(pin(0, DraftAntenna.PANEL).aimed(90), flat);
         check(helper, east.at(300, 0) > east.at(-300, 0) + 10, "a panel is heard where it points");
 
         check(helper, reach(pin, UNEXPLORED).guessAt(300, 0) && !open.guessAt(300, 0), "unexplored land makes it a guess");

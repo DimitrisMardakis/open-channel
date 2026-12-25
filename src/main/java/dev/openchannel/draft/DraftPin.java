@@ -2,6 +2,7 @@ package dev.openchannel.draft;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.openchannel.block.AntennaAim;
 import dev.openchannel.block.AntennaMast;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.FrequencyBand;
@@ -9,7 +10,6 @@ import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.BlockSource;
 import dev.openchannel.signal.Collinear;
 import dev.openchannel.signal.Feeder;
-import dev.openchannel.signal.PanelPattern;
 import dev.openchannel.signal.TerrainProfile;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.UUIDUtil;
@@ -26,9 +26,8 @@ import java.util.Set;
 import java.util.UUID;
 
 public record DraftPin(UUID id, String name, int x, int z, DraftAntenna antenna, Frequency frequency, int height,
-                       int aim, Feeder cable) implements DraftSpot {
+                       double aim, Feeder cable) implements DraftSpot {
     public static final int NAME_LIMIT = 24;
-    public static final int AIMS = (int) Math.round(360.0 / PanelPattern.STEP_DEGREES);
     public static final List<Feeder> CABLES = List.of(Feeder.THIN, Feeder.SHIELDED, Feeder.HARDLINE);
     private static final int FARTHEST = 30_000_000;
     private static final int LOWEST_KILOHERTZ = 530;
@@ -42,9 +41,10 @@ public record DraftPin(UUID id, String name, int x, int z, DraftAntenna antenna,
             DraftAntenna.CODEC.fieldOf("antenna").forGetter(DraftPin::antenna),
             Frequency.CODEC.fieldOf("frequency").forGetter(DraftPin::frequency),
             Codec.INT.fieldOf("height").forGetter(DraftPin::height),
-            Codec.INT.optionalFieldOf("aim", 0).forGetter(DraftPin::aim),
+            Codec.DOUBLE.optionalFieldOf("degrees").forGetter(one -> Optional.of(one.aim())),
+            Codec.INT.optionalFieldOf("aim", 0).forGetter(one -> 0),
             Codec.STRING.xmap(Feeder::byId, Feeder::id).fieldOf("cable").forGetter(DraftPin::cable)
-    ).apply(pin, DraftPin::new));
+    ).apply(pin, DraftPin::saved));
 
     public static final StreamCodec<ByteBuf, DraftPin> STREAM_CODEC = StreamCodec.of(DraftPin::write, DraftPin::read);
 
@@ -53,8 +53,19 @@ public record DraftPin(UUID id, String name, int x, int z, DraftAntenna antenna,
         x = Math.clamp(x, -FARTHEST, FARTHEST);
         z = Math.clamp(z, -FARTHEST, FARTHEST);
         height = Math.clamp(height, 1, AntennaMast.MOST_BLOCKS);
-        aim = Math.floorMod(aim, AIMS);
+        aim = pointed(aim, antenna.turns() ? 0.5 : 90);
         cable = CABLES.contains(cable) ? cable : Feeder.SHIELDED;
+    }
+
+    private static DraftPin saved(UUID id, String name, int x, int z, DraftAntenna antenna, Frequency frequency, int height,
+                                  Optional<Double> degrees, int clicks, Feeder cable) {
+        return new DraftPin(id, name, x, z, antenna, frequency, height,
+                degrees.orElse(clicks * AntennaAim.OLD_STEP_DEGREES), cable);
+    }
+
+    private static double pointed(double degrees, double step) {
+        double around = Double.isFinite(degrees) ? degrees % 360 + 360 : 0;
+        return Math.round(around / step) * step % 360;
     }
 
     public static DraftPin at(String name, int x, int z) {
@@ -71,7 +82,7 @@ public record DraftPin(UUID id, String name, int x, int z, DraftAntenna antenna,
         ByteBufCodecs.VAR_INT.encode(buffer, pin.antenna.ordinal());
         Frequency.STREAM_CODEC.encode(buffer, pin.frequency);
         ByteBufCodecs.VAR_INT.encode(buffer, pin.height);
-        ByteBufCodecs.VAR_INT.encode(buffer, pin.aim);
+        ByteBufCodecs.VAR_INT.encode(buffer, (int) Math.round(pin.aim * 2));
         ByteBufCodecs.VAR_INT.encode(buffer, CABLES.indexOf(pin.cable));
     }
 
@@ -82,7 +93,8 @@ public record DraftPin(UUID id, String name, int x, int z, DraftAntenna antenna,
         DraftAntenna antenna = DraftAntenna.values()[Math.clamp(ByteBufCodecs.VAR_INT.decode(buffer), 0,
                 DraftAntenna.values().length - 1)];
         Frequency frequency = Frequency.STREAM_CODEC.decode(buffer);
-        int height = ByteBufCodecs.VAR_INT.decode(buffer), aim = ByteBufCodecs.VAR_INT.decode(buffer);
+        int height = ByteBufCodecs.VAR_INT.decode(buffer);
+        double aim = ByteBufCodecs.VAR_INT.decode(buffer) / 2.0;
         Feeder cable = CABLES.get(Math.clamp(ByteBufCodecs.VAR_INT.decode(buffer), 0, CABLES.size() - 1));
         return new DraftPin(id, name, x, z, antenna, frequency, height, aim, cable);
     }
@@ -99,10 +111,6 @@ public record DraftPin(UUID id, String name, int x, int z, DraftAntenna antenna,
         String clean = StringUtil.filterText(name);
         Frequency kept = antenna.fits(frequency) && band.contains(frequency) ? frequency : antenna.usualFrequency();
         return new DraftPin(id, clean, x, z, antenna, kept, height, aim, cable);
-    }
-
-    public double aimDegrees() {
-        return aim * PanelPattern.STEP_DEGREES;
     }
 
     public DraftPin named(String name) {
@@ -127,7 +135,7 @@ public record DraftPin(UUID id, String name, int x, int z, DraftAntenna antenna,
         return new DraftPin(id, name, x, z, antenna, frequency, height, aim, cable);
     }
 
-    public DraftPin aimed(int aim) {
+    public DraftPin aimed(double aim) {
         return new DraftPin(id, name, x, z, antenna, frequency, height, aim, cable);
     }
 
@@ -153,8 +161,8 @@ public record DraftPin(UUID id, String name, int x, int z, DraftAntenna antenna,
             case TOWER -> bare;
             case DIPOLE -> bare.withFmDipole();
             case COLLINEAR_2, COLLINEAR_3 -> bare.withCollinear(Collinear.cutFor(antenna.sections(), frequency));
-            case PANEL -> bare.withPanels(List.of(Antenna.Panel.upright(aimDegrees(), 0)));
-            case YAGI_SHORT, YAGI_LONG, LOG_PERIODIC_1, LOG_PERIODIC_2, LOG_PERIODIC_3 -> bare.withPanels(List.of(Antenna.Panel.upright(aimDegrees(), 0)
+            case PANEL -> bare.withPanels(List.of(Antenna.Panel.upright(aim(), 0)));
+            case YAGI_SHORT, YAGI_LONG, LOG_PERIODIC_1, LOG_PERIODIC_2, LOG_PERIODIC_3 -> bare.withPanels(List.of(Antenna.Panel.upright(aim(), 0)
                     .withBeam(antenna.beamFor(frequency))));
         };
     }

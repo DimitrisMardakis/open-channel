@@ -76,6 +76,11 @@ public enum DraftAntenna implements StringRepresentable {
         return this == PANEL || yagi() != null || boom() > 0;
     }
 
+    public boolean turns() {
+        Beam beam = beamFor(usual);
+        return beam == null || beam.turns();
+    }
+
     public double beamDegrees(Frequency frequency) {
         Beam beam = beamFor(frequency);
         return beam == null ? PanelPattern.BEAMWIDTH_DEGREES : beam.beamDegrees();

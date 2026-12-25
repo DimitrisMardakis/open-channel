@@ -285,13 +285,14 @@ public final class Relay {
         return true;
     }
 
-    private static final double HALF_A_CLICK_COS = Math.cos(Math.toRadians(PanelPattern.STEP_DEGREES / 2));
+    private static final double TURNED_COS = Math.cos(Math.toRadians(0.25)), DRIFTED_COS = Math.cos(Math.toRadians(11.25));
 
     private static boolean sameAim(Antenna then, Antenna is) {
         if (then.panels().size() != is.panels().size()) return false;
+        double least = then.tip().equals(is.tip()) ? TURNED_COS : DRIFTED_COS;
         for (int k = 0; k < then.panels().size(); k++) {
             if (!java.util.Objects.equals(then.panels().get(k).beam(), is.panels().get(k).beam())) return false;
-            if (then.panels().get(k).boresight().dot(is.panels().get(k).boresight()) < HALF_A_CLICK_COS) return false;
+            if (then.panels().get(k).boresight().dot(is.panels().get(k).boresight()) < least) return false;
         }
         return true;
     }

@@ -55,6 +55,9 @@ final class ControlModel extends GeoModel<ControlAnimatable> {
         if (kind == Control.Kind.SLIDER) {
             getBone("cap").ifPresent(bone -> bone.setPosY((float) control.angle() * 2 * kind.rise()));
         }
+        if (kind == Control.Kind.SELECTOR) {
+            getBone("lever").ifPresent(bone -> bone.setPosX((float) control.angle() * 2 * Control.SELECTOR_TRAVEL));
+        }
         if (kind == Control.Kind.LABEL || kind == Control.Kind.POWER) {
             getBone("on").ifPresent(bone -> bone.setHidden(!control.on()));
             getBone("off").ifPresent(bone -> bone.setHidden(control.on()));

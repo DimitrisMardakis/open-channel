@@ -13,10 +13,12 @@ import dev.openchannel.rack.RackFace;
 import dev.openchannel.rack.Surplus;
 import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.CarriedRadio;
+import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.HandheldFront;
 import dev.openchannel.radio.RadioCommands;
 import dev.openchannel.radio.RadioFront;
 import dev.openchannel.radio.RadioPresets;
+import dev.openchannel.radio.Split;
 import dev.openchannel.registry.ModItems;
 import dev.openchannel.voice.RadioActivity;
 import net.minecraft.client.Minecraft;
@@ -88,11 +90,11 @@ final class HandheldRenderer extends BlockEntityWithoutLevelRenderer {
 
         Object owner = ownerOf(stack);
         boolean on = HandheldRadioItem.isOn(stack);
-        pose.pushPose();
-        moveTo(pose, HandheldFront.inFront(HandheldFront.DIAL_U, HandheldFront.DIAL_V));
-        DialRenderer.render(owner, 0, on, RadioFront.inBand(HandheldRadioItem.frequency(stack)),
-                text ? BandPlan.DEFAULT.display(HandheldRadioItem.frequency(stack)) : null, pose, buffers, light, partialTick);
-        pose.popPose();
+        Split split = HandheldRadioItem.split(stack);
+        dial(owner, HandheldFront.LISTEN_DIAL, HandheldFront.LISTEN_V, on, HandheldRadioItem.frequency(stack), text, pose, buffers,
+                light, partialTick);
+        dial(owner, HandheldFront.SEND_DIAL, HandheldFront.SEND_V, on && split.on(), HandheldRadioItem.sendFrequency(stack),
+                text && split.on(), pose, buffers, light, partialTick);
         if (!parts) return;
 
         for (int i = 0; i < HandheldFront.CONTROLS.size(); i++) {
@@ -108,13 +110,25 @@ final class HandheldRenderer extends BlockEntityWithoutLevelRenderer {
         long now = System.currentTimeMillis();
         boolean sending = on && RadioActivity.isTransmitting(now) && mine(stack);
         boolean hearing = on && RadioActivity.isReceiving(now) && mine(stack);
-        lamp(HandheldFront.SEND_U, HandheldFront.SMALL_V, sending ? Lamp.Color.RED : null, pose, buffers, light, partialTick);
-        lamp(HandheldFront.HEAR_U, HandheldFront.SMALL_V, hearing ? Lamp.Color.GREEN : null, pose, buffers, light, partialTick);
+        boolean tuning = on && split.on();
+        lamp(HandheldFront.SIGN_U, HandheldFront.LISTEN_V, hearing ? Lamp.Color.GREEN
+                : tuning && !split.tunesSend() ? Lamp.Color.AMBER : null, pose, buffers, light, partialTick);
+        lamp(HandheldFront.SIGN_U, HandheldFront.SEND_V, sending ? Lamp.Color.RED
+                : tuning && split.tunesSend() ? Lamp.Color.AMBER : null, pose, buffers, light, partialTick);
         int active = on ? CarriedRadio.activePreset(stack) : -1;
         for (int slot = 0; slot < RadioPresets.SLOTS; slot++) {
             lamp(HandheldFront.presetU(slot), HandheldFront.PRESET_LAMP_V, slot == active ? Lamp.Color.AMBER : null, pose, buffers,
                     light, partialTick);
         }
+    }
+
+    private static void dial(Object owner, int dial, float v, boolean on, Frequency frequency, boolean text, PoseStack pose,
+                             MultiBufferSource buffers, int light, float partialTick) {
+        pose.pushPose();
+        moveTo(pose, HandheldFront.inFront(HandheldFront.DIAL_U, v));
+        DialRenderer.render(owner, dial, on, RadioFront.inBand(frequency), text ? BandPlan.DEFAULT.display(frequency) : null,
+                HandheldFront.DIAL_SIZE, pose, buffers, light, partialTick);
+        pose.popPose();
     }
 
     private static boolean mine(ItemStack stack) {

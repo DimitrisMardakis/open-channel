@@ -299,9 +299,9 @@ public final class EncryptionTierTests {
         AudioStep step = new AudioStep(BuiltInRegistries.ITEM.getKey(ModItems.DSP.get()), new CompoundTag());
         RadioNetwork.Link plain = new RadioNetwork.Link(radio, 0.55f, 1f, List.of(), 0f, ScrambleCode.NONE);
         RadioNetwork.Link processed = new RadioNetwork.Link(radio, 0.55f, 1f, List.of(step), 0f, ScrambleCode.NONE);
-        check(helper, AudioRouting.fromLinks(snapshot, List.of(plain), UUID.randomUUID(), 48).inEar().get(listener)
+        check(helper, AudioRouting.fromLinks(snapshot, List.of(plain), 48).inEar().get(listener)
                 < 1f, "without a processor it still has static");
-        check(helper, AudioRouting.fromLinks(snapshot, List.of(processed), UUID.randomUUID(), 48).inEar().get(listener)
+        check(helper, AudioRouting.fromLinks(snapshot, List.of(processed), 48).inEar().get(listener)
                 == 1f, "the 50% processor reaches this 48%-range link");
         helper.succeed();
     }

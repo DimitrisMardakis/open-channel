@@ -1,5 +1,7 @@
 package dev.openchannel.config;
 
+import dev.openchannel.radio.Pickup;
+import dev.openchannel.voice.Howl;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.AntennaMast;
 import dev.openchannel.block.MainframeBlock;
@@ -56,6 +58,18 @@ public final class OpenChannelConfig {
     public static final ModConfigSpec.DoubleValue AM_CRACKLE_RATE;
     public static final ModConfigSpec.DoubleValue FM_CUTOUT_FLOOR;
     public static final ModConfigSpec.DoubleValue FM_CUTOUT_CEIL;
+    public static final ModConfigSpec.BooleanValue HEAR_YOURSELF;
+    public static final ModConfigSpec.DoubleValue PICKUP_BLOCKS;
+    public static final ModConfigSpec.BooleanValue PICKUP_VOICES;
+    public static final ModConfigSpec.BooleanValue PICKUP_PLACED_RADIOS;
+    public static final ModConfigSpec.DoubleValue WHISPER_SHARE;
+    public static final ModConfigSpec.IntValue TALKING_MILLIS;
+    public static final ModConfigSpec.DoubleValue FEEDBACK_STRENGTH;
+    public static final ModConfigSpec.DoubleValue FEEDBACK_STARTS_AT;
+    public static final ModConfigSpec.DoubleValue FEEDBACK_LOUDNESS;
+    public static final ModConfigSpec.DoubleValue FEEDBACK_PITCH_HZ;
+    public static final ModConfigSpec.DoubleValue FEEDBACK_RING_SECONDS;
+    public static final ModConfigSpec.DoubleValue FEEDBACK_QUIETEST;
     public static final ModConfigSpec.DoubleValue MAINS_VOLTAGE;
     public static final ModConfigSpec.DoubleValue MAINS_FREQUENCY;
     public static final ModConfigSpec.DoubleValue JOULES_PER_FE;
@@ -255,6 +269,49 @@ public final class OpenChannelConfig {
                 .defineInRange("fmCutoutCeil", DEFAULT_FM_CUTOUT_CEIL, 0.0, 0.95);
         builder.pop();
 
+        builder.comment("What a handheld picks up around it while its holder talks").push("nearby");
+        HEAR_YOURSELF = builder
+                .comment("Hear your own voice from a placed radio you stand near")
+                .define("hearYourself", Pickup.Settings.DEFAULTS.hearYourself());
+        PICKUP_BLOCKS = builder
+                .comment("How far a handheld picks up sound, in blocks. Sound gets quieter up to this distance.",
+                        "0 turns off everything a handheld picks up, and the feedback too.")
+                .defineInRange("pickupBlocks", Pickup.Settings.DEFAULTS.blocks(), 0.0, 48.0);
+        PICKUP_VOICES = builder
+                .comment("Pick up players talking nearby. Players in a closed voice chat group are never picked up.")
+                .define("pickupVoices", Pickup.Settings.DEFAULTS.voices());
+        PICKUP_PLACED_RADIOS = builder
+                .comment("Pick up what placed radios nearby are playing, voices and stations")
+                .define("pickupPlacedRadios", Pickup.Settings.DEFAULTS.placedRadios());
+        WHISPER_SHARE = builder
+                .comment("How much of pickupBlocks a whisper reaches. 1 is as far as a normal voice, 0 is never.")
+                .defineInRange("whisperShare", Pickup.Settings.DEFAULTS.whisperShare(), 0.0, 1.0);
+        TALKING_MILLIS = builder
+                .comment("How long a handheld keeps listening after its holder's last sound, in milliseconds")
+                .defineInRange("talkingMillis", Pickup.Settings.DEFAULTS.talkingMillis(), 50, 3_000);
+        FEEDBACK_STRENGTH = builder
+                .comment("How easily a voice echoes and howls when its holder talks near a placed radio that plays them.",
+                        "Higher howls from further away, 0 turns it off.")
+                .defineInRange("feedbackStrength", Pickup.Settings.DEFAULTS.feedbackStrength(), 0.0, 4.0);
+        FEEDBACK_STARTS_AT = builder
+                .comment("How loud the placed radio has to reach the handheld before it howls, from 0 to 1")
+                .defineInRange("feedbackStartsAt", Pickup.Settings.DEFAULTS.feedbackStartsAt(), 0.0, 0.95);
+        FEEDBACK_LOUDNESS = builder
+                .comment("The loudest a howl gets. 1 is as loud as sound can be, so be careful with it.",
+                        "Every player can turn it down further in the client config.")
+                .defineInRange("feedbackLoudness", Howl.Settings.DEFAULTS.loudness(), 0.0, 1.0);
+        FEEDBACK_PITCH_HZ = builder
+                .comment("How high the howl is, in hertz. Every voice is a little higher or lower than this.")
+                .defineInRange("feedbackPitchHz", Howl.Settings.DEFAULTS.pitchHz(), 100.0, 3_000.0);
+        FEEDBACK_RING_SECONDS = builder
+                .comment("How long it rings on after the voice stops, in seconds")
+                .defineInRange("feedbackRingSeconds", Howl.Settings.DEFAULTS.ringSeconds(), 0.1, 5.0);
+        FEEDBACK_QUIETEST = builder
+                .comment("Sound quieter than this never rings, so a fan or a quiet room stays silent. 0 is no sound,",
+                        "1 is as loud as sound can be, a normal voice is about 0.05.")
+                .defineInRange("feedbackQuietest", Howl.Settings.DEFAULTS.quietest(), 0.0, 0.5);
+        builder.pop();
+
         builder.comment("Limits that keep the simulation cheap on busy servers").push("performance");
         TRACE_BUDGET = builder
                 .comment("Block and height reads per tick for building and terrain loss. When more links need checking,",
@@ -437,6 +494,19 @@ public final class OpenChannelConfig {
 
     public static double fmCutoutCeil() {
         return SPEC.isLoaded() ? FM_CUTOUT_CEIL.get() : DEFAULT_FM_CUTOUT_CEIL;
+    }
+
+    public static Pickup.Settings pickup() {
+        if (!SPEC.isLoaded()) return Pickup.Settings.DEFAULTS;
+        return new Pickup.Settings(HEAR_YOURSELF.get(), PICKUP_BLOCKS.get(), PICKUP_VOICES.get(),
+                PICKUP_PLACED_RADIOS.get(), WHISPER_SHARE.get(), TALKING_MILLIS.get(), FEEDBACK_STRENGTH.get(),
+                FEEDBACK_STARTS_AT.get());
+    }
+
+    public static Howl.Settings howl() {
+        if (!SPEC.isLoaded()) return Howl.Settings.DEFAULTS;
+        return new Howl.Settings(FEEDBACK_LOUDNESS.get(), FEEDBACK_PITCH_HZ.get(), FEEDBACK_RING_SECONDS.get(),
+                FEEDBACK_QUIETEST.get());
     }
 
     public static double mainsVoltage() {

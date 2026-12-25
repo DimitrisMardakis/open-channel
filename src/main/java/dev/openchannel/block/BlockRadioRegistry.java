@@ -87,7 +87,7 @@ public final class BlockRadioRegistry {
             Vec3 velocity = MotionTracker.velocity(radio.radioId(), level.dimension(), where);
             devices.add(new RadioDevice(radio.radioId(), null, level.dimension(), where,
                     band.clamp(radio.storedFrequency()), false, true, 0.0, velocity,
-                    ScrambleSeal.of(level.getServer()).open(radio.sealedCode())));
+                    ScrambleSeal.of(level.getServer()).open(radio.sealedCode()), volumeOf(radio.radioId())));
         }
         return devices;
     }

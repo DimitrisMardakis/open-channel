@@ -3,6 +3,8 @@ package dev.openchannel.gametest;
 import dev.openchannel.signal.PathTrace;
 import dev.openchannel.signal.BuildingTrace;
 import dev.openchannel.signal.BlockSource;
+import dev.openchannel.block.AimedAntennaBlock;
+import dev.openchannel.block.AntennaAim;
 import dev.openchannel.block.AntennaBaseBlockEntity;
 import dev.openchannel.block.LatticeCable;
 import dev.openchannel.block.LatticeTower;
@@ -161,33 +163,41 @@ public final class PanelTests {
     }
 
     @GameTest(template = "empty")
-    public static void theAdviceCountsUsesTheWayAUseGoes(GameTestHelper helper) {
-        AntennaMast.MountedPanel straightOut = new AntennaMast.MountedPanel(Direction.NORTH, 0, 0, 8);
-        PanelAim.Advice right = PanelAim.advise(straightOut, 22.5, 0);
-        check(helper, right.reachable() && right.swingUses() == 1 && right.tiltUses() == 0,
-                "a click clockwise is one use: " + right);
+    public static void theAdviceSaysTheDegreesToSet(GameTestHelper helper) {
+        AntennaMast.MountedPanel straightOut = new AntennaMast.MountedPanel(Direction.NORTH, AntennaAim.STRAIGHT, 8);
+        PanelAim.Advice right = PanelAim.advise(straightOut, 23, 0);
+        check(helper, right.reachable() && !right.linedUp() && right.bearing() == 25 && right.tilt() == 0,
+                "the nearest step is what to set: " + right);
 
-        AntennaMast.MountedPanel swungRight = new AntennaMast.MountedPanel(Direction.NORTH, 2, 0, 8);
-        PanelAim.Advice back = PanelAim.advise(swungRight, 337.5, 0);
-        check(helper, back.swingUses() == 2, "from two clicks right to one left is round through the wrap: " + back);
+        PanelAim.Advice back = PanelAim.advise(new AntennaMast.MountedPanel(Direction.NORTH, new AntennaAim(45, 0), 8), 336, 0);
+        check(helper, back.bearing() == 335 && back.turnDegrees() == 70, "left of north too: " + back);
 
-        PanelAim.Advice up = PanelAim.advise(straightOut, 0, 30);
-        check(helper, up.tiltUses() == 1 && up.swingUses() == 0, "and 30 degrees up is a click up: " + up);
+        PanelAim.Advice up = PanelAim.advise(straightOut, 0, 29);
+        check(helper, up.tilt() == 30 && up.bearing() == 0, "and it says how far up: " + up);
+        check(helper, PanelAim.advise(straightOut, 0, 80).tilt() == 45, "but never further than it tilts");
 
         PanelAim.Advice south = PanelAim.advise(straightOut, 180, 0);
         check(helper, !south.reachable() && south.betterFace() == Direction.SOUTH,
                 "a panel on the north face cannot look south, and says which face could: " + south);
 
-        PanelAim.Advice ahead = PanelAim.advise(straightOut, 3, 0);
-        check(helper, ahead.linedUp(), "and one already pointing there is lined up: " + ahead);
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            for (int bearing = 0; bearing < 360; bearing++) {
+                PanelAim.Advice one = PanelAim.advise(new AntennaMast.MountedPanel(side, AntennaAim.STRAIGHT, 8), bearing, 12);
+                if (!one.reachable()) continue;
+                var set = new AntennaMast.MountedPanel(side, new AntennaAim(
+                        PanelAim.turn(PanelAim.bearingOf(side), one.bearing()), one.tilt()), 8);
+                check(helper, PanelAim.advise(set, bearing, 12).linedUp() && one.errorDegrees() <= 2.5,
+                        "once set, it is right: " + bearing + " on " + side + ", " + one);
+            }
+        }
         helper.succeed();
     }
 
     @GameTest(template = "empty")
     public static void eachAimGetsItsOwnPanel(GameTestHelper helper) {
-        List<AntennaMast.MountedPanel> hung = List.of(new AntennaMast.MountedPanel(Direction.NORTH, 0, 0, 24),
-                new AntennaMast.MountedPanel(Direction.EAST, 0, 0, 24),
-                new AntennaMast.MountedPanel(Direction.SOUTH, 0, 0, 23));
+        List<AntennaMast.MountedPanel> hung = List.of(new AntennaMast.MountedPanel(Direction.NORTH, AntennaAim.STRAIGHT, 24),
+                new AntennaMast.MountedPanel(Direction.EAST, AntennaAim.STRAIGHT, 24),
+                new AntennaMast.MountedPanel(Direction.SOUTH, AntennaAim.STRAIGHT, 23));
         int[] panelOf = PanelAim.assign(hung, List.of(new double[]{90, 0}, new double[]{10, 0},
                 new double[]{80, 0}));
         check(helper, panelOf[0] == 1, "east goes to the east panel: " + panelOf[0]);
@@ -213,14 +223,17 @@ public final class PanelTests {
                 "and a relay built before the turn is built again, though nothing moved");
         check(helper, Relay.stillDescribes(List.of(before), List.of(before), Relay.Settings.DEFAULTS),
                 "while one that did not turn is kept");
+        Antenna nudged = before.withPanels(List.of(Antenna.Panel.of(new Vec3(0, 0, -1), up, 1, 0)));
+        check(helper, !Relay.stillDescribes(List.of(before), List.of(nudged), Relay.Settings.DEFAULTS),
+                "and one degree on the slider is enough");
         helper.succeed();
     }
 
     @GameTest(template = "empty")
     public static void panelsAreSavedWithTheMast(GameTestHelper helper) {
         AntennaStore store = new AntennaStore();
-        List<AntennaMast.MountedPanel> hung = List.of(new AntennaMast.MountedPanel(Direction.EAST, -2, 1, 24),
-                new AntennaMast.MountedPanel(Direction.WEST, 2, -2, 23));
+        List<AntennaMast.MountedPanel> hung = List.of(new AntennaMast.MountedPanel(Direction.EAST, new AntennaAim(-45, 22.5), 24),
+                new AntennaMast.MountedPanel(Direction.WEST, new AntennaAim(37, -13), 23));
         BlockPos at = new BlockPos(100, 64, 100);
         store.remember(at, "Ridge", null, 24, Feeder.HARDLINE, null, false, hung);
         AntennaStore back = AntennaStore.load(store.save(new CompoundTag(), null), null);
@@ -229,7 +242,29 @@ public final class PanelTests {
         for (AntennaMast.MountedPanel one : hung) {
             check(helper, AntennaMast.MountedPanel.unpacked(one.packed()).equals(one), "and pack exactly: " + one);
         }
+        CompoundTag older = store.save(new CompoundTag(), null);
+        int east = Direction.EAST.get2DDataValue() | 3 << 5 | 24 << 8, west = Direction.WEST.get2DDataValue() | 4 << 2 | 2 << 5 | 23 << 8;
+        check(helper, makeOld(older, new int[]{east, west}), "there is a tower to make old");
+        check(helper, AntennaStore.load(older, null).panelsAt(at).equals(List.of(
+                new AntennaMast.MountedPanel(Direction.EAST, new AntennaAim(-45, 22.5), 24),
+                new AntennaMast.MountedPanel(Direction.WEST, new AntennaAim(45, 0), 23))), "an old save keeps its directions");
         helper.succeed();
+    }
+
+    private static boolean makeOld(CompoundTag saved, int[] panels) {
+        if (saved.contains("aimed_panels")) {
+            saved.remove("aimed_panels");
+            saved.putIntArray("panels", panels);
+            return true;
+        }
+        boolean found = false;
+        for (String key : saved.getAllKeys()) {
+            if (saved.get(key) instanceof CompoundTag inside) found |= makeOld(inside, panels);
+            if (saved.get(key) instanceof net.minecraft.nbt.ListTag list) {
+                for (var one : list) if (one instanceof CompoundTag inside) found |= makeOld(inside, panels);
+            }
+        }
+        return found;
     }
 
     private static SignalModel physical() {
@@ -451,7 +486,7 @@ public final class PanelTests {
                 check(helper, tilt < 2 ? top > bottom + 0.1 : tilt > 2 ? bottom > top + 0.1 : Math.abs(top - bottom) < 1e-6,
                         side + " tilt " + tilt + ": top " + top + ", bottom " + bottom);
                 String key = ((net.minecraft.network.chat.contents.TranslatableContents) PanelBlock.lean(
-                        PanelAim.tiltOf(AntennaMast.MountedPanel.of(state))).getContents()).getKey();
+                        AimedAntennaBlock.startingAim(state).tilt()).getContents()).getKey();
                 check(helper, key.endsWith(tilt < 2 ? "_down" : tilt > 2 ? "_up" : "_level"), "and it says so: " + key);
             }
         }

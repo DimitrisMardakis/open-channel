@@ -287,7 +287,7 @@ public final class RepeaterChainTests {
         check(helper, carriedOn(circle, mine) == 4, "two that feed each other end after four: " + carriedOn(circle, mine));
         check(helper, to(first, links).size() == 1 && to(second, links).size() == 1 && to(far, links).size() == 1
                 && to(mine, links).isEmpty(), "every radio gets it once, and the talker doesn't: " + links.size());
-        check(helper, dev.openchannel.voice.AudioRouting.fromLinks(snapshot, links, talker, 24).inEar().keySet()
+        check(helper, dev.openchannel.voice.AudioRouting.fromLinks(snapshot, links, 24).inEar().keySet()
                 .equals(Set.of(both, far.holder())), "somebody with two radios hears it in one ear");
         helper.succeed();
     }
@@ -358,7 +358,7 @@ public final class RepeaterChainTests {
         Station station = station(studio, am);
         List<Link> links = StationRouting.everywhere(snapshot, List.of(airing(station, studio, List.of())))
                 .get(station.id());
-        AudioRouting.Plan plan = AudioRouting.fromLinks(snapshot, links, station.id(), 48);
+        AudioRouting.Plan plan = AudioRouting.fromLinks(snapshot, links, 48);
         check(helper, plan.inEarSound().get(direct.holder()) == SoundMode.AM, "AM itself is AM");
         check(helper, plan.inEarSound().get(once.holder()) == SoundMode.AM_OVER_FM, "one FM repeater keeps it narrow");
         check(helper, to(twice, links).getFirst().quality() < 1f && plan.inEar().get(twice.holder()) == 1f,
@@ -371,7 +371,7 @@ public final class RepeaterChainTests {
         Snapshot back = snapshot(List.of(once, direct, twice), relay(towers, List.of(
                 repeater(1, towers.get(1), B, am), repeater(2, towers.get(2), B, C))));
         AudioRouting.Plan other = AudioRouting.fromLinks(back, StationRouting.everywhere(back,
-                List.of(airing(fm, studio, List.of()))).get(fm.id()), fm.id(), 48);
+                List.of(airing(fm, studio, List.of()))).get(fm.id()), 48);
         check(helper, other.inEarSound().get(direct.holder()) == SoundMode.AM, "FM repeated on AM is AM");
         check(helper, other.inEarSound().get(twice.holder()) == SoundMode.FM, "FM repeated on FM stays full");
         helper.succeed();

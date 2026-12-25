@@ -57,7 +57,7 @@ final class ControlRenderer {
 
     static boolean small(Control control) {
         return switch (control.kind()) {
-            case BUTTON, SWITCH, KNOB, WHEEL -> true;
+            case BUTTON, SWITCH, KNOB, WHEEL, SELECTOR -> true;
             case SLIDER, LABEL, POWER, SCREEN, SLOT -> false;
         };
     }

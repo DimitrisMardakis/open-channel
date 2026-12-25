@@ -7,7 +7,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 public final class ModNetwork {
-    private static final String PROTOCOL_VERSION = "35";
+    private static final String PROTOCOL_VERSION = "38";
 
     private ModNetwork() {}
 
@@ -17,16 +17,19 @@ public final class ModNetwork {
             java.util.UUID id = event.getEntity().getUUID();
             RadioPayloads.RATE_LIMITER.forget(id);
             ControlPayload.RATE_LIMITER.forget(id);
+            AimPayload.forget(id);
         });
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             RadioPayloads.RATE_LIMITER.clear();
             ControlPayload.RATE_LIMITER.clear();
+            AimPayload.clear();
         });
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
         dev.openchannel.draft.DraftPayloads.register(event.registrar(PROTOCOL_VERSION));
         event.registrar(PROTOCOL_VERSION)
+                .playToServer(AimPayload.TYPE, AimPayload.STREAM_CODEC, AimPayload::handle)
                 .playToServer(RadioPayloads.SetFrequency.TYPE, RadioPayloads.SetFrequency.STREAM_CODEC,
                         RadioPayloads.SetFrequency::handle)
                 .playToServer(RadioPayloads.Step.TYPE, RadioPayloads.Step.STREAM_CODEC, RadioPayloads.Step::handle)

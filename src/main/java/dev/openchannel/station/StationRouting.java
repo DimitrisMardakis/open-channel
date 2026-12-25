@@ -112,7 +112,7 @@ public final class StationRouting {
     }
 
     public static AudioRouting.Plan whoHears(Snapshot snapshot, Station station, Feed feed, double hearingDistance) {
-        return AudioRouting.fromLinks(snapshot, receivers(snapshot, station, feed), station.id(), hearingDistance);
+        return AudioRouting.fromLinks(snapshot, receivers(snapshot, station, feed), hearingDistance);
     }
 
     public static List<Link> receivers(Snapshot snapshot, Station station, Feed feed) {

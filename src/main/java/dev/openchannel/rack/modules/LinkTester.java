@@ -2,6 +2,7 @@ package dev.openchannel.rack.modules;
 
 import dev.openchannel.block.AntennaMast;
 import dev.openchannel.block.PanelAim;
+import dev.openchannel.block.PanelBlock;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.rack.ControlAction;
 import dev.openchannel.rack.ControlLink;
@@ -340,7 +341,8 @@ public final class LinkTester {
             return Component.translatable(KEY + "panel_face", Component.translatable(KEY + advice.betterFace().getName()));
         }
         return advice.linedUp() ? Component.translatable(KEY + "panel_right")
-                : Component.translatable(KEY + "panel", PanelAim.describe(advice));
+                : advice.tilts() ? Component.translatable(KEY + "panel_tilt", PanelBlock.degrees(advice.bearing()), PanelBlock.lean(advice.tilt()))
+                : Component.translatable(KEY + "panel", PanelBlock.degrees(advice.bearing()));
     }
 
     @Nullable

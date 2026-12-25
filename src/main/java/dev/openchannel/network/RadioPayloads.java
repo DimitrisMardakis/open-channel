@@ -2,6 +2,7 @@ package dev.openchannel.network;
 
 import dev.openchannel.OpenChannel;
 import dev.openchannel.config.OpenChannelConfig;
+import dev.openchannel.item.HandheldRadioItem;
 import dev.openchannel.rack.Control;
 import dev.openchannel.rack.Controls;
 import dev.openchannel.radio.CommandRateLimiter;
@@ -33,10 +34,11 @@ public final class RadioPayloads {
 
     private RadioPayloads() {}
 
-    public record SetFrequency(RadioTarget target, Frequency frequency) implements CustomPacketPayload {
+    public record SetFrequency(RadioTarget target, boolean sending, Frequency frequency) implements CustomPacketPayload {
         public static final Type<SetFrequency> TYPE = new Type<>(OpenChannel.id("set_frequency"));
         public static final StreamCodec<ByteBuf, SetFrequency> STREAM_CODEC = StreamCodec.composite(
                 RadioTarget.STREAM_CODEC, SetFrequency::target,
+                ByteBufCodecs.BOOL, SetFrequency::sending,
                 Frequency.STREAM_CODEC, SetFrequency::frequency,
                 SetFrequency::new);
 
@@ -47,10 +49,10 @@ public final class RadioPayloads {
             Player player = context.player();
             if (!allowed(player)) return;
             FrequencyBand band = OpenChannelConfig.band();
-            Result result = RadioCommands.setFrequency(player, payload.target(), payload.frequency(), band);
+            Result result = RadioCommands.setFrequency(player, payload.target(), payload.sending(), payload.frequency(), band);
             if (result == Result.OK) {
                 player.displayClientMessage(Component.translatable("message.openchannel.tuned",
-                        BandPlan.DEFAULT.display(payload.frequency())).withStyle(ChatFormatting.AQUA), true);
+                        HandheldRadioItem.shown(RadioCommands.findCarried(player, payload.target().radioId()))).withStyle(ChatFormatting.AQUA), true);
             } else {
                 report(player, result, band);
             }
@@ -75,12 +77,13 @@ public final class RadioPayloads {
         }
     }
 
-    public record SetPreset(RadioTarget target, int slot, Optional<Frequency> frequency) implements CustomPacketPayload {
+    public record SetPreset(RadioTarget target, int slot, Optional<Frequency> frequency, Optional<Frequency> send) implements CustomPacketPayload {
         public static final Type<SetPreset> TYPE = new Type<>(OpenChannel.id("set_preset"));
         public static final StreamCodec<ByteBuf, SetPreset> STREAM_CODEC = StreamCodec.composite(
                 RadioTarget.STREAM_CODEC, SetPreset::target,
                 ByteBufCodecs.VAR_INT, SetPreset::slot,
                 ByteBufCodecs.optional(Frequency.STREAM_CODEC), SetPreset::frequency,
+                ByteBufCodecs.optional(Frequency.STREAM_CODEC), SetPreset::send,
                 SetPreset::new);
 
         @Override
@@ -90,11 +93,13 @@ public final class RadioPayloads {
             Player player = context.player();
             if (!allowed(player)) return;
             FrequencyBand band = OpenChannelConfig.band();
-            Result result = RadioCommands.setPreset(player, payload.target(), payload.slot(), payload.frequency(), band);
+            Result result = RadioCommands.setPreset(player, payload.target(), payload.slot(), payload.frequency(),
+                    payload.send(), band);
             if (result == Result.OK) {
                 player.displayClientMessage(payload.frequency()
                         .map(f -> Component.translatable("message.openchannel.preset_saved", payload.slot() + 1,
-                                BandPlan.DEFAULT.display(f)))
+                                HandheldRadioItem.presetShown(RadioCommands.findCarried(player, payload.target().radioId()),
+                                        payload.slot(), "")))
                         .orElse(Component.translatable("message.openchannel.preset_cleared", payload.slot() + 1))
                         .withStyle(ChatFormatting.AQUA), true);
             } else {

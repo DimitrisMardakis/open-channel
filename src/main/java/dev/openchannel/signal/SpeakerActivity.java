@@ -14,8 +14,12 @@ public final class SpeakerActivity {
     }
 
     public boolean isActive(UUID speaker, long nowMillis) {
+        return isActive(speaker, nowMillis, ACTIVE_MILLIS);
+    }
+
+    public boolean isActive(UUID speaker, long nowMillis, long withinMillis) {
         Long last = lastSpoke.get(speaker);
-        return last != null && nowMillis - last < ACTIVE_MILLIS;
+        return last != null && nowMillis - last < withinMillis;
     }
 
     public void prune(long nowMillis) {

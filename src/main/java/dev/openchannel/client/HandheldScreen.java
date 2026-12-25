@@ -81,11 +81,11 @@ final class HandheldScreen extends Screen {
         return HandheldRadioItem.isRadio(stack) && id.equals(HandheldRadioItem.id(stack)) ? stack : null;
     }
 
-    private void typeFrequency() {
+    private void typeFrequency(int dial) {
         Minecraft.getInstance().setScreen(new FrequencyScreen(target, () -> {
             ItemStack stack = radio();
             return stack == null ? null : RadioState.of(stack);
-        }));
+        }, dial == HandheldFront.SEND_DIAL));
     }
 
     private void place(PoseStack pose) {
@@ -109,8 +109,9 @@ final class HandheldScreen extends Screen {
         return HandheldFront.at(seen(mouseX, mouseY, 2 * IN_FRONT), seen(mouseX, mouseY, 0));
     }
 
-    private boolean dialAt(double mouseX, double mouseY) {
-        return HandheldFront.onDial(seen(mouseX, mouseY, 2 * IN_FRONT), seen(mouseX, mouseY, 0));
+    private int dialAt(ItemStack stack, double mouseX, double mouseY) {
+        int dial = HandheldFront.dialAt(seen(mouseX, mouseY, 2 * IN_FRONT), seen(mouseX, mouseY, 0));
+        return dial == HandheldFront.SEND_DIAL && !HandheldRadioItem.split(stack).on() ? HandheldFront.NOTHING : dial;
     }
 
     @Override
@@ -128,9 +129,11 @@ final class HandheldScreen extends Screen {
         graphics.pose().popPose();
 
         int looking = held != HandheldFront.NOTHING ? held : controlAt(mouseX, mouseY);
+        int dial = dialAt(stack, mouseX, mouseY);
         Component name = looking != HandheldFront.NOTHING ? Controls.describe(stack, HandheldFront.CONTROLS.get(looking))
-                : dialAt(mouseX, mouseY) ? Component.translatable("message.openchannel.type_frequency",
-                BandPlan.DEFAULT.display(HandheldRadioItem.frequency(stack))) : null;
+                : dial != HandheldFront.NOTHING ? Component.translatable("message.openchannel.type_frequency",
+                BandPlan.DEFAULT.display(dial == HandheldFront.SEND_DIAL ? HandheldRadioItem.sendFrequency(stack)
+                        : HandheldRadioItem.frequency(stack))) : null;
         if (name == null) return;
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 2 * IN_FRONT);
@@ -141,11 +144,13 @@ final class HandheldScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         boolean left = button == GLFW.GLFW_MOUSE_BUTTON_LEFT, right = button == GLFW.GLFW_MOUSE_BUTTON_RIGHT;
-        if (!left && !right || radio() == null) return false;
+        ItemStack stack = radio();
+        if (!left && !right || stack == null) return false;
         int control = controlAt(mouseX, mouseY);
         if (control == HandheldFront.NOTHING) {
+            int dial = dialAt(stack, mouseX, mouseY);
             if (right) onClose();
-            else if (dialAt(mouseX, mouseY)) typeFrequency();
+            else if (dial != HandheldFront.NOTHING) typeFrequency(dial);
             return true;
         }
         Control pressed = HandheldFront.CONTROLS.get(control);
@@ -155,7 +160,12 @@ final class HandheldScreen extends Screen {
             dragged = 0;
             return true;
         }
-        if (pressed.pushes()) ControlRenderer.press(HandheldRenderer.ownerOf(radio()), control, pressed);
+        if (pressed.kind() == Control.Kind.SELECTOR) {
+            int wanted = HandheldFront.positionAt(control, seen(mouseX, mouseY, 2 * IN_FRONT), seen(mouseX, mouseY, 0));
+            turn(control, wanted - (int) Controls.valueOf(stack, pressed));
+            return true;
+        }
+        if (pressed.pushes()) ControlRenderer.press(HandheldRenderer.ownerOf(stack), control, pressed);
         send(control, 1);
         return true;
     }
@@ -182,7 +192,9 @@ final class HandheldScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         int control = held != HandheldFront.NOTHING ? held : controlAt(mouseX, mouseY);
-        if (control == HandheldFront.NOTHING || !HandheldFront.CONTROLS.get(control).turns()) return false;
+        if (control == HandheldFront.NOTHING) return false;
+        Control turned = HandheldFront.CONTROLS.get(control);
+        if (!turned.turns() && turned.kind() != Control.Kind.SELECTOR) return false;
         scrolled += scrollY;
         int notches = (int) scrolled;
         scrolled -= notches;

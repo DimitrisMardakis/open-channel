@@ -23,21 +23,25 @@ public final class HandheldFront {
     public static final double LEFT = 8 + WIDE / 2;
     public static final double FRONT = 8 - DEEP / 2;
     public static final float TILT = 20;
-    public static final float DIAL_U = 4f;
-    public static final float DIAL_V = 2f;
-    public static final float SEND_U = 3.1f;
-    public static final float HEAR_U = 4.4f;
-    public static final float SMALL_V = 4.4f;
-    public static final float PRESET_LAMP_V = 5.8f;
-    private static final float PRESET_V = 6.7f;
+    public static final int LISTEN_DIAL = 0;
+    public static final int SEND_DIAL = 1;
+    public static final float DIAL_SIZE = 0.7f;
+    public static final float DIAL_U = 3.45f;
+    public static final float SIGN_U = 7f;
+    public static final float LISTEN_V = 1.75f;
+    public static final float SEND_V = 3.75f;
+    public static final float PRESET_LAMP_V = 7.4f;
+    private static final float SMALL_V = 5.75f;
+    private static final float SPLIT_V = 5.65f;
+    private static final float PRESET_V = 8.3f;
     private static final float FIRST_PRESET = 1.25f;
     private static final float PRESET_SPACING = 1.83f;
     private static final float KNOB_DEPTH = 1.9f;
     private static final float KNOB_SIZE = 0.75f;
     private static final float VOLUME_SIZE = 0.65f;
     private static final int KNOB_SLICES = 4;
-    private static final double DIAL_HALF_WIDE = 3.23;
-    private static final double DIAL_HALF_TALL = 1.06;
+    private static final double DIAL_HALF_WIDE = 3.8 * DIAL_SIZE;
+    private static final double DIAL_HALF_TALL = 1.25 * DIAL_SIZE;
 
     public static final List<Control> CONTROLS;
     private static final int ON_TOP;
@@ -83,12 +87,18 @@ public final class HandheldFront {
             return true;
         }))));
         all.add(Surplus.fitted(Control.linked(Control.Kind.BUTTON, "Band", 1.2f, SMALL_V, new Link(stack -> 0,
-                stack -> BandPlan.DEFAULT.band(HandheldRadioItem.frequency(stack)).name(), (stack, steps) -> {
-            Frequency next = ModuleRadio.nextBand(HandheldRadioItem.frequency(stack));
+                stack -> BandPlan.DEFAULT.band(HandheldRadioItem.tunedFrequency(stack)).name(), (stack, steps) -> {
+            Frequency next = ModuleRadio.nextBand(HandheldRadioItem.tunedFrequency(stack));
             if (next == null) return false;
             CarriedRadio.tune(stack, next);
             return true;
         }))));
+        all.add(Control.selector("Split", 4f, SPLIT_V, new Link(stack -> HandheldRadioItem.split(stack).side().ordinal(),
+                stack -> switch (HandheldRadioItem.split(stack).side()) {
+                    case LISTEN -> "RX, tuning what you hear";
+                    case BOTH -> "BOTH, one frequency";
+                    case SEND -> "TX, tuning what you talk on";
+                }, CarriedRadio::turnSplit)));
         PRESETS = all.size();
         for (int i = 0; i < RadioPresets.SLOTS; i++) {
             int slot = i;
@@ -150,9 +160,16 @@ public final class HandheldFront {
         return best;
     }
 
-    public static boolean onDial(Vec3 from, Vec3 to) {
+    public static int dialAt(Vec3 from, Vec3 to) {
         Vec3 hit = crossing(from, to, from.z, to.z, FRONT);
-        return hit != null && Math.abs(LEFT - hit.x - DIAL_U) <= DIAL_HALF_WIDE && Math.abs(TALL - hit.y - DIAL_V) <= DIAL_HALF_TALL;
+        if (hit == null || Math.abs(LEFT - hit.x - DIAL_U) > DIAL_HALF_WIDE) return NOTHING;
+        if (Math.abs(TALL - hit.y - LISTEN_V) <= DIAL_HALF_TALL) return LISTEN_DIAL;
+        return Math.abs(TALL - hit.y - SEND_V) <= DIAL_HALF_TALL ? SEND_DIAL : NOTHING;
+    }
+
+    public static int positionAt(int control, Vec3 from, Vec3 to) {
+        Vec3 hit = crossing(from, to, from.z, to.z, FRONT);
+        return hit == null ? NOTHING : CONTROLS.get(control).positionAt((float) (LEFT - hit.x));
     }
 
     private static Vec3 crossing(Vec3 from, Vec3 to, double start, double end, double plane) {
@@ -160,26 +177,26 @@ public final class HandheldFront {
     }
 
     private static int hundredths(ItemStack stack) {
-        return HandheldRadioItem.frequency(stack).hundredths();
+        return HandheldRadioItem.tunedFrequency(stack).hundredths();
     }
 
     private static int coarse(ItemStack stack) {
-        return RadioPanel.coarse(HandheldRadioItem.frequency(stack));
+        return RadioPanel.coarse(HandheldRadioItem.tunedFrequency(stack));
     }
 
     private static boolean tune(ItemStack stack, int steps, int each) {
-        Frequency was = HandheldRadioItem.frequency(stack), now = RadioPanel.tuned(was, steps, each);
+        Frequency was = HandheldRadioItem.tunedFrequency(stack), now = RadioPanel.tuned(was, steps, each);
         if (now.equals(was)) return false;
         CarriedRadio.tune(stack, now);
         return true;
     }
 
     private static String shown(ItemStack stack) {
-        return BandPlan.DEFAULT.display(HandheldRadioItem.frequency(stack));
+        return BandPlan.DEFAULT.display(HandheldRadioItem.tunedFrequency(stack));
     }
 
     private static String presetShown(ItemStack stack, int slot) {
-        if (CarriedRadio.activePreset(stack) == slot) return shown(stack);
-        return HandheldRadioItem.presets(stack).get(slot).map(BandPlan.DEFAULT::display).orElse("empty");
+        if (CarriedRadio.activePreset(stack) == slot) return HandheldRadioItem.shown(stack);
+        return HandheldRadioItem.presetShown(stack, slot, "empty");
     }
 }

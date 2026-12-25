@@ -479,7 +479,7 @@ public final class ScramblerTests {
                 .withRelays(Map.of(helper.getLevel().dimension(), relay));
         List<RadioNetwork.Link> links = StationRouting.everywhere(snapshot, airings).get(studio.station().id());
         check(helper, links.size() == 1, "the radio by the tower hears it: " + links.size());
-        AudioRouting.Plan plan = AudioRouting.fromLinks(snapshot, links, studio.station().id(), 48);
+        AudioRouting.Plan plan = AudioRouting.fromLinks(snapshot, links, 48);
         check(helper, plan.inEarAudio().isEmpty(), "no trace of the scrambler goes to the listener");
         return plan.inEarGarbled().contains(radio.holder());
     }

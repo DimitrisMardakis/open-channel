@@ -1,8 +1,6 @@
 package dev.openchannel.block;
 
-import dev.openchannel.signal.PanelPattern;
 import net.minecraft.core.Direction;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
@@ -10,12 +8,8 @@ import java.util.List;
 public final class PanelAim {
     private PanelAim() {}
 
-    public record Advice(int swingUses, int tiltUses, boolean reachable, Direction betterFace,
-                         double errorDegrees) {
-        public boolean linedUp() {
-            return swingUses == 0 && tiltUses == 0;
-        }
-    }
+    public record Advice(double bearing, double tilt, double turnDegrees, boolean linedUp, boolean reachable, boolean tilts,
+                         Direction betterFace, double errorDegrees) {}
 
     public static double bearingOf(Direction facing) {
         return switch (facing) {
@@ -26,12 +20,12 @@ public final class PanelAim {
         };
     }
 
-    public static double bearingOf(AntennaMast.MountedPanel panel) {
-        return normalise(bearingOf(panel.facing()) + panel.swing() * PanelPattern.STEP_DEGREES);
+    public static double bearingOf(Direction facing, double swing) {
+        return normalise(bearingOf(facing) + swing);
     }
 
-    public static double tiltOf(AntennaMast.MountedPanel panel) {
-        return panel.tilt() * PanelPattern.STEP_DEGREES;
+    public static double bearingOf(AntennaMast.MountedPanel panel) {
+        return bearingOf(panel.facing(), panel.aim().swing());
     }
 
     public static double bearing(Vec3 from, Vec3 to) {
@@ -50,20 +44,20 @@ public final class PanelAim {
 
     public static Advice advise(AntennaMast.MountedPanel panel, double bearing, double elevation) {
         boolean fixed = panel.beam() != null && !panel.beam().turns();
-        int most = fixed ? 0 : PanelBlock.MIDDLE;
-        double fromFace = turn(bearingOf(panel.facing()), bearing);
-        int wantSwing = fixed ? (int) Math.round(fromFace / 90.0) : (int) Math.round(fromFace / PanelPattern.STEP_DEGREES);
-        int wantTilt = panel.beam() != null ? panel.tilt() : (int) Math.clamp(Math.round(elevation / PanelPattern.STEP_DEGREES), -most, most);
-        Direction better = faceFor(bearing);
-        boolean reachable = Math.abs(wantSwing) <= most;
-        int swing = Math.clamp(wantSwing, -most, most);
-        double error = Math.abs(turn(normalise(bearingOf(panel.facing()) + swing * PanelPattern.STEP_DEGREES),
-                bearing));
-        return new Advice(uses(panel.swing(), swing), uses(panel.tilt(), wantTilt), reachable, better, error);
+        AntennaAim now = panel.aim();
+        double most = AntennaAim.MOST_DEGREES, step = AntennaAim.STEP_DEGREES;
+        double wantSwing = turn(bearingOf(panel.facing()), bearing);
+        double wantTilt = panel.beam() != null ? now.tilt() : Math.clamp(elevation, -most, most);
+        boolean reachable = Math.abs(wantSwing) <= most + (fixed ? 0 : step / 2);
+        double swing = fixed ? 0 : settled(now.swing(), wantSwing), tilt = settled(now.tilt(), wantTilt);
+        double turned = Math.abs(swing - now.swing()) + Math.abs(tilt - now.tilt());
+        double reached = bearingOf(panel.facing(), swing);
+        return new Advice(reached, tilt, turned, turned == 0, reachable, panel.beam() == null, faceFor(bearing), Math.abs(turn(reached, bearing)));
     }
 
-    private static int uses(int from, int to) {
-        return Math.floorMod(to - from, 2 * PanelBlock.MIDDLE + 1);
+    private static double settled(double now, double want) {
+        double step = AntennaAim.STEP_DEGREES;
+        return Math.abs(now - want) <= step / 2 ? now : AntennaAim.nearest(want, step);
     }
 
     public static Advice best(List<AntennaMast.MountedPanel> panels, double bearing, double elevation) {
@@ -80,10 +74,11 @@ public final class PanelAim {
         java.util.Arrays.fill(panelOf, -1);
         boolean[] taken = new boolean[panels.size()];
         for (int k = 0; k < wants.size(); k++) {
-            int best = -1, bestScore = Integer.MAX_VALUE;
+            int best = -1;
+            double bestScore = Double.MAX_VALUE;
             for (int i = 0; i < panels.size(); i++) {
                 if (taken[i]) continue;
-                int score = score(advise(panels.get(i), wants.get(k)[0], wants.get(k)[1]));
+                double score = score(advise(panels.get(i), wants.get(k)[0], wants.get(k)[1]));
                 if (score < bestScore) {
                     best = i;
                     bestScore = score;
@@ -97,24 +92,12 @@ public final class PanelAim {
         return panelOf;
     }
 
-    private static int score(Advice advice) {
-        return (advice.reachable() ? 0 : 1000) + advice.swingUses() + advice.tiltUses();
+    private static double score(Advice advice) {
+        return (advice.reachable() ? 0 : 1000) + advice.turnDegrees();
     }
 
     public static Direction faceFor(double bearing) {
         return Direction.from2DDataValue(((int) Math.round(normalise(bearing) / 90.0) + 2) % 4);
-    }
-
-    public static Component describe(Advice advice) {
-        Component swing = uses("swing", advice.swingUses());
-        Component tilt = uses("tilt", advice.tiltUses());
-        if (advice.swingUses() == 0) return tilt;
-        if (advice.tiltUses() == 0) return swing;
-        return Component.translatable("message.openchannel.panel_and", swing, tilt);
-    }
-
-    private static Component uses(String what, int many) {
-        return Component.translatable("message.openchannel.panel_" + what + (many == 1 ? "_one" : ""), many);
     }
 
     private static double normalise(double degrees) {

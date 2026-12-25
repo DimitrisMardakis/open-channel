@@ -201,11 +201,21 @@ public final class HandheldFrontTests {
                 check(helper, HandheldFront.at(at.add(out), at.subtract(out)) == i, "pointing at " + control.name() + " " + spot);
             }
         }
-        Vec3 dial = HandheldFront.inFront(HandheldFront.DIAL_U, HandheldFront.DIAL_V), speaker = HandheldFront.inFront(4, 10.5);
-        check(helper, HandheldFront.onDial(dial.add(out), dial.subtract(out))
-                && HandheldFront.at(dial.add(out), dial.subtract(out)) == HandheldFront.NOTHING, "the dial is no control");
+        Vec3 speaker = HandheldFront.inFront(4, 11);
+        for (int dial : new int[]{HandheldFront.LISTEN_DIAL, HandheldFront.SEND_DIAL}) {
+            Vec3 at = HandheldFront.inFront(HandheldFront.DIAL_U,
+                    dial == HandheldFront.SEND_DIAL ? HandheldFront.SEND_V : HandheldFront.LISTEN_V);
+            check(helper, HandheldFront.dialAt(at.add(out), at.subtract(out)) == dial
+                    && HandheldFront.at(at.add(out), at.subtract(out)) == HandheldFront.NOTHING, "the dials are no controls");
+        }
+        int split = index("Split");
+        for (int position = 0; position < 3; position++) {
+            Vec3 at = HandheldFront.where(split).add(-(position - 1) * Control.SELECTOR_TRAVEL, 0, 0);
+            check(helper, HandheldFront.at(at.add(out), at.subtract(out)) == split
+                    && HandheldFront.positionAt(split, at.add(out), at.subtract(out)) == position, "a click goes to position " + position);
+        }
         check(helper, HandheldFront.at(speaker.add(out), speaker.subtract(out)) == HandheldFront.NOTHING
-                && !HandheldFront.onDial(speaker.add(out), speaker.subtract(out)), "nor is the speaker");
+                && HandheldFront.dialAt(speaker.add(out), speaker.subtract(out)) == HandheldFront.NOTHING, "nor is the speaker");
         helper.succeed();
     }
 }

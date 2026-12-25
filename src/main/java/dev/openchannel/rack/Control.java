@@ -8,6 +8,8 @@ import java.util.function.DoubleFunction;
 public record Control(Kind kind, String key, String name, float u, float v, double min, double max, double step,
                       double start, DoubleFunction<String> label, @Nullable ControlAction action,
                       @Nullable ControlLink link, float size) {
+    public static final float SELECTOR_TRAVEL = 0.72f;
+
     public enum Kind {
         BUTTON(0.75f, 0f, 0f),
         SWITCH(1f, 0f, 0f),
@@ -17,7 +19,8 @@ public record Control(Kind kind, String key, String name, float u, float v, doub
         LABEL(0.85f, 5.15f, 0f),
         POWER(0.85f, 0f, 0f),
         SCREEN(3.3f, 2.9f, 0f),
-        SLOT(0.6f, 3.5f, 0f);
+        SLOT(0.6f, 3.5f, 0f),
+        SELECTOR(0.6f, 0.55f, 0f);
 
         private final float half;
         private final float stretch;
@@ -87,6 +90,14 @@ public record Control(Kind kind, String key, String name, float u, float v, doub
 
     public static Control steppedKnob(String name, float u, float v, int steps, ControlLink link) {
         return new Control(Kind.KNOB, "", name, u, v, 0, steps, 1, 0, value -> "", null, link);
+    }
+
+    public static Control selector(String name, float u, float v, ControlLink link) {
+        return new Control(Kind.SELECTOR, "", name, u, v, 0, 2, 1, 0, value -> "", null, link);
+    }
+
+    public int positionAt(float u) {
+        return Math.abs(u - this.u) < SELECTOR_TRAVEL / 2 ? 1 : u < this.u ? 0 : 2;
     }
 
     public boolean pushes() {

@@ -31,9 +31,9 @@ import java.util.WeakHashMap;
 final class DialRenderer {
     private static final double TEXT_DISTANCE = 16;
     private static final double TEXT_OUT = 0.2 * RackFace.PIXEL;
-    private static final float TEXT_ABOVE = 0.4f * Surplus.DIAL_SIZE;
-    private static final float TEXT_HEIGHT = 0.8f * Surplus.DIAL_SIZE;
-    private static final float WIDEST_TEXT = 6.3f * Surplus.DIAL_SIZE;
+    private static final float TEXT_ABOVE = 0.4f;
+    private static final float TEXT_HEIGHT = 0.8f;
+    private static final float WIDEST_TEXT = 6.3f;
     static final int INK = 0xFF2A2926;
     private static final float NEEDLE_TRAVEL = 6.4f;
     private static final int LETTER_HEIGHT = 7;
@@ -56,23 +56,28 @@ final class DialRenderer {
 
     static void render(Object owner, int bay, boolean on, double needle, @Nullable String text, PoseStack pose,
                        MultiBufferSource buffers, int light, float partialTick) {
+        render(owner, bay, on, needle, text, Surplus.DIAL_SIZE, pose, buffers, light, partialTick);
+    }
+
+    static void render(Object owner, int bay, boolean on, double needle, @Nullable String text, float size, PoseStack pose,
+                       MultiBufferSource buffers, int light, float partialTick) {
         Dial dial = DIALS.computeIfAbsent(owner, key -> new HashMap<>()).computeIfAbsent(bay, key -> new Dial());
         dial.on = on;
         dial.target = needle;
         int lit = on ? LightTexture.FULL_BRIGHT : light;
         pose.pushPose();
-        ControlRenderer.sized(pose, Surplus.DIAL_SIZE);
+        ControlRenderer.sized(pose, size);
         DIAL.render(pose, dial, buffers, null, null, lit, partialTick);
         pose.popPose();
-        if (text != null) write(text, lit, pose, buffers);
+        if (text != null) write(text, size, lit, pose, buffers);
     }
 
-    private static void write(String text, int light, PoseStack pose, MultiBufferSource buffers) {
+    private static void write(String text, float size, int light, PoseStack pose, MultiBufferSource buffers) {
         Font font = Minecraft.getInstance().font;
         float wide = Math.max(1, font.width(text) - 1);
-        float scale = (float) (Math.min(TEXT_HEIGHT / LETTER_HEIGHT, WIDEST_TEXT / wide) * RackFace.PIXEL);
+        float scale = (float) (Math.min(TEXT_HEIGHT / LETTER_HEIGHT, WIDEST_TEXT / wide) * size * RackFace.PIXEL);
         pose.pushPose();
-        pose.translate(0, TEXT_ABOVE * RackFace.PIXEL, -TEXT_OUT);
+        pose.translate(0, TEXT_ABOVE * size * RackFace.PIXEL, -TEXT_OUT);
         pose.mulPose(Axis.YP.rotationDegrees(180));
         pose.scale(scale, -scale, scale);
         font.drawInBatch(text, -wide / 2f, -LETTER_HEIGHT / 2f, INK, false, pose.last().pose(), buffers,

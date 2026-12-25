@@ -118,7 +118,7 @@ public final class BlockRadioTests {
     }
 
     @GameTest(template = "empty")
-    public static void placedRadioPlaysAloudToPlayersNearItButNotTheSpeaker(GameTestHelper helper) {
+    public static void placedRadioPlaysAloudToPlayersNearItAndTheSpeaker(GameTestHelper helper) {
         UUID speaker = UUID.randomUUID(), near = UUID.randomUUID(), far = UUID.randomUUID(), withRadio = UUID.randomUUID();
         UUID placedId = UUID.randomUUID();
         var snapshot = RadioNetwork.Snapshot.of(List.of(
@@ -135,9 +135,17 @@ public final class BlockRadioTests {
         AudioRouting.Plan plan = AudioRouting.plan(snapshot, speaker, 48);
         check(helper, plan.inEar().keySet().equals(Set.of(withRadio)), "carried radios still hear it in the ear: " + plan.inEar());
         check(helper, plan.speakers().size() == 1 && plan.speakers().get(0).radioId().equals(placedId), "the placed radio plays it");
-        check(helper, plan.speakers().get(0).listeners().equals(Set.of(near)),
-                "only players within hearing distance hear it, never the speaker: " + plan.speakers().get(0).listeners());
+        check(helper, plan.speakers().get(0).listeners().equals(Set.of(speaker, near)),
+                "everybody within hearing distance hears it, the speaker too: " + plan.speakers().get(0).listeners());
         check(helper, AudioRouting.plan(snapshot, near, 48).isEmpty(), "a player near a placed radio does not transmit through it");
+
+        var away = RadioNetwork.Snapshot.of(snapshot.byId().values(), List.of(
+                new Listener(speaker, Level.OVERWORLD, new Vec3(100, 0, 0)),
+                new Listener(near, Level.OVERWORLD, new Vec3(20, 0, 0))), 1000);
+        AudioRouting.Plan distant = AudioRouting.plan(away, speaker, 48);
+        check(helper, distant.speakers().get(0).listeners().equals(Set.of(near)),
+                "a speaker too far from the placed radio does not hear themselves: " + distant.speakers().get(0).listeners());
+        check(helper, !distant.inEar().containsKey(speaker), "and never in the ear");
         helper.succeed();
     }
 }

@@ -186,7 +186,7 @@ public final class SimulcastTests {
             UUID both = UUID.randomUUID();
             RadioNetwork.Snapshot pockets = snapshot(helper, hand(helper, both, FM), hand(helper, both, AM));
             StationRouting.Programme one = programmes(helper, pockets).getFirst();
-            AudioRouting.Plan plan = AudioRouting.fromLinks(pockets, one.links(), one.station().id(), 24);
+            AudioRouting.Plan plan = AudioRouting.fromLinks(pockets, one.links(), 24);
             check(helper, one.links().size() == 2 && plan.inEar().keySet().equals(java.util.Set.of(both))
                     && plan.speakers().isEmpty(), "somebody with both radios hears it once");
             helper.succeed();
@@ -373,7 +373,7 @@ public final class SimulcastTests {
             List<RadioNetwork.Link> links = snapshot.linksOf(talker);
             check(helper, links.size() == 2 && links.stream().map(link -> link.receiver().id()).toList()
                     .containsAll(List.of(fm.id(), am.id())), "a caller is heard on both: " + links.size());
-            AudioRouting.Plan plan = AudioRouting.fromLinks(snapshot, links, talker, 24);
+            AudioRouting.Plan plan = AudioRouting.fromLinks(snapshot, links, 24);
             check(helper, plan.inEar().keySet().equals(java.util.Set.of(both)) && plan.speakers().isEmpty(),
                     "and once by somebody with both radios");
 

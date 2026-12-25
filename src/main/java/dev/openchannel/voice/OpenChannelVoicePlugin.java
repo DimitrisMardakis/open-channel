@@ -2,6 +2,7 @@ package dev.openchannel.voice;
 
 import dev.openchannel.radio.Decoding;
 import de.maxhenkel.voicechat.api.ForgeVoicechatPlugin;
+import de.maxhenkel.voicechat.api.Group;
 import de.maxhenkel.voicechat.api.VoicechatApi;
 import de.maxhenkel.voicechat.api.VoicechatConnection;
 import de.maxhenkel.voicechat.api.VoicechatPlugin;
@@ -19,6 +20,9 @@ import de.maxhenkel.voicechat.api.packets.MicrophonePacket;
 import de.maxhenkel.voicechat.api.packets.StaticSoundPacket;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.BlockRadioRegistry;
+import dev.openchannel.config.OpenChannelClientConfig;
+import dev.openchannel.config.OpenChannelConfig;
+import dev.openchannel.radio.Pickup;
 import dev.openchannel.radio.SoundMode;
 import dev.openchannel.radio.RadioNetwork;
 import dev.openchannel.radio.ScrambleCode;
@@ -26,6 +30,7 @@ import dev.openchannel.signal.SignalFilter;
 import dev.openchannel.signal.SignalStrength;
 import dev.openchannel.signal.SignalPitch;
 import dev.openchannel.signal.SignalSync;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -102,6 +107,8 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
         boolean modules = ChannelAudio.has(event.getId());
         if (modules) audio = ChannelAudio.apply(event.getId(), audio);
         SoundMode sound = SignalFilter.mode(event.getId());
+        audio = Howl.apply(event.getId(), audio, SignalFilter.feedback(event.getId()),
+                OpenChannelConfig.howl().at(OpenChannelClientConfig.feedbackVolume()), System.nanoTime());
         event.setRawAudio(RadioAudio.apply(event.getId(), audio, quality.start(), quality.end(), pitch.end(),
                 sound));
     }
@@ -124,11 +131,20 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
         if (sender == null) return;
 
         UUID senderId = sender.getPlayer().getUuid();
-        RadioNetwork.SPEAKERS.mark(senderId, System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        RadioNetwork.SPEAKERS.mark(senderId, now);
         VoicechatServerApi api = event.getVoicechat();
-        AudioRouting.Plan plan = AudioRouting.planFor(RadioNetwork.snapshot(), senderId, api.getVoiceChatDistance());
+        Pickup.Settings pickup = OpenChannelConfig.pickup();
+        AudioRouting.Plan plan = AudioRouting.planFor(RadioNetwork.snapshot(), senderId, api.getVoiceChatDistance(),
+                pickup.voiceReach(audible(sender), event.getPacket().isWhispering()), pickup,
+                player -> RadioNetwork.SPEAKERS.isActive(player, now, pickup.talkingMillis()));
         if (plan.isEmpty()) return;
         passOn(api, event.getPacket(), senderId, plan, Garble.of(api, event.getPacket().getOpusEncodedData()));
+    }
+
+    private static boolean audible(VoicechatConnection sender) {
+        if (sender.getGroup() != null && sender.getGroup().getType() != Group.Type.OPEN) return false;
+        return !(sender.getPlayer().getPlayer() instanceof Player player) || player.isAlive() && !player.isSpectator();
     }
 
     public static void passOn(VoicechatServerApi api, MicrophonePacket microphone, UUID senderId, AudioRouting.Plan plan,
@@ -161,12 +177,12 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                 SignalSync.REPORTS.reportAudio(receiver.getKey(), channel,
                         plan.inEarAudio().getOrDefault(receiver.getKey(), List.of()), now);
                 SignalSync.REPORTS.reportFilter(receiver.getKey(), channel,
-                        plan.inEarSound().getOrDefault(receiver.getKey(), SoundMode.FM), now);
+                        plan.inEarSound().getOrDefault(receiver.getKey(), SoundMode.FM), plan.feedback(), now);
             }
         }
 
         for (AudioRouting.SpeakerOutput speaker : plan.speakers()) {
-            float volume = BlockRadioRegistry.volumeOf(speaker.radioId());
+            float volume = BlockRadioRegistry.volumeOf(speaker.radioId()) * speaker.loudness();
             if (volume <= 0f) continue;
             byte[] sound = speaker.garbled() && !Decoding.letsThrough(speaker.interceptors(), speaker.code(), now)
                     ? garble.apply(speaker.code()) : voice;
@@ -187,7 +203,7 @@ public final class OpenChannelVoicePlugin implements VoicechatPlugin {
                 SignalSync.REPORTS.reportSpeaker(listener, channel, speaker.quality(), volume, now);
                 SignalSync.REPORTS.reportPitch(listener, channel, speaker.pitch(), now);
                 SignalSync.REPORTS.reportAudio(listener, channel, speaker.audio(), now);
-                SignalSync.REPORTS.reportFilter(listener, channel, speaker.sound(), now);
+                SignalSync.REPORTS.reportFilter(listener, channel, speaker.sound(), plan.feedback(), now);
             }
         }
     }

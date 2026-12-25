@@ -1,6 +1,8 @@
 package dev.openchannel.gametest;
 
 import dev.openchannel.OpenChannel;
+import dev.openchannel.network.AimPayload;
+import dev.openchannel.block.AntennaAim;
 import dev.openchannel.block.AntennaMast;
 import dev.openchannel.block.LatticeCable;
 import dev.openchannel.block.PanelAim;
@@ -85,7 +87,7 @@ public final class YagiTests {
             check(helper, near(ahead - 3, one.topElementDb(toward(one, 90 + size.beamDegrees() / 2), F) - flat),
                     "3 dB less at the edge of its beam");
             check(helper, near(ahead - PanelPattern.FRONT_TO_BACK_DB, one.topElementDb(toward(one, 270), F) - flat), "and weak behind");
-            check(helper, ahead - (one.topElementDb(toward(one, 90 + PanelPattern.STEP_DEGREES / 2), F) - flat) < 1,
+            check(helper, ahead - (one.topElementDb(toward(one, 90 + AntennaAim.STEP_DEGREES / 2), F) - flat) < 1,
                     "between two steps it loses less than 1 dB");
             Antenna panel = one.withPanels(List.of(Antenna.Panel.upright(90, 0)));
             check(helper, ahead > panel.topElementDb(toward(panel, 90), F) - flat + 1, "more than a panel");
@@ -158,20 +160,24 @@ public final class YagiTests {
         for (Direction side : Direction.Plane.HORIZONTAL) {
             for (int swing = -2; swing <= 2; swing++) {
                 for (int height : new int[]{1, 24, 255, AntennaMast.MOST_BLOCKS}) {
-                    AntennaMast.MountedPanel plain = new AntennaMast.MountedPanel(side, swing, 1, height);
+                    AntennaMast.MountedPanel plain = new AntennaMast.MountedPanel(side, new AntennaAim(swing * 22.5, 22.5), height);
                     int old = side.get2DDataValue() | (swing + 2) << 2 | 3 << 5 | height << 8;
-                    check(helper, plain.packed() == old && AntennaMast.MountedPanel.unpacked(old).equals(plain), "an old save reads the same");
+                    check(helper, AntennaMast.MountedPanel.unpackedOld(old).equals(plain), "an old save reads the same");
                     for (YagiSize size : YagiSize.values()) {
                         for (int cut = 0; cut < Yagi.CUTS; cut++) {
-                            var one = new AntennaMast.MountedPanel(side, swing, 0, height, new Yagi(size, cut));
+                            var one = new AntennaMast.MountedPanel(side, new AntennaAim(swing * 19, 0), height, new Yagi(size, cut));
                             check(helper, AntennaMast.MountedPanel.unpacked(one.packed()).equals(one), "packs exactly: " + one);
+                            var was = new AntennaMast.MountedPanel(side, new AntennaAim(swing * 22.5, 0), height, new Yagi(size, cut));
+                            check(helper, AntennaMast.MountedPanel.unpackedOld(side.get2DDataValue() | swing + 2 << 2 | 2 << 5 | height << 8
+                                    | size.ordinal() + 1 << 17 | cut << 20).equals(was), "an old one reads the same: " + was);
                         }
                     }
                 }
             }
         }
-        var north = new AntennaMast.MountedPanel(Direction.NORTH, 0, 0, 8, new Yagi(YagiSize.LONG, 5));
-        check(helper, PanelAim.advise(north, 45, 60).swingUses() == 2 && PanelAim.advise(north, 45, 60).tiltUses() == 0,
+        var north = new AntennaMast.MountedPanel(Direction.NORTH, AntennaAim.STRAIGHT, 8, new Yagi(YagiSize.LONG, 5));
+        check(helper, PanelAim.advise(north, 45, 60).bearing() == 45 && PanelAim.advise(north, 45, 60).tilt() == 0
+                && !PanelAim.advise(north, 45, 60).tilts(),
                 "the tester never asks to tilt it");
         Antenna before = bare(16, Feeder.THIN).withPanels(List.of(yagi(YagiSize.LONG, F, 0)));
         Antenna after = before.withPanels(List.of(yagi(YagiSize.LONG, FAR_OFF, 0)));
@@ -185,7 +191,7 @@ public final class YagiTests {
             DraftAntenna kind = size == YagiSize.LONG ? DraftAntenna.YAGI_LONG : DraftAntenna.YAGI_SHORT;
             for (int hundredths = 8_800; hundredths <= 10_800; hundredths += 50) {
                 Frequency frequency = Frequency.ofHundredths(hundredths);
-                Antenna planned = DraftPin.at("", 0, 0).with(kind).on(frequency).aimed(4).standingOn(Level.OVERWORLD, 63);
+                Antenna planned = DraftPin.at("", 0, 0).with(kind).on(frequency).aimed(90).standingOn(Level.OVERWORLD, 63);
                 check(helper, kind.fits(frequency) && planned.passes(frequency) && near(planned.topElementDb(toward(planned, 90), frequency),
                         size == YagiSize.LONG ? 12.03 : 10.5), "a pin is set to its own frequency and aim: " + frequency);
             }
@@ -231,7 +237,7 @@ public final class YagiTests {
                 BlockState state = helper.getBlockState(at);
                 check(helper, state.is(ModBlocks.YAGI.get()) && state.getValue(YagiBlock.SIZE) == size, size + " is placed: " + state);
                 Yagi usual = new Yagi(size, Yagi.USUAL_CUT);
-                check(helper, store.panelsAt(base).equals(List.of(new AntennaMast.MountedPanel(Direction.EAST, 0, 0, 5, usual))),
+                check(helper, store.panelsAt(base).equals(List.of(new AntennaMast.MountedPanel(Direction.EAST, AntennaAim.STRAIGHT, 5, usual))),
                         "the tower knows: " + store.panelsAt(base));
                 check(helper, !store.snapshotOf(base).outsideAntenna(F) && store.snapshotOf(base).outsideAntenna(FAR_OFF)
                         && usual.equals(store.snapshotOf(base).onlyCut()), "and what it carries");
@@ -241,7 +247,10 @@ public final class YagiTests {
                         "and is picked");
 
                 click(helper, player, at, ItemStack.EMPTY);
-                check(helper, near(PanelAim.bearingOf(store.panelsAt(base).getFirst()), 112.5), "a click turns it clockwise");
+                check(helper, near(PanelAim.bearingOf(store.panelsAt(base).getFirst()), 90), "a click only shows how it is set");
+                check(helper, new AimPayload(helper.absolutePos(at), new AntennaAim(23, 40)).applyFor(player), "the slider sets it");
+                check(helper, store.panelsAt(base).getFirst().aim().equals(new AntennaAim(23, 0)), "and it only turns: "
+                        + store.panelsAt(base));
                 player.setShiftKeyDown(true);
                 for (int i = 0; i < 3; i++) click(helper, player, at, ItemStack.EMPTY);
                 player.setShiftKeyDown(false);
@@ -249,7 +258,7 @@ public final class YagiTests {
                         && !store.snapshotOf(base).outsideAntenna(FAR_OFF) && store.snapshotOf(base).outsideAntenna(F),
                         "sneaking changes the frequency: " + store.panelsAt(base));
                 Antenna tower = store.antennaAt(helper.getLevel(), base);
-                check(helper, near(tower.topElementDb(toward(tower, 112.5), FAR_OFF), size == YagiSize.LONG ? 12.03 : 10.5),
+                check(helper, near(tower.topElementDb(toward(tower, 113), FAR_OFF), size == YagiSize.LONG ? 12.03 : 10.5),
                         "it sends where it points");
                 AntennaStore back = AntennaStore.load(store.save(new CompoundTag(), null), null);
                 check(helper, back.panelsAt(base).equals(store.panelsAt(base)), "a save keeps it");

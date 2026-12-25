@@ -15,6 +15,7 @@ public final class SignalReports {
     public static final int MIN_CHANGE_PERCENT = 2;
     public static final int MIN_CHANGE_PERMILLE = 2;
     public static final long FORGET_AFTER_MILLIS = 5_000;
+    public static final int FEEDBACK_STEPS = 20;
 
     private record Key(UUID listener, UUID channel) {}
 
@@ -22,7 +23,7 @@ public final class SignalReports {
 
     private record PitchReport(float pitch, long millis) {}
 
-    private record FilterReport(SoundMode sound, long millis) {}
+    private record FilterReport(SoundMode sound, float feedback, long millis) {}
 
     private record AudioReport(List<AudioStep> steps, long millis) {}
 
@@ -38,7 +39,11 @@ public final class SignalReports {
 
     public record PitchUpdate(UUID channel, int permille) {}
 
-    public record FilterUpdate(UUID channel, int sound) {}
+    public record FilterUpdate(UUID channel, int sound, int feedback) {
+        public FilterUpdate(UUID channel, int sound) {
+            this(channel, sound, 0);
+        }
+    }
 
     public record AudioUpdate(UUID channel, List<AudioStep> steps) {
         public AudioUpdate {
@@ -51,7 +56,7 @@ public final class SignalReports {
     private final Map<Key, PitchReport> latestPitch = new ConcurrentHashMap<>();
     private final Map<Key, Integer> sentPitch = new HashMap<>();
     private final Map<Key, FilterReport> latestFilter = new ConcurrentHashMap<>();
-    private final Map<Key, Integer> sentFilter = new HashMap<>();
+    private final Map<Key, FilterUpdate> sentFilter = new HashMap<>();
     private final Map<Key, AudioReport> latestAudio = new ConcurrentHashMap<>();
     private final Map<Key, List<AudioStep>> sentAudio = new HashMap<>();
 
@@ -76,7 +81,11 @@ public final class SignalReports {
     }
 
     public void reportFilter(UUID listener, UUID channel, SoundMode sound, long nowMillis) {
-        latestFilter.put(new Key(listener, channel), new FilterReport(sound, nowMillis));
+        reportFilter(listener, channel, sound, 0f, nowMillis);
+    }
+
+    public void reportFilter(UUID listener, UUID channel, SoundMode sound, float feedback, long nowMillis) {
+        latestFilter.put(new Key(listener, channel), new FilterReport(sound, feedback, nowMillis));
     }
 
     public void reportAudio(UUID listener, UUID channel, List<AudioStep> steps, long nowMillis) {
@@ -149,12 +158,11 @@ public final class SignalReports {
                 sentFilter.remove(key);
                 continue;
             }
-            int sound = report.sound().ordinal();
-            Integer last = sentFilter.get(key);
-            if (last != null && last == sound) continue;
-            sentFilter.put(key, sound);
-            updates.computeIfAbsent(key.listener(), l -> new ArrayList<>())
-                    .add(new FilterUpdate(key.channel(), sound));
+            FilterUpdate update = new FilterUpdate(key.channel(), report.sound().ordinal(),
+                    Math.clamp(Math.round(report.feedback() * FEEDBACK_STEPS), 0, FEEDBACK_STEPS));
+            if (update.equals(sentFilter.get(key))) continue;
+            sentFilter.put(key, update);
+            updates.computeIfAbsent(key.listener(), l -> new ArrayList<>()).add(update);
         }
         sentFilter.keySet().retainAll(latestFilter.keySet());
         return updates;

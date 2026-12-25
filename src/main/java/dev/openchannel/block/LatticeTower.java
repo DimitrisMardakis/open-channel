@@ -6,6 +6,7 @@ import dev.openchannel.signal.Feeder;
 import dev.openchannel.signal.FmDipole;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.state.BlockState;
@@ -26,6 +27,10 @@ public final class LatticeTower {
 
         public String translationKey() {
             return "message.openchannel.panel_" + name().toLowerCase(java.util.Locale.ROOT);
+        }
+
+        public Component report(Component set) {
+            return this == COUNTS ? set : Component.translatable(translationKey(), set);
         }
     }
 

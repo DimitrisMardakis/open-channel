@@ -16,6 +16,8 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 public final class RadioIdentity {
+    private static final long SENDING_HALF = 0x53504C4954000000L;
+
     private Map<UUID, ItemStack> previousHolders = Map.of();
 
     public int assign(Collection<? extends Player> players) {
@@ -53,6 +55,10 @@ public final class RadioIdentity {
 
     public void reset() {
         previousHolders = Map.of();
+    }
+
+    public static UUID sendingHalf(UUID id) {
+        return new UUID(id.getMostSignificantBits() ^ SENDING_HALF, id.getLeastSignificantBits());
     }
 
     public static void forEachRadio(Player player, Consumer<ItemStack> action) {

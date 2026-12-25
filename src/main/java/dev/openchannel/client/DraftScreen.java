@@ -1,6 +1,7 @@
 package dev.openchannel.client;
 
 import com.mojang.math.Axis;
+import dev.openchannel.block.AntennaAim;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.draft.DraftLink;
 import dev.openchannel.draft.DraftLive;
@@ -15,7 +16,6 @@ import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.AntennaMatching;
 import dev.openchannel.signal.AntennaSize;
 import dev.openchannel.signal.BlockSource;
-import dev.openchannel.signal.PanelPattern;
 import dev.openchannel.signal.PathLossCache;
 import dev.openchannel.signal.SignalModel;
 import dev.openchannel.signal.TerrainProfile;
@@ -34,6 +34,7 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -805,7 +806,7 @@ public class DraftScreen extends Screen {
             return;
         }
         if (spot instanceof DraftPin pin && pin.antenna().aims()) {
-            renderBeam(graphics, x, y, pin.aimDegrees(), pin.antenna().beamDegrees(pin.frequency()));
+            renderBeam(graphics, x, y, pin.aim(), pin.antenna().beamDegrees(pin.frequency()));
         }
         graphics.fill(x, y - 5, x + 1, y + 1, colour);
         graphics.fill(x - 2, y - 11, x + 3, y - 4, colour);
@@ -1077,31 +1078,53 @@ public class DraftScreen extends Screen {
     }
 
     private final class Aim extends AbstractSliderButton {
-        private int aim;
+        private static final double MOST = 359;
+        private double aim;
+        private boolean turns = true;
 
         Aim(int x, int y, int width, int height) {
             super(x, y, width, height, Component.empty(), 0);
         }
 
         void follow(DraftPin pin) {
-            if (aim != pin.aim() || getMessage().getString().isEmpty()) {
+            if (aim != pin.aim() || turns != pin.antenna().turns() || getMessage().getString().isEmpty()) {
                 aim = pin.aim();
-                value = aim / (double) (DraftPin.AIMS - 1);
+                turns = pin.antenna().turns();
+                value = Math.min(1, aim / most());
                 updateMessage();
             }
         }
 
+        private double most() {
+            return turns ? MOST : 270;
+        }
+
+        private double step() {
+            return !turns ? 90 : hasShiftDown() ? AntennaAim.FINE_STEP_DEGREES : AntennaAim.STEP_DEGREES;
+        }
+
+        @Override
+        public boolean keyPressed(int key, int scanCode, int modifiers) {
+            int way = key == GLFW.GLFW_KEY_RIGHT ? 1 : key == GLFW.GLFW_KEY_LEFT ? -1 : 0;
+            if (way == 0) return super.keyPressed(key, scanCode, modifiers);
+            double step = step(), to = Math.round(aim / step) * step + way * step;
+            edit(pin -> pin.aimed(to));
+            DraftPin pin = find(picked);
+            if (pin != null) follow(pin);
+            return true;
+        }
+
         @Override
         protected void updateMessage() {
-            double degrees = aim * PanelPattern.STEP_DEGREES;
             setMessage(Component.translatable("screen.openchannel.draft_aim_value",
-                    degrees == Math.rint(degrees) ? Integer.toString((int) degrees) : Double.toString(degrees),
-                    COMPASS[aim]));
+                    aim == Math.rint(aim) ? Integer.toString((int) aim) : Double.toString(aim),
+                    COMPASS[(int) Math.round(aim * COMPASS.length / 360) % COMPASS.length]));
         }
 
         @Override
         protected void applyValue() {
-            aim = (int) Math.round(value * (DraftPin.AIMS - 1));
+            double step = step();
+            aim = Math.min(Math.round(value * most() / step), Math.floor(most() / step)) * step;
             edit(pin -> pin.aimed(aim));
         }
     }

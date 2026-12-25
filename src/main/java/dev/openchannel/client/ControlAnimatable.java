@@ -46,7 +46,7 @@ final class ControlAnimatable implements GeoAnimatable {
 
     double angle() {
         double now = getTick(this);
-        double target = control.endless() ? value * Math.toRadians(control.notch()) : control.kind() == Control.Kind.SLIDER ? control.fraction(value) - 0.5 : (control.fraction(value) - 0.5) * SWEEP;
+        double target = control.endless() ? value * Math.toRadians(control.notch()) : control.kind() == Control.Kind.SLIDER || control.kind() == Control.Kind.SELECTOR ? control.fraction(value) - 0.5 : (control.fraction(value) - 0.5) * SWEEP;
         double behind = control.endless() ? Math.IEEEremainder(angle - target, 2 * Math.PI) : angle - target;
         angle = Double.isNaN(angle) ? target
                 : target + behind * Math.pow(1 - CATCH_UP_PER_TICK, Math.max(0, now - angleAt));
@@ -61,7 +61,7 @@ final class ControlAnimatable implements GeoAnimatable {
                     .triggerableAnim("press", PRESS));
             case SWITCH -> controllers.add(new AnimationController<>(this, "flip", FLIP_TICKS,
                     state -> state.setAndContinue(value != 0 ? ON : OFF)));
-            case KNOB, WHEEL, SLIDER, LABEL, SCREEN, SLOT -> {}
+            case KNOB, WHEEL, SLIDER, LABEL, SCREEN, SLOT, SELECTOR -> {}
         }
     }
 

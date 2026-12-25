@@ -90,10 +90,19 @@ public final class RadioNetwork {
     public record Listener(UUID player, ResourceKey<Level> dimension, Vec3 position) {}
 
     public record Link(RadioDevice receiver, float quality, float pitch, List<AudioStep> audio, float spareDb,
-                       ScrambleCode code, List<Decoding.Place> interceptors, boolean throughAm) {
+                       ScrambleCode code, List<Decoding.Place> interceptors, boolean throughAm, float loudness) {
         public Link {
             audio = List.copyOf(audio);
             interceptors = List.copyOf(interceptors);
+        }
+
+        public Link(RadioDevice receiver, float quality, float pitch, List<AudioStep> audio, float spareDb,
+                    ScrambleCode code, List<Decoding.Place> interceptors, boolean throughAm) {
+            this(receiver, quality, pitch, audio, spareDb, code, interceptors, throughAm, 1f);
+        }
+
+        public Link quieter(float share) {
+            return new Link(receiver, quality, pitch, audio, spareDb, code, interceptors, throughAm, loudness * share);
         }
 
         public Link(RadioDevice receiver, float quality, float pitch, List<AudioStep> audio, float spareDb,
@@ -117,8 +126,9 @@ public final class RadioNetwork {
             if (a.garbled() != b.garbled()) return a.garbled() ? b : a;
             float loud = a.receiver().volume(), other = b.receiver().volume();
             if (loud <= 0 != other <= 0) return loud <= 0 ? b : a;
-            if (a.quality() == b.quality()) return loud >= other ? a : b;
-            return a.quality() >= b.quality() ? a : b;
+            float good = a.quality() * a.loudness(), rest = b.quality() * b.loudness();
+            if (good == rest) return loud >= other ? a : b;
+            return good >= rest ? a : b;
         }
 
         public Link(RadioDevice receiver, float quality, float pitch) {
@@ -456,11 +466,18 @@ public final class RadioNetwork {
             Level level = player.level();
             Vec3 eye = SableSupport.project(level, player.getEyePosition());
             Vec3 velocity = MotionTracker.velocity(id, level.dimension(), eye);
-            devices.add(new RadioDevice(id, player.getUUID(), level.dimension(), eye,
-                    band.clamp(HandheldRadioItem.storedFrequency(stack)), true, true, 0.0, velocity,
-                    server == null ? ScrambleCode.NONE
-                            : ScrambleSeal.of(server).open(stack.get(ModDataComponents.SCRAMBLER_CODE.get())),
-                    CarriedRadio.volume(stack)));
+            ScrambleCode code = server == null ? ScrambleCode.NONE
+                    : ScrambleSeal.of(server).open(stack.get(ModDataComponents.SCRAMBLER_CODE.get()));
+            Frequency listen = band.clamp(HandheldRadioItem.storedFrequency(stack));
+            Split split = HandheldRadioItem.split(stack);
+            Frequency send = split.on() ? band.clamp(split.send().get()) : listen;
+            boolean halves = !send.equals(listen);
+            devices.add(new RadioDevice(id, player.getUUID(), level.dimension(), eye, listen, !halves, true, 0.0, velocity,
+                    code, CarriedRadio.volume(stack)));
+            if (halves) {
+                devices.add(new RadioDevice(RadioIdentity.sendingHalf(id), player.getUUID(), level.dimension(), eye, send,
+                        true, false, 0.0, velocity, code));
+            }
         });
         return devices;
     }

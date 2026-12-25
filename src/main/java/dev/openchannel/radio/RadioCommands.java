@@ -45,10 +45,18 @@ public final class RadioCommands {
     }
 
     public static Result setFrequency(Player player, RadioTarget target, Frequency frequency, FrequencyBand band) {
+        return setFrequency(player, target, false, frequency, band);
+    }
+
+    public static Result setFrequency(Player player, RadioTarget target, boolean sending, Frequency frequency,
+                                      FrequencyBand band) {
         Lookup lookup = find(player, target);
         if (lookup.radio().isEmpty()) return lookup.failure();
         if (!band.contains(frequency)) return Result.OUT_OF_BAND;
-        lookup.radio().get().setFrequency(frequency);
+        RadioState radio = lookup.radio().get();
+        if (sending && !radio.split().on()) return Result.INVALID;
+        if (sending) radio.setSendFrequency(frequency);
+        else radio.setFrequency(frequency);
         return Result.OK;
     }
 
@@ -57,20 +65,28 @@ public final class RadioCommands {
         Lookup lookup = find(player, target);
         if (lookup.radio().isEmpty()) return lookup.failure();
         RadioState radio = lookup.radio().get();
-        radio.setFrequency(band.step(radio.storedFrequency(), steps));
+        radio.tune(band.step(radio.tunedFrequency(), steps));
         return Result.OK;
     }
 
     public static Result setPreset(Player player, RadioTarget target, int slot, Optional<Frequency> frequency,
                                    FrequencyBand band) {
+        return setPreset(player, target, slot, frequency, Optional.empty(), band);
+    }
+
+    public static Result setPreset(Player player, RadioTarget target, int slot, Optional<Frequency> frequency,
+                                   Optional<Frequency> send, FrequencyBand band) {
         if (!RadioPresets.isValidSlot(slot)) return Result.INVALID;
         Lookup lookup = find(player, target);
         if (lookup.radio().isEmpty()) return lookup.failure();
         if (frequency.isPresent() && !band.contains(frequency.get())) return Result.OUT_OF_BAND;
+        if (send.isPresent() && !band.contains(send.get())) return Result.OUT_OF_BAND;
 
         RadioState radio = lookup.radio().get();
         RadioPresets presets = radio.presets();
         radio.setPresets(frequency.map(f -> presets.with(slot, f)).orElse(presets.cleared(slot)));
+        radio.setSplitPreset(slot, frequency.isEmpty() ? Split.OFF
+                : send.map(radio.split()::withSend).orElse(radio.split()));
         return Result.OK;
     }
 
@@ -85,6 +101,7 @@ public final class RadioCommands {
         int slot = tunedHere ? presets.nextAfter(active) : presets.nextFrom(radio.storedFrequency());
         if (slot < 0) return Result.NO_PRESETS;
         radio.setActivePreset(slot);
+        radio.setSplit(radio.splitPreset(slot));
         radio.setFrequency(band.clamp(presets.get(slot).orElseThrow()));
         return Result.OK;
     }

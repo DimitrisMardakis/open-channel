@@ -1,6 +1,7 @@
 package dev.openchannel.gametest;
 
 import dev.openchannel.OpenChannel;
+import dev.openchannel.block.AntennaAim;
 import dev.openchannel.block.AntennaMast;
 import dev.openchannel.block.LatticeCable;
 import dev.openchannel.block.LogPeriodicBlock;
@@ -160,19 +161,19 @@ public final class LogPeriodicTests {
 
     @GameTest(template = "empty")
     public static void aTowerRemembersEveryBoom(GameTestHelper helper) {
-        Set<Integer> seen = new java.util.HashSet<>();
+        Set<Long> seen = new java.util.HashSet<>();
         for (Direction side : Direction.Plane.HORIZONTAL) {
             for (int height : new int[]{1, 24, 255, AntennaMast.MOST_BLOCKS}) {
                 for (int boom = 1; boom <= LogPeriodic.MOST_BOOM; boom++) {
                     for (boolean wide : boom < LogPeriodic.FEWEST_WIDE ? new boolean[]{false} : new boolean[]{false, true}) {
-                        var one = new AntennaMast.MountedPanel(side, 0, 0, height, new LogPeriodic(boom, wide));
+                        var one = new AntennaMast.MountedPanel(side, AntennaAim.STRAIGHT, height, new LogPeriodic(boom, wide));
                         check(helper, AntennaMast.MountedPanel.unpacked(one.packed()).equals(one) && seen.add(one.packed()),
                                 "packs exactly: " + one);
                     }
                 }
             }
         }
-        var north = new AntennaMast.MountedPanel(Direction.NORTH, 0, 0, 8, new LogPeriodic(3, false));
+        var north = new AntennaMast.MountedPanel(Direction.NORTH, AntennaAim.STRAIGHT, 8, new LogPeriodic(3, false));
         PanelAim.Advice ahead = PanelAim.advise(north, 20, 60), beside = PanelAim.advise(north, 80, 0);
         check(helper, ahead.linedUp() && ahead.reachable() && !beside.reachable() && beside.betterFace() == Direction.EAST,
                 "the tester never asks to turn it, only for another side: " + ahead + ", " + beside);
@@ -191,7 +192,7 @@ public final class LogPeriodicTests {
             check(helper, kind.fits(kind.usualFrequency()) && kind.fits(MARINE) && !kind.fits(Frequency.ofHundredths(100)),
                     kind + " works from its lowest frequency up");
             check(helper, kind.fits(LOW) == (kind.boom() > 1), "one block does not reach below 100");
-            Antenna planned = DraftPin.at("", 0, 0).with(kind).on(MARINE).aimed(4).standingOn(Level.OVERWORLD, 63);
+            Antenna planned = DraftPin.at("", 0, 0).with(kind).on(MARINE).aimed(90).standingOn(Level.OVERWORLD, 63);
             check(helper, planned.topElementDb(toward(planned, 90), MARINE) > Antenna.FM_DIPOLE_GAIN_DB + 4.7, "a pin points it");
         }
         for (int boom = 1; boom <= LogPeriodic.MOST_BOOM; boom++) {
@@ -295,7 +296,7 @@ public final class LogPeriodicTests {
     }
 
     private static void knows(GameTestHelper helper, AntennaStore store, BlockPos base, int boom, boolean wide) {
-        check(helper, store.panelsAt(base).equals(List.of(new AntennaMast.MountedPanel(Direction.EAST, 0, 0, 5, new LogPeriodic(boom, wide)))),
+        check(helper, store.panelsAt(base).equals(List.of(new AntennaMast.MountedPanel(Direction.EAST, AntennaAim.STRAIGHT, 5, new LogPeriodic(boom, wide)))),
                 "the tower knows a boom of " + boom + (wide ? ", wide: " : ": ") + store.panelsAt(base));
     }
 }

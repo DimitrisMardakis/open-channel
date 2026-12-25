@@ -202,12 +202,13 @@ public final class Controls {
     public static void click(Level level, Vec3 at, Control control, double value, SoundSource source) {
         SoundEvent sound = switch (control.kind()) {
             case BUTTON, LABEL, SCREEN, SLOT -> SoundEvents.STONE_BUTTON_CLICK_ON;
-            case SWITCH, POWER -> SoundEvents.LEVER_CLICK;
+            case SWITCH, POWER, SELECTOR -> SoundEvents.LEVER_CLICK;
             case KNOB, WHEEL, SLIDER -> SoundEvents.COMPARATOR_CLICK;
         };
         float pitch = switch (control.kind()) {
             case BUTTON, LABEL, SCREEN, SLOT -> 1f;
             case SWITCH, POWER -> value != 0 ? 0.6f : 0.5f;
+            case SELECTOR -> 0.5f + 0.1f * (float) control.fraction(value);
             case WHEEL -> 1.5f;
             case KNOB, SLIDER -> 1.2f + 0.6f * (float) control.fraction(value);
         };
@@ -251,7 +252,7 @@ public final class Controls {
             case LABEL, SCREEN -> Component.translatable("message.openchannel.control_write", control.name());
             case SWITCH, POWER -> Component.translatable("message.openchannel.control_value", control.name(),
                     switched(isOn(stack, control)));
-            case KNOB, WHEEL, SLIDER -> Component.translatable("message.openchannel.control_value", control.name(),
+            case KNOB, WHEEL, SLIDER, SELECTOR -> Component.translatable("message.openchannel.control_value", control.name(),
                     control.link() == null ? control.label().apply(valueOf(stack, control)) : control.link().show(stack));
         };
     }

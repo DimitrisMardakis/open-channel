@@ -11,6 +11,7 @@ import dev.openchannel.radio.RadioPresets;
 import dev.openchannel.radio.RadioState;
 import dev.openchannel.radio.RadioTarget;
 import dev.openchannel.radio.ScrambleCode;
+import dev.openchannel.radio.Split;
 import dev.openchannel.registry.ModItems;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -36,6 +37,9 @@ import java.util.function.Supplier;
 public class FrequencyScreen extends Screen {
     private static final int PANEL_WIDTH = 176;
     private static final int PANEL_HEIGHT = 146;
+    private static final int SECOND_FIELD = 34;
+    private static final int LISTEN = 0;
+    private static final int SEND = 1;
     private static final int DISPLAY_TOP = 18;
     private static final int DISPLAY_HEIGHT = 30;
     private static final int PRESET_TOP = 64;
@@ -62,8 +66,10 @@ public class FrequencyScreen extends Screen {
     private final RadioTarget target;
     private final Supplier<RadioState> view;
     private final FrequencyBand band;
-    private final FrequencyInput input;
-    private boolean typed;
+    private final FrequencyInput[] inputs;
+    private final boolean[] typed = new boolean[2];
+    private final boolean split;
+    private int field;
     private Button setButton;
     @Nullable
     private Button modeButton;
@@ -78,16 +84,21 @@ public class FrequencyScreen extends Screen {
     private final Map<Integer, ScrambleCode> modeCodes = new HashMap<>();
     private final List<CodeWheel> codeWheels = new ArrayList<>();
 
-    public FrequencyScreen(RadioTarget target, Supplier<RadioState> view) {
+    public FrequencyScreen(RadioTarget target, Supplier<RadioState> view, boolean sending) {
         super(Component.translatable("screen.openchannel.frequency"));
         this.target = target;
         this.view = view;
         this.band = OpenChannelConfig.bandOrDefault();
-        this.input = new FrequencyInput(band.wholeDigits());
+        this.inputs = new FrequencyInput[]{new FrequencyInput(band.wholeDigits()), new FrequencyInput(band.wholeDigits())};
+        RadioState radio = view.get();
+        this.split = radio != null && radio.split().on();
+        this.field = split && sending ? SEND : LISTEN;
     }
 
     private int left() { return (width - PANEL_WIDTH) / 2; }
-    private int top() { return (height - PANEL_HEIGHT) / 2; }
+    private int top() { return (height - PANEL_HEIGHT - below()) / 2; }
+    private int below() { return split ? SECOND_FIELD : 0; }
+    private int fieldTop(int field) { return top() + DISPLAY_TOP + field * SECOND_FIELD; }
 
     @Nullable
     private RadioState radio() {
@@ -98,17 +109,21 @@ public class FrequencyScreen extends Screen {
         return band.clamp(radio.storedFrequency());
     }
 
+    private Frequency currentFrequency(RadioState radio, int field) {
+        return field == SEND ? band.clamp(radio.split().send().orElse(radio.storedFrequency())) : currentFrequency(radio);
+    }
+
     @Override
     protected void init() {
         int slotWidth = (PANEL_WIDTH - 14 - PRESET_GAP * (RadioPresets.SLOTS - 1)) / RadioPresets.SLOTS;
         for (int slot = 0; slot < RadioPresets.SLOTS; slot++) {
-            addRenderableWidget(new PresetSlot(left() + 7 + slot * (slotWidth + PRESET_GAP), top() + PRESET_TOP,
+            addRenderableWidget(new PresetSlot(left() + 7 + slot * (slotWidth + PRESET_GAP), top() + below() + PRESET_TOP,
                     slotWidth, PRESET_HEIGHT, slot));
         }
 
         modeButton = addRenderableWidget(Button.builder(Component.empty(), b -> cycleMode())
-                .bounds(left() + 8, top() + CODE_TOP, 64, CODE_SIZE).build());
-        keySlot = addRenderableWidget(new RsaKeySlot(left() + 76, top() + CODE_TOP, 92, CODE_SIZE));
+                .bounds(left() + 8, top() + below() + CODE_TOP, 64, CODE_SIZE).build());
+        keySlot = addRenderableWidget(new RsaKeySlot(left() + 76, top() + below() + CODE_TOP, 92, CODE_SIZE));
         rebuildWheels();
         updateModeButtons();
         if (code == null) PacketDistributor.sendToServer(new RadioPayloads.AskCode(target));
@@ -117,7 +132,7 @@ public class FrequencyScreen extends Screen {
         int buttons = placed ? 3 : 2;
         int buttonGap = 4;
         int buttonWidth = (PANEL_WIDTH - 16 - buttonGap * (buttons - 1)) / buttons;
-        int buttonY = top() + PANEL_HEIGHT - 28;
+        int buttonY = top() + below() + PANEL_HEIGHT - 28;
         int buttonX = left() + 8;
         setButton = addRenderableWidget(Button.builder(Component.translatable("screen.openchannel.set"), b -> confirm())
                 .bounds(buttonX, buttonY, buttonWidth, 20).build());
@@ -189,7 +204,7 @@ public class FrequencyScreen extends Screen {
                 : mode == ScrambleCode.SCRAMBLER ? ScrambleCode.WHEELS : 0;
         for (int wheel = 0; wheel < count; wheel++) {
             CodeWheel widget = new CodeWheel(
-                    left() + PANEL_WIDTH - 7 - (count - wheel) * CODE_SIZE, top() + CODE_TOP, wheel);
+                    left() + PANEL_WIDTH - 7 - (count - wheel) * CODE_SIZE, top() + below() + CODE_TOP, wheel);
             codeWheels.add(widget);
             addRenderableWidget(widget);
         }
@@ -207,12 +222,21 @@ public class FrequencyScreen extends Screen {
         super.removed();
     }
 
-    private boolean inputValid() {
-        return band.contains(input.frequency());
+    private boolean inputValid(int field) {
+        return band.contains(inputs[field].frequency());
+    }
+
+    private boolean untouched(int field) {
+        return split && !typed[field];
+    }
+
+    private boolean canSet() {
+        if (!split) return inputValid(LISTEN);
+        return (typed[LISTEN] || typed[SEND]) && (!typed[LISTEN] || inputValid(LISTEN)) && (!typed[SEND] || inputValid(SEND));
     }
 
     private void updateButtons() {
-        if (setButton != null) setButton.active = inputValid();
+        if (setButton != null) setButton.active = canSet();
         RadioState radio = radio();
         if (powerButton != null && radio != null) {
             powerButton.setMessage(Component.translatable(radio.isOn() ? "screen.openchannel.turn_off" : "screen.openchannel.turn_on"));
@@ -220,8 +244,11 @@ public class FrequencyScreen extends Screen {
     }
 
     private void confirm() {
-        if (!inputValid()) return;
-        PacketDistributor.sendToServer(new RadioPayloads.SetFrequency(target, input.frequency()));
+        if (!canSet()) return;
+        for (int each = LISTEN; each <= (split ? SEND : LISTEN); each++) {
+            if (untouched(each)) continue;
+            PacketDistributor.sendToServer(new RadioPayloads.SetFrequency(target, each == SEND, inputs[each].frequency()));
+        }
         onClose();
     }
 
@@ -231,14 +258,14 @@ public class FrequencyScreen extends Screen {
     }
 
     private void edited() {
-        typed = true;
+        typed[field] = !split || inputs[field].frequency().hundredths() != 0;
         updateButtons();
     }
 
     @Override
     public boolean charTyped(char character, int modifiers) {
         if (character >= '0' && character <= '9') {
-            input.typeDigit(character - '0');
+            inputs[field].typeDigit(character - '0');
             edited();
             return true;
         }
@@ -246,19 +273,34 @@ public class FrequencyScreen extends Screen {
     }
 
     @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        for (int each = LISTEN; split && each <= SEND; each++) {
+            if (mouseX < left() + 7 || mouseX >= left() + PANEL_WIDTH - 7) continue;
+            if (mouseY < fieldTop(each) || mouseY >= fieldTop(each) + DISPLAY_HEIGHT) continue;
+            field = each;
+            return true;
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (split && (keyCode == GLFW.GLFW_KEY_UP || keyCode == GLFW.GLFW_KEY_DOWN)) {
+            field = keyCode == GLFW.GLFW_KEY_UP ? LISTEN : SEND;
+            return true;
+        }
         switch (keyCode) {
             case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
                 confirm();
                 return true;
             }
             case GLFW.GLFW_KEY_BACKSPACE -> {
-                input.backspace();
+                inputs[field].backspace();
                 edited();
                 return true;
             }
             case GLFW.GLFW_KEY_DELETE -> {
-                input.clear();
+                inputs[field].clear();
                 edited();
                 return true;
             }
@@ -272,8 +314,11 @@ public class FrequencyScreen extends Screen {
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderTransparentBackground(graphics);
         int x = left(), y = top();
-        drawContainerPanel(graphics, x, y, PANEL_WIDTH, PANEL_HEIGHT);
-        drawRecessed(graphics, x + 7, y + DISPLAY_TOP, PANEL_WIDTH - 14, DISPLAY_HEIGHT);
+        drawContainerPanel(graphics, x, y, PANEL_WIDTH, PANEL_HEIGHT + below());
+        drawRecessed(graphics, x + 7, fieldTop(LISTEN), PANEL_WIDTH - 14, DISPLAY_HEIGHT);
+        if (!split) return;
+        drawRecessed(graphics, x + 7, fieldTop(SEND), PANEL_WIDTH - 14, DISPLAY_HEIGHT);
+        graphics.renderOutline(x + 7, fieldTop(field), PANEL_WIDTH - 14, DISPLAY_HEIGHT, COLOR_HIGHLIGHT);
     }
 
     @Override
@@ -285,23 +330,34 @@ public class FrequencyScreen extends Screen {
         graphics.drawString(font, title, centerX - font.width(title) / 2, y + 6, COLOR_LABEL, false);
 
         RadioState radio = radio();
-        Frequency shown = inputValid() ? input.frequency() : radio == null ? null : currentFrequency(radio);
-        String digits = inputValid() && shown != null ? BandPlan.DEFAULT.display(shown) : input.display();
-        float scale = 2.0f;
-        graphics.pose().pushPose();
-        graphics.pose().translate(centerX - font.width(digits) * scale / 2f + 1,
-                y + DISPLAY_TOP + (DISPLAY_HEIGHT - font.lineHeight * scale) / 2f + 1, 0);
-        graphics.pose().scale(scale, scale, 1);
-        graphics.drawString(font, digits, 0, 0, inputValid() ? COLOR_DIGITS : COLOR_DIGITS_INVALID, true);
-        graphics.pose().popPose();
+        drawField(graphics, LISTEN, split ? centerX + 9 : centerX, radio);
+        if (split) {
+            drawField(graphics, SEND, centerX + 9, radio);
+            graphics.drawString(font, Component.translatable("hud.openchannel.rx"), x + 12, fieldTop(LISTEN) + 11, COLOR_DIGITS, true);
+            graphics.drawString(font, Component.translatable("hud.openchannel.tx"), x + 12, fieldTop(SEND) + 11, COLOR_DIGITS, true);
+        }
 
-        Component info = inputValid()
+        boolean good = untouched(field) || inputValid(field);
+        Component info = good
                 ? Component.translatable("screen.openchannel.current",
-                        radio == null ? "-" : BandPlan.DEFAULT.display(currentFrequency(radio)))
+                        radio == null ? "-" : BandPlan.DEFAULT.display(currentFrequency(radio, field)))
                 : Component.translatable("screen.openchannel.band", BandPlan.DEFAULT.format(band.minimum()),
                 BandPlan.DEFAULT.format(band.maximum()));
-        graphics.drawString(font, info, centerX - font.width(info) / 2, y + DISPLAY_TOP + DISPLAY_HEIGHT + 4,
-                inputValid() ? COLOR_LABEL : COLOR_LABEL_INVALID, false);
+        graphics.drawString(font, info, centerX - font.width(info) / 2, y + below() + DISPLAY_TOP + DISPLAY_HEIGHT + 4,
+                good ? COLOR_LABEL : COLOR_LABEL_INVALID, false);
+    }
+
+    private void drawField(GuiGraphics graphics, int field, int centerX, @Nullable RadioState radio) {
+        boolean current = untouched(field) && radio != null, good = current || inputValid(field);
+        String digits = current ? BandPlan.DEFAULT.display(currentFrequency(radio, field))
+                : good ? BandPlan.DEFAULT.display(inputs[field].frequency()) : inputs[field].display();
+        float scale = split ? 1.75f : 2.0f;
+        graphics.pose().pushPose();
+        graphics.pose().translate(centerX - font.width(digits) * scale / 2f + 1,
+                fieldTop(field) + (DISPLAY_HEIGHT - font.lineHeight * scale) / 2f + 1, 0);
+        graphics.pose().scale(scale, scale, 1);
+        graphics.drawString(font, digits, 0, 0, good ? COLOR_DIGITS : COLOR_DIGITS_INVALID, true);
+        graphics.pose().popPose();
     }
 
     @Override
@@ -436,9 +492,13 @@ public class FrequencyScreen extends Screen {
         }
 
         private Optional<Frequency> toSave() {
-            if (typed) return inputValid() ? Optional.of(input.frequency()) : Optional.empty();
+            return toSave(LISTEN);
+        }
+
+        private Optional<Frequency> toSave(int field) {
+            if (typed[field]) return inputValid(field) ? Optional.of(inputs[field].frequency()) : Optional.empty();
             RadioState radio = radio();
-            return radio == null ? Optional.empty() : Optional.of(currentFrequency(radio));
+            return radio == null ? Optional.empty() : Optional.of(currentFrequency(radio, field));
         }
 
         @Override
@@ -448,7 +508,8 @@ public class FrequencyScreen extends Screen {
 
             Optional<Frequency> saved = saved();
             RadioState radio = radio();
-            boolean tunedHere = saved.isPresent() && radio != null && saved.get().equals(currentFrequency(radio));
+            boolean tunedHere = saved.isPresent() && radio != null && saved.get().equals(currentFrequency(radio))
+                    && (radio.splitPreset(slot).on() ? radio.splitPreset(slot).send().equals(radio.split().send()) && split : !split);
             String text = saved.map(BandPlan.DEFAULT::formatNumber).orElse("-");
             int color = saved.isEmpty() ? COLOR_PRESET_EMPTY : tunedHere ? COLOR_PRESET_ACTIVE : COLOR_DIGITS;
             graphics.drawString(font, text, getX() + (width - font.width(text)) / 2 + 1,
@@ -458,10 +519,13 @@ public class FrequencyScreen extends Screen {
         }
 
         private void updateTooltip(Optional<Frequency> saved) {
-            String save = toSave().map(BandPlan.DEFAULT::display).orElse("-");
+            RadioState radio = radio();
+            Split now = radio == null ? Split.OFF : radio.split(), kept = radio == null ? Split.OFF : radio.splitPreset(slot);
+            Split next = split ? toSave(SEND).map(now::withSend).orElse(now) : now;
+            String save = toSave().isPresent() && (!split || toSave(SEND).isPresent()) ? next.shown(toSave().get()) : "-";
             Component tooltip = saved.isPresent()
                     ? Component.translatable("screen.openchannel.preset_filled", slot + 1,
-                    BandPlan.DEFAULT.display(saved.get()), save)
+                    kept.shown(saved.get()), save)
                     : Component.translatable("screen.openchannel.preset_empty", slot + 1, save);
             if (!tooltip.equals(lastTooltip)) {
                 setTooltip(Tooltip.create(tooltip));
@@ -476,7 +540,7 @@ public class FrequencyScreen extends Screen {
 
             if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
                 if (saved.isEmpty()) return false;
-                PacketDistributor.sendToServer(new RadioPayloads.SetPreset(target, slot, Optional.empty()));
+                PacketDistributor.sendToServer(new RadioPayloads.SetPreset(target, slot, Optional.empty(), Optional.empty()));
             } else if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                 if (saved.isPresent() && !Screen.hasShiftDown()) {
                     PacketDistributor.sendToServer(new RadioPayloads.UseControl(target, HandheldFront.presetControl(slot), 1));
@@ -485,8 +549,9 @@ public class FrequencyScreen extends Screen {
                     return true;
                 }
                 Optional<Frequency> value = toSave();
-                if (value.isEmpty()) return false;
-                PacketDistributor.sendToServer(new RadioPayloads.SetPreset(target, slot, value));
+                Optional<Frequency> send = split ? toSave(SEND) : Optional.empty();
+                if (value.isEmpty() || split && send.isEmpty()) return false;
+                PacketDistributor.sendToServer(new RadioPayloads.SetPreset(target, slot, value, send));
             } else {
                 return false;
             }

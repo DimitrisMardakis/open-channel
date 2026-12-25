@@ -11,6 +11,8 @@ import dev.openchannel.OpenChannel;
 import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.modules.Transmitter;
+import dev.openchannel.config.OpenChannelConfig;
+import dev.openchannel.radio.Pickup;
 import dev.openchannel.radio.SoundMode;
 import dev.openchannel.radio.RadioNetwork;
 import dev.openchannel.radio.ScrambleCode;
@@ -153,7 +155,9 @@ public final class StationBroadcaster {
         if (links.isEmpty() || !station.sounding()) return;
         LiveStreams.Stream stream = live ? LiveStreams.want(station.source(), api) : null;
         if (clip == null && stream == null) return;
-        AudioRouting.Plan plan = AudioRouting.fromLinks(snapshot, links, station.id(), hearing);
+        Pickup.Settings pickup = OpenChannelConfig.pickup();
+        AudioRouting.Plan plan = AudioRouting.fromLinks(snapshot, AudioRouting.withPickup(snapshot, links, station.id(),
+                hearing, pickup, player -> RadioNetwork.SPEAKERS.isActive(player, now, pickup.talkingMillis())), hearing);
         if (plan.isEmpty()) return;
         UUID inEar = OpenChannelVoicePlugin.radioChannelOf(station.id());
         List<Ear> ears = new ArrayList<>();
@@ -177,7 +181,8 @@ public final class StationBroadcaster {
         List<Speaker> speakers = new ArrayList<>();
         for (AudioRouting.SpeakerOutput speaker : plan.speakers()) {
             ServerLevel level = server.getLevel(speaker.dimension());
-            float volume = dev.openchannel.block.BlockRadioRegistry.volumeOf(speaker.radioId());
+            float volume = dev.openchannel.block.BlockRadioRegistry.volumeOf(speaker.radioId())
+                    * speaker.loudness();
             if (level == null || volume <= 0f) continue;
             Vec3 at = speaker.position();
             UUID channel = OpenChannelVoicePlugin.speakerChannelOf(station.id(), speaker.radioId());

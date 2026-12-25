@@ -13,7 +13,11 @@ Expect bugs and back up your worlds. Some things can still change or be rebalanc
 ## Start with a handheld
 Take two handheld radios, tune them to the same FM frequency and talk like you always do in voice chat. They work from anywhere in your inventory and reach about 250 blocks on open ground.
 
-Hold one up close to use its knobs, buttons and presets. There is also a radio block that plays its frequency to everybody nearby, handy for a base or a shop.
+Hold one up close to use its knobs, buttons and presets. Its switch lets you listen on one frequency and talk on another, so one radio is enough to use a repeater.
+
+While you talk, the radio also picks up players and placed radios close to you. Too close to a radio that plays your own voice, it echoes and howls.
+
+There is also a radio block that plays its frequency to everybody nearby, handy for a base or a shop.
 
 ## Build towers to reach further
 Stack a lattice tower, run cable down it and connect it to a rack. The modules you plug in decide what the tower does:
@@ -23,7 +27,7 @@ Stack a lattice tower, run cable down it and connect it to a rack. The modules y
 
 More modules let one tower send and listen at the same time, or carry several stations at once.
 
-**Pick the right antenna.** Dipoles and collinears cover all sides. Sector panels, Yagis and log-periodics reach further in one direction.
+**Pick the right antenna.** Dipoles and collinears cover all sides. Sector panels, Yagis and log-periodics reach further in one direction. Hold right-click on a panel or a Yagi and drag to aim it.
 
 **Plan it first.** The drafting table shows a map of the land you have explored, which towers would reach each other and where a handheld would hear them.
 

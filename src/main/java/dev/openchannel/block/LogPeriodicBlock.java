@@ -27,6 +27,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Map;
 
 public class LogPeriodicBlock extends SideAntennaBlock {
@@ -48,6 +49,12 @@ public class LogPeriodicBlock extends SideAntennaBlock {
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         super.createBlockStateDefinition(builder);
         builder.add(SPOT, BOOM, WIDE);
+    }
+
+    @Override
+    protected List<Component> hints() {
+        return List.of(hint("log_periodic_use", LogPeriodic.FEWEST_WIDE, LogPeriodic.WIDE_FROM_MEGAHERTZ, LogPeriodic.NARROW_FROM_MEGAHERTZ),
+                hint("log_periodic_more", LogPeriodic.MOST_BOOM));
     }
 
     @Override
@@ -129,8 +136,7 @@ public class LogPeriodicBlock extends SideAntennaBlock {
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
                                                BlockHitResult hit) {
         if (level.isClientSide) return InteractionResult.SUCCESS;
-        boolean can = state.getValue(BOOM) >= LogPeriodic.FEWEST_WIDE;
-        if (can) {
+        if (state.getValue(BOOM) >= LogPeriodic.FEWEST_WIDE) {
             for (int spot = 0; spot < state.getValue(BOOM); spot++) {
                 BlockPos at = pieceAt(state, pos, spot);
                 BlockState piece = level.getBlockState(at);
@@ -139,16 +145,15 @@ public class LogPeriodicBlock extends SideAntennaBlock {
                 }
             }
         }
-        LogPeriodic now = of(level.getBlockState(pos));
-        Component aim = Component.translatable("message.openchannel.log_periodic_aims",
-                PanelBlock.degrees(PanelAim.bearingOf(state.getValue(FACING))), now.fromMegahertz(), now.boom());
-        LatticeTower.PanelPlace place = LatticeTower.panelPlace(level, towerOf(state, pos));
-        player.displayClientMessage(place != LatticeTower.PanelPlace.COUNTS
-                ? Component.translatable(place.translationKey(), aim, AntennaMast.PANEL_HEAD_BLOCKS)
-                : can ? Component.translatable("message.openchannel.log_periodic_how", aim)
-                : Component.translatable("message.openchannel.log_periodic_short", aim, LogPeriodic.FEWEST_WIDE,
-                LogPeriodic.WIDE_FROM_MEGAHERTZ), true);
+        player.displayClientMessage(LatticeTower.panelPlace(level, towerOf(state, pos))
+                .report(settings(level.getBlockState(pos))), true);
         return InteractionResult.CONSUME;
+    }
+
+    public static Component settings(BlockState state) {
+        LogPeriodic now = of(state);
+        return Component.translatable("message.openchannel.log_periodic_aims",
+                PanelBlock.degrees(PanelAim.bearingOf(state.getValue(FACING))), now.fromMegahertz(), now.boom());
     }
 
     public static LogPeriodic of(BlockState state) {

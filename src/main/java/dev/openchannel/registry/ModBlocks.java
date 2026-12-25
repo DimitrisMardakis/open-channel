@@ -130,6 +130,11 @@ public final class ModBlocks {
                     .sound(SoundType.METAL)
                     .noOcclusion());
 
+    @SuppressWarnings("DataFlowIssue")
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<AimedAntennaBlockEntity>>
+            AIMED_ANTENNA_BLOCK_ENTITY = BLOCK_ENTITIES.register("aimed_antenna", () ->
+                    BlockEntityType.Builder.of(AimedAntennaBlockEntity::new, YAGI.get(), SECTOR_PANEL.get()).build(null));
+
     public static final DeferredBlock<dev.openchannel.station.StationBlock> STATION = BLOCKS.registerBlock("station",
             dev.openchannel.station.StationBlock::new,
             BlockBehaviour.Properties.of()

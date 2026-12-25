@@ -30,6 +30,9 @@ public final class OpenChannelClient {
         CableColouring.register();
         PartBuffers.register();
         modBus.addListener(net.neoforged.neoforge.client.event.ModelEvent.ModifyBakingResult.class, RackModel::wrap);
+        modBus.addListener(net.neoforged.neoforge.client.event.ModelEvent.ModifyBakingResult.class, AimedAntennaModel::wrap);
+        modBus.addListener(net.neoforged.neoforge.client.event.ModelEvent.RegisterAdditional.class, AimedAntennaModel::ask);
+        AimScreen.register();
         HandheldRenderer.register(modBus);
         HandheldScreen.register();
         DraftScreen.register();
@@ -57,6 +60,7 @@ public final class OpenChannelClient {
             SignalStrength.clear();
             dev.openchannel.voice.ChannelAudio.clear();
             dev.openchannel.voice.RadioAudio.clear();
+            dev.openchannel.voice.Howl.clear();
             dev.openchannel.signal.SignalFilter.clear();
             dev.openchannel.signal.SignalPitch.clear();
         });

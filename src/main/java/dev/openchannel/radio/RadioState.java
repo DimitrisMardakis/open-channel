@@ -1,5 +1,6 @@
 package dev.openchannel.radio;
 
+import dev.openchannel.item.HandheldRadioItem;
 import dev.openchannel.registry.ModDataComponents;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -18,6 +19,29 @@ public interface RadioState {
     boolean isOn();
 
     void setOn(boolean on);
+
+    default Split split() {
+        return Split.OFF;
+    }
+
+    default void setSplit(Split split) {}
+
+    default Split splitPreset(int slot) {
+        return Split.OFF;
+    }
+
+    default void setSplitPreset(int slot, Split split) {}
+
+    default Frequency tunedFrequency() {
+        return split().tunesSend() ? split().send().get() : storedFrequency();
+    }
+
+    default void tune(Frequency frequency) {
+        if (split().tunesSend()) setSendFrequency(frequency);
+        else setFrequency(frequency);
+    }
+
+    default void setSendFrequency(Frequency frequency) {}
 
     default int activePreset() {
         return -1;
@@ -41,7 +65,32 @@ public interface RadioState {
 
             @Override
             public void setFrequency(Frequency frequency) {
-                CarriedRadio.tune(stack, frequency);
+                CarriedRadio.listenOn(stack, frequency);
+            }
+
+            @Override
+            public void setSendFrequency(Frequency frequency) {
+                CarriedRadio.sendOn(stack, frequency);
+            }
+
+            @Override
+            public Split split() {
+                return HandheldRadioItem.split(stack);
+            }
+
+            @Override
+            public void setSplit(Split split) {
+                stack.set(ModDataComponents.SPLIT.get(), split);
+            }
+
+            @Override
+            public Split splitPreset(int slot) {
+                return HandheldRadioItem.splitPresets(stack).get(slot);
+            }
+
+            @Override
+            public void setSplitPreset(int slot, Split split) {
+                stack.set(ModDataComponents.SPLIT_PRESETS.get(), HandheldRadioItem.splitPresets(stack).with(slot, split));
             }
 
             @Override

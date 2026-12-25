@@ -9,6 +9,7 @@ public final class OpenChannelClientConfig {
     public static final ModConfigSpec.BooleanValue HUD_SIGNAL_IN_DB;
     public static final ModConfigSpec.IntValue HUD_OFFSET_X;
     public static final ModConfigSpec.IntValue HUD_OFFSET_Y;
+    public static final ModConfigSpec.DoubleValue FEEDBACK_VOLUME;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -29,7 +30,18 @@ public final class OpenChannelClientConfig {
                 .defineInRange("offsetY", 0, -2000, 2000);
         builder.pop();
 
+        builder.comment("Radio sound, only for you").push("audio");
+        FEEDBACK_VOLUME = builder
+                .comment("How loud you hear the howl when somebody talks too close to a placed radio. 0 is silent,",
+                        "1 is as loud as the server allows")
+                .defineInRange("feedbackVolume", 1.0, 0.0, 1.0);
+        builder.pop();
+
         SPEC = builder.build();
+    }
+
+    public static double feedbackVolume() {
+        return SPEC.isLoaded() ? FEEDBACK_VOLUME.get() : 1.0;
     }
 
     private OpenChannelClientConfig() {}

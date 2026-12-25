@@ -9,7 +9,7 @@ public final class Surplus {
 
     public static Control fitted(Control control) {
         return switch (control.kind()) {
-            case LABEL, POWER, SCREEN, SLOT -> control;
+            case LABEL, POWER, SCREEN, SLOT, SELECTOR -> control;
             case KNOB -> control.sized(KNOB_SIZE);
             case BUTTON, SWITCH, WHEEL, SLIDER -> control.sized(SIZE);
         };

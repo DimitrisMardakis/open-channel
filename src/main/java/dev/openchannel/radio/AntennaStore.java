@@ -61,7 +61,8 @@ public final class AntennaStore extends SavedData {
     private static final String TAG_BRANCHES = "diplexer_branches";
     private static final String TAG_TUNED = "tuned";
     private static final String TAG_COMBINED = "combined";
-    private static final String TAG_PANELS = "panels";
+    private static final String TAG_OLD_PANELS = "panels";
+    private static final String TAG_PANELS = "aimed_panels";
     private static final String TAG_UNPOWERED = "unpowered";
     private static final String TAG_CAPACITIES = "capacities";
     private static final String TAG_CAPACITY = "capacity";
@@ -106,7 +107,8 @@ public final class AntennaStore extends SavedData {
                     Feeder.byId(one.getString(TAG_FEEDER)),
                     one.hasUUID(TAG_SITE) ? new Antenna.Cabled(one.getUUID(TAG_SITE),
                             Feeder.byId(one.getString(TAG_LANDLINE)), one.getInt(TAG_RUN)) : null,
-                    one.getBoolean(TAG_DUPLEXER), AntennaMast.unpacked(one.getIntArray(TAG_PANELS)),
+                    one.getBoolean(TAG_DUPLEXER), one.contains(TAG_PANELS) ? AntennaMast.unpacked(one.getLongArray(TAG_PANELS))
+                    : AntennaMast.unpackedOld(one.getIntArray(TAG_OLD_PANELS)),
                     AntennaMatch.byId(one.getString(TAG_MATCH)),
                     one.getBoolean(TAG_DIPLEXER), one.getBoolean(TAG_FM_DIPOLE),
                     one.getInt(TAG_COLLINEAR) > 0 ? new Collinear(one.getInt(TAG_COLLINEAR), one.getInt(TAG_CUT)) : null);
@@ -181,7 +183,7 @@ public final class AntennaStore extends SavedData {
             }
             if (!branches.isEmpty()) one.put(TAG_BRANCHES, branches);
             if (combinedAt(entry.at()) > 0) one.putInt(TAG_COMBINED, combinedAt(entry.at()));
-            if (!entry.panels().isEmpty()) one.putIntArray(TAG_PANELS, AntennaMast.packed(entry.panels()));
+            if (!entry.panels().isEmpty()) one.putLongArray(TAG_PANELS, AntennaMast.packed(entry.panels()));
             list.add(one);
         }
         tag.put(TAG_ANTENNAS, list);
@@ -492,7 +494,7 @@ public final class AntennaStore extends SavedData {
         north = north.lengthSqr() < 1e-9 ? new Vec3(0, 0, -1) : north.normalize();
         List<Antenna.Panel> out = new ArrayList<>(entry.panels().size());
         for (AntennaMast.MountedPanel panel : entry.panels()) {
-            out.add(Antenna.Panel.of(north, up, PanelAim.bearingOf(panel), PanelAim.tiltOf(panel))
+            out.add(Antenna.Panel.of(north, up, PanelAim.bearingOf(panel), panel.aim().tilt())
                     .withBeam(panel.beam()));
         }
         return out;

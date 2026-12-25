@@ -50,7 +50,7 @@ public final class RadioHud {
             x += OFFHAND_SLOT_WIDTH;
         }
         if (minecraft.options.attackIndicator().get() == AttackIndicatorStatus.HOTBAR) x += ATTACK_INDICATOR_WIDTH;
-        int y = graphics.guiHeight() - 20;
+        int y = graphics.guiHeight() - lines.size() * (minecraft.font.lineHeight + 1);
 
         x += OpenChannelClientConfig.HUD_OFFSET_X.get();
         y += OpenChannelClientConfig.HUD_OFFSET_Y.get();

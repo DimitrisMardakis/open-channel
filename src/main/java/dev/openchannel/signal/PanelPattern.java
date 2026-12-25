@@ -5,7 +5,6 @@ public final class PanelPattern {
     public static final double ELEVATION_BEAMWIDTH_DEGREES = BeamGain.DIPOLE_ELEVATION_DEGREES;
     public static final double FRONT_TO_BACK_DB = 25.0;
     public static final double ELEVATION_SIDE_LOBE_DB = 20.0;
-    public static final double STEP_DEGREES = 22.5;
 
     private PanelPattern() {}
 

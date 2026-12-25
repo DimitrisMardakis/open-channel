@@ -1,9 +1,9 @@
 package dev.openchannel.item;
 
 import dev.openchannel.config.OpenChannelConfig;
-import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.RadioPresets;
+import dev.openchannel.radio.Split;
 import dev.openchannel.registry.ModDataComponents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -48,7 +48,7 @@ public class HandheldRadioItem extends Item {
             level.playSound(null, player.getX(), player.getY(), player.getZ(),
                     SoundEvents.LEVER_CLICK, SoundSource.PLAYERS, 0.3f, on ? 0.9f : 0.6f);
             player.displayClientMessage(on
-                    ? Component.translatable("message.openchannel.radio_on", BandPlan.DEFAULT.display(frequency(stack)))
+                    ? Component.translatable("message.openchannel.radio_on", shown(stack))
                             .withStyle(ChatFormatting.GREEN)
                     : Component.translatable("message.openchannel.radio_off").withStyle(ChatFormatting.GRAY), true);
         }
@@ -62,17 +62,24 @@ public class HandheldRadioItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-        Frequency frequency = frequency(stack);
-        tooltip.add(Component.translatable("tooltip.openchannel.frequency", BandPlan.DEFAULT.display(frequency))
+        tooltip.add(Component.translatable("tooltip.openchannel.frequency", shown(stack))
                 .withStyle(ChatFormatting.GRAY));
         RadioPresets presets = presets(stack);
         if (!presets.isEmpty()) {
             List<String> names = new java.util.ArrayList<>();
+            boolean anySplit = false;
             for (int slot = 0; slot < RadioPresets.SLOTS; slot++) {
-                names.add((slot + 1) + ": " + presets.get(slot).map(BandPlan.DEFAULT::display).orElse("-"));
+                names.add((slot + 1) + ": " + presetShown(stack, slot, "-"));
+                anySplit |= splitPresets(stack).get(slot).on();
             }
-            tooltip.add(Component.translatable("tooltip.openchannel.presets", String.join("  ", names))
-                    .withStyle(ChatFormatting.GRAY));
+            if (anySplit) {
+                for (String name : names) {
+                    tooltip.add(Component.translatable("tooltip.openchannel.preset", name).withStyle(ChatFormatting.GRAY));
+                }
+            } else {
+                tooltip.add(Component.translatable("tooltip.openchannel.presets", String.join("  ", names))
+                        .withStyle(ChatFormatting.GRAY));
+            }
         }
         if (stack.has(ModDataComponents.SCRAMBLER_CODE.get())) {
             tooltip.add(Component.translatable("tooltip.openchannel.scrambler").withStyle(ChatFormatting.GRAY));
@@ -99,6 +106,32 @@ public class HandheldRadioItem extends Item {
 
     public static RadioPresets presets(ItemStack stack) {
         return stack.getOrDefault(ModDataComponents.PRESETS.get(), RadioPresets.EMPTY);
+    }
+
+    public static Split split(ItemStack stack) {
+        return stack.getOrDefault(ModDataComponents.SPLIT.get(), Split.OFF);
+    }
+
+    public static Split.Presets splitPresets(ItemStack stack) {
+        return stack.getOrDefault(ModDataComponents.SPLIT_PRESETS.get(), Split.Presets.EMPTY);
+    }
+
+    public static Frequency sendFrequency(ItemStack stack) {
+        Split split = split(stack);
+        return split.on() ? OpenChannelConfig.bandOrDefault().clamp(split.send().get()) : frequency(stack);
+    }
+
+    public static Frequency tunedFrequency(ItemStack stack) {
+        return split(stack).tunesSend() ? sendFrequency(stack) : frequency(stack);
+    }
+
+    public static String shown(ItemStack stack) {
+        Split split = split(stack);
+        return (split.on() ? split.withSend(sendFrequency(stack)) : split).shown(frequency(stack));
+    }
+
+    public static String presetShown(ItemStack stack, int slot, String empty) {
+        return presets(stack).get(slot).map(splitPresets(stack).get(slot)::shown).orElse(empty);
     }
 
     @Nullable

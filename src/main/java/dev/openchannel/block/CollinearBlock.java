@@ -29,6 +29,7 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Map;
 
 public class CollinearBlock extends SideAntennaBlock {
@@ -59,6 +60,11 @@ public class CollinearBlock extends SideAntennaBlock {
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         super.createBlockStateDefinition(builder);
         builder.add(CUT, STYLE, UP, DOWN);
+    }
+
+    @Override
+    protected List<Component> hints() {
+        return List.of(hint("collinear_use"), hint("collinear_more", Collinear.MOST_SECTIONS));
     }
 
     @Override
@@ -131,17 +137,19 @@ public class CollinearBlock extends SideAntennaBlock {
                                                BlockHitResult hit) {
         if (level.isClientSide) return InteractionResult.SUCCESS;
         Collinear now = recut(level, pos, player.isShiftKeyDown() ? -1 : 1);
-        Component carries = Component.translatable("message.openchannel.collinear", Collinear.CUTS_MEGAHERTZ.get(now.cut()),
-                now.lowest(), now.highest());
-        player.displayClientMessage(report(level, mastOf(state, pos.above(reach(level, pos, state, Direction.UP))), carries), true);
+        player.displayClientMessage(report(level, mastOf(state, pos.above(reach(level, pos, state, Direction.UP))),
+                settings(now)), true);
         return InteractionResult.CONSUME;
+    }
+
+    public static Component settings(Collinear now) {
+        return Component.translatable("message.openchannel.collinear", Collinear.CUTS_MEGAHERTZ.get(now.cut()),
+                now.lowest(), now.highest());
     }
 
     private static Component report(Level level, BlockPos mast, Component carries) {
         LatticeTower.PanelPlace place = LatticeTower.panelPlace(level, mast);
-        if (place != LatticeTower.PanelPlace.COUNTS) {
-            return Component.translatable(place.translationKey(), carries, AntennaMast.PANEL_HEAD_BLOCKS);
-        }
+        if (place != LatticeTower.PanelPlace.COUNTS) return place.report(carries);
         BlockPos base = LatticeTower.baseBelow(level, mast);
         boolean dipole = base != null && FmDipoleBlock.sitsOn(level, base, LatticeTower.measure(level, base).counted());
         return dipole ? Component.translatable("message.openchannel.collinear_dipole", carries) : carries;

@@ -7,9 +7,11 @@ import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.circuit.SiteCircuits;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.RadioNetwork.Link;
+import dev.openchannel.radio.RadioNetwork.Listener;
 import dev.openchannel.radio.RadioNetwork.RadioDevice;
 import dev.openchannel.radio.RadioNetwork.Snapshot;
 import dev.openchannel.radio.Repeaters;
+import dev.openchannel.radio.SoundMode;
 import dev.openchannel.signal.Antenna;
 import dev.openchannel.signal.AntennaRole;
 import dev.openchannel.signal.Feeder;
@@ -20,6 +22,7 @@ import dev.openchannel.signal.SignalModel;
 import dev.openchannel.station.Playback;
 import dev.openchannel.station.Station;
 import dev.openchannel.station.StationRouting;
+import dev.openchannel.voice.AudioRouting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -337,6 +340,40 @@ public final class RepeaterChainTests {
                 String.format("%.3f", worst / 1e6), links, load);
         check(helper, links > 50, "the network really carries: " + links);
         check(helper, average < load.allowance(5.0), "and stays cheap: " + average + " ms, machine " + load);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void amKeepsItsSoundThroughFmRepeaters(GameTestHelper helper) {
+        Frequency am = Frequency.ofHundredths(100);
+        Tower studio = tower(0);
+        List<Tower> towers = List.of(studio, tower(300), tower(300 + APART));
+        SiteCircuits.Translator first = repeater(1, towers.get(1), am, B);
+        SiteCircuits.Translator second = repeater(2, towers.get(2), B, C, 1f, List.of(step("dsp")));
+        RadioDevice direct = radio(UUID.randomUUID(), 20, am), once = radio(UUID.randomUUID(), 320, B);
+        RadioDevice twice = radio(UUID.randomUUID(), 320 + APART, C), placed = radio(null, 330 + APART, C);
+        Snapshot snapshot = Snapshot.of(List.of(direct, once, twice, placed),
+                        List.of(new Listener(UUID.randomUUID(), Level.OVERWORLD, placed.position())), MODEL)
+                .withRelays(Map.of(Level.OVERWORLD, relay(towers, List.of(first, second))));
+        Station station = station(studio, am);
+        List<Link> links = StationRouting.everywhere(snapshot, List.of(airing(station, studio, List.of())))
+                .get(station.id());
+        AudioRouting.Plan plan = AudioRouting.fromLinks(snapshot, links, station.id(), 48);
+        check(helper, plan.inEarSound().get(direct.holder()) == SoundMode.AM, "AM itself is AM");
+        check(helper, plan.inEarSound().get(once.holder()) == SoundMode.AM_OVER_FM, "one FM repeater keeps it narrow");
+        check(helper, to(twice, links).getFirst().quality() < 1f && plan.inEar().get(twice.holder()) == 1f,
+                "a DSP cleans up the end of the chain");
+        check(helper, plan.inEarSound().get(twice.holder()) == SoundMode.AM_OVER_FM, "but does not open the sound");
+        check(helper, plan.speakers().size() == 1 && plan.speakers().getFirst().sound() == SoundMode.AM_OVER_FM,
+                "a placed radio plays it narrow too");
+
+        Station fm = station(studio, B);
+        Snapshot back = snapshot(List.of(once, direct, twice), relay(towers, List.of(
+                repeater(1, towers.get(1), B, am), repeater(2, towers.get(2), B, C))));
+        AudioRouting.Plan other = AudioRouting.fromLinks(back, StationRouting.everywhere(back,
+                List.of(airing(fm, studio, List.of()))).get(fm.id()), fm.id(), 48);
+        check(helper, other.inEarSound().get(direct.holder()) == SoundMode.AM, "FM repeated on AM is AM");
+        check(helper, other.inEarSound().get(twice.holder()) == SoundMode.FM, "FM repeated on FM stays full");
         helper.succeed();
     }
 }

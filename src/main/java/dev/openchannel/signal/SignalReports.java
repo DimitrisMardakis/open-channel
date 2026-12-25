@@ -1,7 +1,7 @@
 package dev.openchannel.signal;
 
 import dev.openchannel.rack.circuit.AudioStep;
-import dev.openchannel.radio.Modulation;
+import dev.openchannel.radio.SoundMode;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -22,7 +22,7 @@ public final class SignalReports {
 
     private record PitchReport(float pitch, long millis) {}
 
-    private record FilterReport(Modulation modulation, long millis) {}
+    private record FilterReport(SoundMode sound, long millis) {}
 
     private record AudioReport(List<AudioStep> steps, long millis) {}
 
@@ -38,7 +38,7 @@ public final class SignalReports {
 
     public record PitchUpdate(UUID channel, int permille) {}
 
-    public record FilterUpdate(UUID channel, int modulation) {}
+    public record FilterUpdate(UUID channel, int sound) {}
 
     public record AudioUpdate(UUID channel, List<AudioStep> steps) {
         public AudioUpdate {
@@ -75,8 +75,8 @@ public final class SignalReports {
         latestPitch.put(new Key(listener, channel), new PitchReport(pitch, nowMillis));
     }
 
-    public void reportFilter(UUID listener, UUID channel, Modulation modulation, long nowMillis) {
-        latestFilter.put(new Key(listener, channel), new FilterReport(modulation, nowMillis));
+    public void reportFilter(UUID listener, UUID channel, SoundMode sound, long nowMillis) {
+        latestFilter.put(new Key(listener, channel), new FilterReport(sound, nowMillis));
     }
 
     public void reportAudio(UUID listener, UUID channel, List<AudioStep> steps, long nowMillis) {
@@ -149,12 +149,12 @@ public final class SignalReports {
                 sentFilter.remove(key);
                 continue;
             }
-            int modulation = report.modulation().ordinal();
+            int sound = report.sound().ordinal();
             Integer last = sentFilter.get(key);
-            if (last != null && last == modulation) continue;
-            sentFilter.put(key, modulation);
+            if (last != null && last == sound) continue;
+            sentFilter.put(key, sound);
             updates.computeIfAbsent(key.listener(), l -> new ArrayList<>())
-                    .add(new FilterUpdate(key.channel(), modulation));
+                    .add(new FilterUpdate(key.channel(), sound));
         }
         sentFilter.keySet().retainAll(latestFilter.keySet());
         return updates;

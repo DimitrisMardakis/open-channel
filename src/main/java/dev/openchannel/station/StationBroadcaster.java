@@ -11,7 +11,7 @@ import dev.openchannel.OpenChannel;
 import dev.openchannel.rack.RackModuleStore;
 import dev.openchannel.rack.circuit.ModuleNode;
 import dev.openchannel.rack.modules.Transmitter;
-import dev.openchannel.radio.Modulation;
+import dev.openchannel.radio.SoundMode;
 import dev.openchannel.radio.RadioNetwork;
 import dev.openchannel.radio.ScrambleCode;
 import dev.openchannel.signal.SignalSync;
@@ -172,7 +172,7 @@ public final class StationBroadcaster {
             SignalSync.REPORTS.reportPitch(player, inEar, plan.inEarPitch().getOrDefault(player, 1f), now);
             SignalSync.REPORTS.reportAudio(player, inEar, plan.inEarAudio().getOrDefault(player, List.of()), now);
             SignalSync.REPORTS.reportFilter(player, inEar,
-                    plan.inEarModulation().getOrDefault(player, Modulation.FM), now);
+                    plan.inEarSound().getOrDefault(player, SoundMode.FM), now);
         }
         List<Speaker> speakers = new ArrayList<>();
         for (AudioRouting.SpeakerOutput speaker : plan.speakers()) {
@@ -187,7 +187,7 @@ public final class StationBroadcaster {
                 SignalSync.REPORTS.reportSpeaker(listener, channel, speaker.quality(), volume, now);
                 SignalSync.REPORTS.reportPitch(listener, channel, speaker.pitch(), now);
                 SignalSync.REPORTS.reportAudio(listener, channel, speaker.audio(), now);
-                SignalSync.REPORTS.reportFilter(listener, channel, speaker.modulation(), now);
+                SignalSync.REPORTS.reportFilter(listener, channel, speaker.sound(), now);
             }
         }
         if (!ears.isEmpty() || !speakers.isEmpty()) {

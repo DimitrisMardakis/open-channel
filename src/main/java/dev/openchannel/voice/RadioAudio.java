@@ -1,7 +1,7 @@
 package dev.openchannel.voice;
 
 import dev.openchannel.config.OpenChannelConfig;
-import dev.openchannel.radio.Modulation;
+import dev.openchannel.radio.SoundMode;
 
 import java.util.Map;
 import java.util.UUID;
@@ -16,14 +16,14 @@ public final class RadioAudio {
     private RadioAudio() {}
 
     public static short[] apply(UUID channel, short[] audio, float startQuality, float endQuality,
-                                float pitch, Modulation modulation) {
-        Modulation mode = modulation == null ? Modulation.FM : modulation;
-        short[] processed = RadioStatic.apply(audio, startQuality, endQuality, pitch, mode);
+                                float pitch, SoundMode sound) {
+        SoundMode mode = sound == null ? SoundMode.FM : sound;
+        short[] processed = RadioStatic.apply(audio, startQuality, endQuality, pitch, mode.fading());
         if (channel == null) return processed;
         Filter filter = FILTERS.get(channel);
-        if (filter == null || filter.modulation != mode) {
+        if (filter == null || filter.narrow != mode.narrow()) {
             if (FILTERS.size() >= MAX_FILTERS) FILTERS.clear();
-            filter = new Filter(mode);
+            filter = new Filter(mode.narrow());
             FILTERS.put(channel, filter);
         }
         return filter.apply(processed);
@@ -43,13 +43,13 @@ public final class RadioAudio {
     }
 
     private static final class Filter {
-        private final Modulation modulation;
+        private final boolean narrow;
         private final Biquad high;
         private final Biquad low;
 
-        private Filter(Modulation modulation) {
-            this.modulation = modulation;
-            if (modulation == Modulation.AM) {
+        private Filter(boolean narrow) {
+            this.narrow = narrow;
+            if (narrow) {
                 high = Biquad.highPass(OpenChannelConfig.amHighPassHz(), SAMPLE_RATE, Q);
                 low = Biquad.lowPass(OpenChannelConfig.amLowPassHz(), SAMPLE_RATE, Q);
             } else {

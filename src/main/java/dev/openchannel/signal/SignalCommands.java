@@ -10,7 +10,7 @@ import dev.openchannel.radio.RadioNetwork;
 import dev.openchannel.radio.Repeaters;
 import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
-import dev.openchannel.radio.Modulation;
+import dev.openchannel.radio.SoundMode;
 import dev.openchannel.signal.SignalReports.FilterUpdate;
 import dev.openchannel.voice.AudioRouting;
 import dev.openchannel.voice.OpenChannelVoicePlugin;
@@ -70,11 +70,11 @@ public final class SignalCommands {
                         reportVoice(context.getSource(), EntityArgument.getPlayer(context, "player"))));
         LiteralArgumentBuilder<CommandSourceStack> tone = Commands.literal("tone")
                 .then(Commands.argument("player", EntityArgument.player())
-                        .executes(context -> playTone(context.getSource(), EntityArgument.getPlayer(context, "player"), Modulation.FM))
+                        .executes(context -> playTone(context.getSource(), EntityArgument.getPlayer(context, "player"), SoundMode.FM))
                         .then(Commands.literal("am").executes(context ->
-                                playTone(context.getSource(), EntityArgument.getPlayer(context, "player"), Modulation.AM)))
+                                playTone(context.getSource(), EntityArgument.getPlayer(context, "player"), SoundMode.AM)))
                         .then(Commands.literal("fm").executes(context ->
-                                playTone(context.getSource(), EntityArgument.getPlayer(context, "player"), Modulation.FM))));
+                                playTone(context.getSource(), EntityArgument.getPlayer(context, "player"), SoundMode.FM))));
         event.getDispatcher().register(Commands.literal("openchannel")
                 .requires(source -> source.hasPermission(2))
                 .then(ground)
@@ -141,7 +141,7 @@ public final class SignalCommands {
         Float inEar = plan.inEar().get(targetId);
         if (inEar != null) {
             say(source, "Radio route: " + target.getName().getString() + " hears you in-ear, "
-                    + percent(inEar) + ", " + modeName(plan.inEarModulation().get(targetId))
+                    + percent(inEar) + ", " + modeName(plan.inEarSound().get(targetId))
                     + ", pitch " + pitch(plan.inEarPitch().get(targetId)) + garbled(plan.inEarGarbled().contains(targetId)));
             return 1;
         }
@@ -152,7 +152,7 @@ public final class SignalCommands {
             Vec3 at = speaker.position();
             say(source, "Radio route: " + target.getName().getString() + " hears a placed radio at "
                     + Mth.floor(at.x) + " " + Mth.floor(at.y) + " " + Mth.floor(at.z) + ", "
-                    + percent(speaker.quality()) + ", " + modeName(speaker.modulation())
+                    + percent(speaker.quality()) + ", " + modeName(speaker.sound())
                     + ", pitch " + pitch(speaker.pitch()) + garbled(speaker.garbled()));
         }
         if (!routed) {
@@ -165,7 +165,7 @@ public final class SignalCommands {
         return garbled ? ", only as garble (another scrambler code)" : "";
     }
 
-    private static int playTone(CommandSourceStack source, ServerPlayer target, Modulation mode) {
+    private static int playTone(CommandSourceStack source, ServerPlayer target, SoundMode mode) {
         VoicechatServerApi api = OpenChannelVoicePlugin.serverApi();
         if (api == null) {
             source.sendFailure(Component.literal("Voice chat server is not running"));
@@ -212,8 +212,8 @@ public final class SignalCommands {
         return "connected";
     }
 
-    private static String modeName(@Nullable Modulation modulation) {
-        return (modulation == null ? Modulation.FM : modulation).name();
+    private static String modeName(@Nullable SoundMode sound) {
+        return (sound == null ? SoundMode.FM : sound).name();
     }
 
     private static String pitch(Float pitch) {

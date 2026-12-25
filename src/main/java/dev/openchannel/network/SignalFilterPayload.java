@@ -1,7 +1,7 @@
 package dev.openchannel.network;
 
 import dev.openchannel.OpenChannel;
-import dev.openchannel.radio.Modulation;
+import dev.openchannel.radio.SoundMode;
 import dev.openchannel.signal.SignalFilter;
 import dev.openchannel.signal.SignalReports.FilterUpdate;
 import io.netty.buffer.ByteBuf;
@@ -18,7 +18,7 @@ public record SignalFilterPayload(List<FilterUpdate> updates) implements CustomP
     public static final Type<SignalFilterPayload> TYPE = new Type<>(OpenChannel.id("signal_filter"));
     private static final StreamCodec<ByteBuf, FilterUpdate> UPDATE_CODEC = StreamCodec.composite(
             UUIDUtil.STREAM_CODEC, FilterUpdate::channel,
-            ByteBufCodecs.VAR_INT, FilterUpdate::modulation,
+            ByteBufCodecs.VAR_INT, FilterUpdate::sound,
             FilterUpdate::new);
     public static final StreamCodec<ByteBuf, SignalFilterPayload> STREAM_CODEC =
             UPDATE_CODEC.apply(ByteBufCodecs.list(MAX_UPDATES)).map(SignalFilterPayload::new,
@@ -30,9 +30,9 @@ public record SignalFilterPayload(List<FilterUpdate> updates) implements CustomP
     }
 
     static void handle(SignalFilterPayload payload, IPayloadContext context) {
-        Modulation[] modes = Modulation.values();
+        SoundMode[] modes = SoundMode.values();
         for (FilterUpdate update : payload.updates()) {
-            int index = Math.clamp(update.modulation(), 0, modes.length - 1);
+            int index = Math.clamp(update.sound(), 0, modes.length - 1);
             SignalFilter.set(update.channel(), modes[index]);
         }
     }

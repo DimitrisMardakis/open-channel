@@ -90,7 +90,7 @@ public final class RadioNetwork {
     public record Listener(UUID player, ResourceKey<Level> dimension, Vec3 position) {}
 
     public record Link(RadioDevice receiver, float quality, float pitch, List<AudioStep> audio, float spareDb,
-                       ScrambleCode code, List<Decoding.Place> interceptors) {
+                       ScrambleCode code, List<Decoding.Place> interceptors, boolean throughAm) {
         public Link {
             audio = List.copyOf(audio);
             interceptors = List.copyOf(interceptors);
@@ -98,7 +98,7 @@ public final class RadioNetwork {
 
         public Link(RadioDevice receiver, float quality, float pitch, List<AudioStep> audio, float spareDb,
                     ScrambleCode code) {
-            this(receiver, quality, pitch, audio, spareDb, code, List.of());
+            this(receiver, quality, pitch, audio, spareDb, code, List.of(), false);
         }
 
         public Link(RadioDevice receiver, float quality, float pitch, List<AudioStep> audio, float spareDb) {
@@ -107,6 +107,10 @@ public final class RadioNetwork {
 
         public boolean garbled() {
             return !receiver.code().opens(code);
+        }
+
+        public SoundMode sound() {
+            return SoundMode.of(BandPlan.DEFAULT.band(receiver.frequency()).modulation(), throughAm);
         }
 
         public static Link better(Link a, Link b) {

@@ -2,12 +2,11 @@ package dev.openchannel.voice;
 
 import dev.openchannel.radio.Decoding;
 import dev.openchannel.rack.circuit.AudioStep;
-import dev.openchannel.radio.BandPlan;
-import dev.openchannel.radio.Modulation;
 import dev.openchannel.radio.RadioNetwork.Link;
 import dev.openchannel.radio.RadioNetwork.Listener;
 import dev.openchannel.radio.RadioNetwork.Snapshot;
 import dev.openchannel.radio.ScrambleCode;
+import dev.openchannel.radio.SoundMode;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -24,47 +23,47 @@ import java.util.concurrent.atomic.AtomicReference;
 
 public final class AudioRouting {
     public record SpeakerOutput(UUID radioId, ResourceKey<Level> dimension, Vec3 position, float quality,
-                                Set<UUID> listeners, float pitch, List<AudioStep> audio, Modulation modulation,
+                                Set<UUID> listeners, float pitch, List<AudioStep> audio, SoundMode sound,
                                 boolean garbled, ScrambleCode code, List<Decoding.Place> interceptors) {
         public SpeakerOutput(UUID radioId, ResourceKey<Level> dimension, Vec3 position, float quality,
-                             Set<UUID> listeners, float pitch, List<AudioStep> audio, Modulation modulation,
+                             Set<UUID> listeners, float pitch, List<AudioStep> audio, SoundMode sound,
                              boolean garbled, ScrambleCode code) {
-            this(radioId, dimension, position, quality, listeners, pitch, audio, modulation, garbled, code, List.of());
+            this(radioId, dimension, position, quality, listeners, pitch, audio, sound, garbled, code, List.of());
         }
 
         public SpeakerOutput(UUID radioId, ResourceKey<Level> dimension, Vec3 position, float quality,
-                             Set<UUID> listeners, float pitch, List<AudioStep> audio, Modulation modulation,
+                             Set<UUID> listeners, float pitch, List<AudioStep> audio, SoundMode sound,
                              boolean garbled) {
-            this(radioId, dimension, position, quality, listeners, pitch, audio, modulation, garbled,
+            this(radioId, dimension, position, quality, listeners, pitch, audio, sound, garbled,
                     ScrambleCode.NONE);
         }
 
         public SpeakerOutput(UUID radioId, ResourceKey<Level> dimension, Vec3 position, float quality,
                              Set<UUID> listeners, float pitch, List<AudioStep> audio) {
-            this(radioId, dimension, position, quality, listeners, pitch, audio, Modulation.FM, false, ScrambleCode.NONE);
+            this(radioId, dimension, position, quality, listeners, pitch, audio, SoundMode.FM, false, ScrambleCode.NONE);
         }
 
         public SpeakerOutput(UUID radioId, ResourceKey<Level> dimension, Vec3 position, float quality,
-                             Set<UUID> listeners, float pitch, Modulation modulation) {
-            this(radioId, dimension, position, quality, listeners, pitch, List.of(), modulation, false,
+                             Set<UUID> listeners, float pitch, SoundMode sound) {
+            this(radioId, dimension, position, quality, listeners, pitch, List.of(), sound, false,
                     ScrambleCode.NONE);
         }
 
         public SpeakerOutput(UUID radioId, ResourceKey<Level> dimension, Vec3 position, float quality,
                              Set<UUID> listeners, float pitch) {
-            this(radioId, dimension, position, quality, listeners, pitch, List.of(), Modulation.FM, false,
+            this(radioId, dimension, position, quality, listeners, pitch, List.of(), SoundMode.FM, false,
                     ScrambleCode.NONE);
         }
 
         public SpeakerOutput(UUID radioId, ResourceKey<Level> dimension, Vec3 position, float quality,
                              Set<UUID> listeners) {
-            this(radioId, dimension, position, quality, listeners, 1.0f, List.of(), Modulation.FM, false,
+            this(radioId, dimension, position, quality, listeners, 1.0f, List.of(), SoundMode.FM, false,
                     ScrambleCode.NONE);
         }
     }
 
     public record Plan(Map<UUID, Float> inEar, Map<UUID, Float> inEarPitch,
-                       Map<UUID, Modulation> inEarModulation, Map<UUID, List<AudioStep>> inEarAudio,
+                       Map<UUID, SoundMode> inEarSound, Map<UUID, List<AudioStep>> inEarAudio,
                        Map<UUID, Float> inEarSpareDb, Set<UUID> inEarGarbled, Map<UUID, Float> inEarVolume,
                        List<SpeakerOutput> speakers,
                        Map<UUID, ScrambleCode> inEarCode, Map<UUID, List<Decoding.Place>> inEarInterceptors) {
@@ -134,13 +133,13 @@ public final class AudioRouting {
             }
             if (!listeners.isEmpty()) {
                 speakers.add(new SpeakerOutput(radio.id(), radio.dimension(), radio.position(), link.quality(),
-                        Set.copyOf(listeners), link.pitch(), link.audio(), modulationOf(link), link.garbled(),
+                        Set.copyOf(listeners), link.pitch(), link.audio(), link.sound(), link.garbled(),
                         link.code(), link.interceptors()));
             }
         }
         Map<UUID, Float> inEar = new HashMap<>();
         Map<UUID, Float> inEarPitch = new HashMap<>();
-        Map<UUID, Modulation> inEarModulation = new HashMap<>();
+        Map<UUID, SoundMode> inEarSound = new HashMap<>();
         Map<UUID, Float> inEarSpareDb = new HashMap<>();
         Map<UUID, List<AudioStep>> inEarAudio = new HashMap<>();
         Map<UUID, Float> inEarVolume = new HashMap<>();
@@ -152,13 +151,13 @@ public final class AudioRouting {
             inEarPitch.put(holder, link.pitch());
             inEarSpareDb.put(holder, link.spareDb());
             inEarVolume.put(holder, link.receiver().volume());
-            inEarModulation.put(holder, modulationOf(link));
+            inEarSound.put(holder, link.sound());
             if (!link.audio().isEmpty()) inEarAudio.put(holder, link.audio());
             if (link.garbled()) inEarGarbled.add(holder);
             inEarCode.put(holder, link.code());
             if (link.garbled() && !link.interceptors().isEmpty()) inEarInterceptors.put(holder, link.interceptors());
         });
-        return new Plan(Map.copyOf(inEar), Map.copyOf(inEarPitch), Map.copyOf(inEarModulation),
+        return new Plan(Map.copyOf(inEar), Map.copyOf(inEarPitch), Map.copyOf(inEarSound),
                 Map.copyOf(inEarAudio), Map.copyOf(inEarSpareDb), Set.copyOf(inEarGarbled),
                 Map.copyOf(inEarVolume), List.copyOf(speakers),
                 Map.copyOf(inEarCode), Map.copyOf(inEarInterceptors));
@@ -171,10 +170,6 @@ public final class AudioRouting {
         double fraction = Math.pow(10.0, -link.quality() * clear / 20.0);
         if (fraction > range) return link;
         return new Link(link.receiver(), 1f, link.pitch(), link.audio(), link.spareDb(), link.code(),
-                link.interceptors());
-    }
-
-    private static Modulation modulationOf(Link link) {
-        return BandPlan.DEFAULT.band(link.receiver().frequency()).modulation();
+                link.interceptors(), link.throughAm());
     }
 }

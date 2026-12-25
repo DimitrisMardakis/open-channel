@@ -5,6 +5,7 @@ import dev.openchannel.network.SignalFilterPayload;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.Modulation;
 import dev.openchannel.radio.RadioNetwork;
+import dev.openchannel.radio.SoundMode;
 import dev.openchannel.signal.SignalFilter;
 import dev.openchannel.signal.SignalModel;
 import dev.openchannel.signal.SignalReports;
@@ -67,13 +68,13 @@ public final class VoiceFilterTests {
         int samples = 4_800;
         short[] low = tone(1_000.0, samples);
         short[] high = tone(6_000.0, samples);
-        short[] amLow = RadioAudio.apply(UUID.randomUUID(), low, 1f, 1f, 1f, Modulation.AM);
-        short[] amHigh = RadioAudio.apply(UUID.randomUUID(), high, 1f, 1f, 1f, Modulation.AM);
-        short[] fmLow = RadioAudio.apply(UUID.randomUUID(), low, 1f, 1f, 1f, Modulation.FM);
-        short[] fmHigh = RadioAudio.apply(UUID.randomUUID(), high, 1f, 1f, 1f, Modulation.FM);
+        short[] amLow = RadioAudio.apply(UUID.randomUUID(), low, 1f, 1f, 1f, SoundMode.AM);
+        short[] amHigh = RadioAudio.apply(UUID.randomUUID(), high, 1f, 1f, 1f, SoundMode.AM);
+        short[] fmLow = RadioAudio.apply(UUID.randomUUID(), low, 1f, 1f, 1f, SoundMode.FM);
+        short[] fmHigh = RadioAudio.apply(UUID.randomUUID(), high, 1f, 1f, 1f, SoundMode.FM);
         short[] deep = tone(100.0, samples);
-        short[] amDeep = RadioAudio.apply(UUID.randomUUID(), deep, 1f, 1f, 1f, Modulation.AM);
-        short[] fmDeep = RadioAudio.apply(UUID.randomUUID(), deep, 1f, 1f, 1f, Modulation.FM);
+        short[] amDeep = RadioAudio.apply(UUID.randomUUID(), deep, 1f, 1f, 1f, SoundMode.AM);
+        short[] fmDeep = RadioAudio.apply(UUID.randomUUID(), deep, 1f, 1f, 1f, SoundMode.FM);
         double amRatio = rms(amHigh, 1_000) / rms(amLow, 1_000);
         double fmRatio = rms(fmHigh, 1_000) / rms(fmLow, 1_000);
         check(helper, amRatio < 0.65, "AM cuts the 6 kHz tone: " + amRatio);
@@ -134,12 +135,12 @@ public final class VoiceFilterTests {
         RadioAudio.clear();
         SignalFilter.clear();
         UUID channel = UUID.randomUUID();
-        check(helper, SignalFilter.mode(channel) == Modulation.FM, "a channel with no report defaults to FM");
-        SignalFilter.set(channel, Modulation.AM);
-        check(helper, SignalFilter.mode(channel) == Modulation.AM, "the reported mode is remembered");
+        check(helper, SignalFilter.mode(channel) == SoundMode.FM, "a channel with no report defaults to FM");
+        SignalFilter.set(channel, SoundMode.AM);
+        check(helper, SignalFilter.mode(channel) == SoundMode.AM, "the reported mode is remembered");
         short[] high = tone(6_000.0, 2_400);
         short[] am = RadioAudio.apply(channel, high, 1f, 1f, 1f, SignalFilter.mode(channel));
-        SignalFilter.set(channel, Modulation.FM);
+        SignalFilter.set(channel, SoundMode.FM);
         short[] fm = RadioAudio.apply(channel, high, 1f, 1f, 1f, SignalFilter.mode(channel));
         check(helper, rms(am, 1_000) < rms(fm, 1_000) * 0.75,
                 "switching a channel to FM opens the filter again: " + rms(am, 1_000) + " vs " + rms(fm, 1_000));
@@ -152,20 +153,20 @@ public final class VoiceFilterTests {
     public static void modeIsReportedAndSynced(GameTestHelper helper) {
         SignalReports reports = new SignalReports();
         UUID listener = UUID.randomUUID(), channel = UUID.randomUUID();
-        reports.reportFilter(listener, channel, Modulation.AM, 0);
+        reports.reportFilter(listener, channel, SoundMode.AM, 0);
         check(helper, reports.collectFilterUpdates(1).get(listener)
-                        .equals(List.of(new SignalReports.FilterUpdate(channel, Modulation.AM.ordinal()))),
+                        .equals(List.of(new SignalReports.FilterUpdate(channel, SoundMode.AM.ordinal()))),
                 "a new channel's AM mode is reported");
         check(helper, reports.collectFilterUpdates(2).isEmpty(), "an unchanged mode is not resent");
-        reports.reportFilter(listener, channel, Modulation.FM, 3);
+        reports.reportFilter(listener, channel, SoundMode.FM, 3);
         check(helper, reports.collectFilterUpdates(3).get(listener)
-                        .equals(List.of(new SignalReports.FilterUpdate(channel, Modulation.FM.ordinal()))),
+                        .equals(List.of(new SignalReports.FilterUpdate(channel, SoundMode.FM.ordinal()))),
                 "changing mode is sent");
         check(helper, reports.collectFilterUpdates(3 + SignalReports.FORGET_AFTER_MILLIS + 1).isEmpty(),
                 "a quiet channel's mode is forgotten");
 
         SignalFilterPayload payload = new SignalFilterPayload(List.of(
-                new SignalReports.FilterUpdate(channel, Modulation.AM.ordinal())));
+                new SignalReports.FilterUpdate(channel, SoundMode.AM.ordinal())));
         var buffer = Unpooled.buffer();
         SignalFilterPayload.STREAM_CODEC.encode(buffer, payload);
         check(helper, SignalFilterPayload.STREAM_CODEC.decode(buffer).equals(payload), "the filter payload round trips");
@@ -183,8 +184,37 @@ public final class VoiceFilterTests {
         RadioNetwork.Snapshot snapshot = RadioNetwork.Snapshot.of(devices, List.of(),
                 SignalModel.forRange(256, 12));
         AudioRouting.Plan plan = AudioRouting.plan(snapshot, speaker, 48);
-        check(helper, plan.inEarModulation().get(listener) == Modulation.AM,
+        check(helper, plan.inEarSound().get(listener) == SoundMode.AM,
                 "an AM receiver carries the AM profile into the audio plan");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void amRepeatedOnFmStaysNarrowButFadesLikeFm(GameTestHelper helper) {
+        RadioAudio.clear();
+        SignalFilter.clear();
+        short[] high = tone(6_000.0, 4_800);
+        double[] left = new double[SoundMode.values().length];
+        for (SoundMode mode : SoundMode.values()) {
+            left[mode.ordinal()] = rms(RadioAudio.apply(UUID.randomUUID(), high, 1f, 1f, 1f, mode), 1_000);
+        }
+        check(helper, left[SoundMode.AM_OVER_FM.ordinal()] == left[SoundMode.AM.ordinal()],
+                "a clear repeated AM sound is as narrow as AM");
+        check(helper, left[SoundMode.AM_OVER_FM.ordinal()] < left[SoundMode.FM.ordinal()] * 0.75, "and not as wide as FM");
+        short[] silence = new short[4_800];
+        check(helper, rms(RadioAudio.apply(UUID.randomUUID(), silence, 0.4f, 0.4f, 1f, SoundMode.AM), 0) > 0.0,
+                "weak AM hisses");
+        check(helper, rms(RadioAudio.apply(UUID.randomUUID(), silence, 0.4f, 0.4f, 1f, SoundMode.AM_OVER_FM), 0) == 0.0,
+                "but the hiss is not added on FM");
+
+        UUID channel = UUID.randomUUID();
+        SignalReports reports = new SignalReports();
+        reports.reportFilter(channel, channel, SoundMode.AM_OVER_FM, 0);
+        check(helper, reports.collectFilterUpdates(1).get(channel).getFirst().sound() == SoundMode.AM_OVER_FM.ordinal(),
+                "the client is told");
+        check(helper, SoundMode.AM.ordinal() == 0 && SoundMode.FM.ordinal() == 1, "AM and FM keep their numbers");
+        RadioAudio.clear();
+        SignalFilter.clear();
         helper.succeed();
     }
 }

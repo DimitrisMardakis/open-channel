@@ -42,6 +42,13 @@ public final class Repeaters {
             return way.reversed();
         }
 
+        public boolean throughAm() {
+            for (Carry<S> at = this; at != null; at = at.before()) {
+                if (BandPlan.DEFAULT.band(at.repeater().hears()).modulation() == Modulation.AM) return true;
+            }
+            return false;
+        }
+
         public List<Decoding.Place> interceptors() {
             if (code.isNone()) return List.of();
             if (before == null) return repeater.interceptors();
@@ -103,6 +110,7 @@ public final class Repeaters {
         Output from = new Output(dimension, carry.repeater().sendsFrom(), carry.repeater().sends());
         List<Link> links = new ArrayList<>();
         List<Decoding.Place> interceptors = carry.interceptors();
+        boolean throughAm = carry.throughAm();
         for (Link link : snapshot.repeaterCache().computeIfAbsent(from,
                 output -> linksFrom(snapshot, relay, dimension, carry.repeater()))) {
             List<AudioStep> audio = carry.audio();
@@ -111,7 +119,7 @@ public final class Repeaters {
                 audio.addAll(link.audio());
             }
             links.add(new Link(link.receiver(), carry.heard() * link.quality(), carry.pitch() * link.pitch(), audio,
-                    link.spareDb(), carry.code(), interceptors));
+                    link.spareDb(), carry.code(), interceptors, throughAm));
         }
         return links;
     }

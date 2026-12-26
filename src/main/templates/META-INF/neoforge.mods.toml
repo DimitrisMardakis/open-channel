@@ -43,3 +43,10 @@ description='''${mod_description}'''
     versionRange="[2.0.0,3.0.0)"
     ordering="AFTER"
     side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="jade"
+    type="optional"
+    versionRange="[15,)"
+    ordering="AFTER"
+    side="CLIENT"

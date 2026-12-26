@@ -70,6 +70,7 @@
   "block.openchannel.shielded_landline": "Shielded Landline",
   "block.openchannel.hardline_landline": "Hardline Landline",
   "block.openchannel.equipment_rack": "Equipment Rack",
+  "config.jade.plugin_openchannel.rack_modules": "Modules in a Rack",
   "block.openchannel.surge_protector": "Surge Protector",
   "item.openchannel.surge_protector": "Post Surge Protector",
   "item.openchannel.surge_protector_cabinet": "Cabinet Surge Protector",

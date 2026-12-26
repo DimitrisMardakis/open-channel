@@ -150,6 +150,11 @@ dependencies {
 
     implementation "maven.modrinth:geckolib:${geckolib_version}"
 
+    compileOnly "maven.modrinth:jade:${jade_version}"
+    if (!project.hasProperty('noOptionalMods')) {
+        localRuntime "maven.modrinth:jade:${jade_version}"
+    }
+
     compileOnly("dev.ryanhcode.sable:sable-neoforge-${minecraft_version}:${sable_version}") {
         exclude group: "foundry.veil"
     }

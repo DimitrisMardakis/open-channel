@@ -56,6 +56,14 @@ public class PatchCableItem extends Item {
         stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
     }
 
+    @Nullable
+    private static Cabling.Plug firstEnd(ServerLevel level, ItemStack stack) {
+        Cabling.Plug first = pending(stack);
+        if (first == null || Cabling.exists(level, first)) return first;
+        setPending(stack, null);
+        return null;
+    }
+
     public static List<BlockPos> over(ItemStack stack) {
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
         if (data == null) return List.of();
@@ -77,8 +85,8 @@ public class PatchCableItem extends Item {
     }
 
     private InteractionResult useOnAnchor(Level level, BlockPos anchor, @Nullable Player player, ItemStack held) {
-        if (level.isClientSide || player == null) return InteractionResult.SUCCESS;
-        if (pending(held) == null) {
+        if (!(level instanceof ServerLevel server) || player == null) return InteractionResult.SUCCESS;
+        if (firstEnd(server, held) == null) {
             tell(player, Component.translatable("message.openchannel.cable_anchor_first"));
             return InteractionResult.CONSUME;
         }
@@ -136,7 +144,7 @@ public class PatchCableItem extends Item {
             setPending(held, null);
             return InteractionResult.CONSUME;
         }
-        Cabling.Plug first = pending(held);
+        Cabling.Plug first = firstEnd(level, held);
         if (first == null) {
             setPending(held, target);
             tell(player, Component.translatable("message.openchannel.cable_started", Cabling.describe(level, target)));
@@ -203,8 +211,8 @@ public class PatchCableItem extends Item {
         return dev.openchannel.config.OpenChannelConfig.patchCableBlocks();
     }
 
-    protected String hint() {
-        return "tooltip.openchannel.cable_hint";
+    protected List<String> hints() {
+        return List.of("cable_ports", "cable_ends", "cable_anchors", "cable_unplug");
     }
 
     private static void tell(Player player, Component message) {
@@ -213,8 +221,8 @@ public class PatchCableItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> lines, TooltipFlag flag) {
-        Cabling.Plug plug = pending(stack);
-        lines.add(Component.translatable(plug == null ? hint()
-                : "tooltip.openchannel.cable_pending").withStyle(net.minecraft.ChatFormatting.GRAY));
+        for (String key : pending(stack) == null ? hints() : List.of("cable_pending", "cable_anchors")) {
+            lines.add(Component.translatable("tooltip.openchannel." + key).withStyle(net.minecraft.ChatFormatting.GRAY));
+        }
     }
 }

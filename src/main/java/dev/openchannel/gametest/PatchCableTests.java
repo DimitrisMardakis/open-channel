@@ -6,6 +6,7 @@ import dev.openchannel.block.RackBlock;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.block.TestLatticeBlock;
 import dev.openchannel.item.PatchCableItem;
+import dev.openchannel.rack.modules.Diplexer;
 import dev.openchannel.rack.modules.LandlineRack;
 import dev.openchannel.rack.modules.AntennaTunerModule;
 import dev.openchannel.signal.AntennaMatch;
@@ -237,6 +238,62 @@ public final class PatchCableTests {
             check(helper, Transmitter.landlineRackOf(helper.getLevel(), tx) == null, "and parts them");
             helper.succeed();
         });
+    }
+
+    private static BlockHitResult onJack(GameTestHelper helper, int bay, ModuleBehaviour behaviour, String name,
+                                         double du, double dv) {
+        BlockPos at = helper.absolutePos(RACK);
+        Direction back = RackFace.socketSide(helper.getBlockState(RACK).getValue(RackBlock.FACING));
+        Port jack = behaviour.ports().get(portIndex(behaviour, name));
+        return new BlockHitResult(RackFace.point(at, back, jack.u() + du, 4 * bay + jack.v() + dv, 0), back, at, false);
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void aTransmitterAndADiplexerJoinWhicheverIsClickedFirst(GameTestHelper helper) {
+        for (Direction facing : Direction.Plane.HORIZONTAL) {
+            for (int txBay : new int[]{0, 2}) {
+                helper.setBlock(RACK, net.minecraft.world.level.block.Blocks.AIR);
+                helper.setBlock(RACK, ModBlocks.EQUIPMENT_RACK.get().defaultBlockState().setValue(RackBlock.FACING, facing));
+                RackBlockEntity rack = helper.getBlockEntity(RACK);
+                rack.insert(txBay, new ItemStack(ModItems.TRANSMITTER.get()));
+                rack.insert(2 - txBay, new ItemStack(ModItems.DIPLEXER.get()));
+                for (String branch : List.of("A", "B")) {
+                    for (double off : new double[]{-1, 0, 1}) {
+                        BlockHitResult rf = onJack(helper, txBay, Transmitter.behaviour(), "RF", 0, off);
+                        BlockHitResult jack = onJack(helper, 2 - txBay, Diplexer.behaviour(), branch, off, 0);
+                        for (List<BlockHitResult> order : List.of(List.of(rf, jack), List.of(jack, rf))) {
+                            Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+                            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.PATCH_CABLE.get()));
+                            order.forEach(hit -> use(player, hit));
+                            check(helper, player.getMainHandItem().isEmpty(), facing + ", " + branch + ", transmitter in bay "
+                                    + txBay + ", " + (order.getFirst() == rf ? "transmitter" : "diplexer") + " first");
+                            check(helper, Cabling.unplug(helper.getLevel(), port(helper, 2 - txBay, Diplexer.behaviour(),
+                                    branch)) == 1, "and the cable is there");
+                        }
+                    }
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void aCableStartsOverWhenItsFirstModuleIsGone(GameTestHelper helper) {
+        helper.setBlock(RACK, ModBlocks.EQUIPMENT_RACK.get());
+        RackBlockEntity rack = helper.getBlockEntity(RACK);
+        rack.insert(0, new ItemStack(ModItems.TRANSMITTER.get()));
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.PATCH_CABLE.get()));
+        use(player, onJack(helper, 0, Transmitter.behaviour(), "RF", 0, 0));
+        rack.removeAt(0);
+        rack.insert(2, new ItemStack(ModItems.TRANSMITTER.get()));
+        use(player, onJack(helper, 2, Transmitter.behaviour(), "RF", 0, 0));
+        check(helper, port(helper, 2, Transmitter.behaviour(), "RF").equals(PatchCableItem.pending(player.getMainHandItem())),
+                "the click plugs the first end in again: " + PatchCableItem.pending(player.getMainHandItem()));
+        rack.insert(0, new ItemStack(ModItems.DIPLEXER.get()));
+        use(player, onJack(helper, 0, Diplexer.behaviour(), "B", 0, 0));
+        check(helper, player.getMainHandItem().isEmpty(), "and the next one finishes the cable");
+        helper.succeed();
     }
 
     private static void use(Player player, BlockHitResult hit) {

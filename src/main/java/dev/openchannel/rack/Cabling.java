@@ -120,7 +120,7 @@ public final class Cabling {
     private static boolean diplexerFits(Resolved diplexer, Resolved other) {
         if (diplexerBranch(diplexer)) {
             return transmitterRf(other) || receiverRf(other) || tunerSide(other, AntennaTunerModule.ANTENNA)
-                    || combinerAntenna(other);
+                    || combinerAntenna(other) || duplexerAntenna(other);
         }
         return landlineRackRf(other) || tunerSide(other, AntennaTunerModule.LINE);
     }
@@ -128,7 +128,7 @@ public final class Cabling {
     private static boolean duplexerFits(Resolved duplexer, Resolved other) {
         if (jack(duplexer, Duplexer.TX)) return transmitterRf(other);
         if (jack(duplexer, Duplexer.RX)) return receiverRf(other);
-        return landlineRackRf(other) || tunerSide(other, AntennaTunerModule.LINE);
+        return landlineRackRf(other) || tunerSide(other, AntennaTunerModule.LINE) || diplexerBranch(other);
     }
 
     private static boolean combinerFits(Resolved combiner, Resolved other) {
@@ -140,8 +140,13 @@ public final class Cabling {
         return Combiner.isCombiner(end.stack()) && jack(end, Combiner.ANTENNA);
     }
 
-    private static boolean combinerOnBranch(Resolved a, Resolved b) {
-        return combinerAntenna(a) && diplexerBranch(b) || combinerAntenna(b) && diplexerBranch(a);
+    private static boolean duplexerAntenna(Resolved end) {
+        return Duplexer.isDuplexer(end.stack()) && jack(end, Duplexer.ANTENNA);
+    }
+
+    private static boolean onBranch(Resolved a, Resolved b) {
+        return (combinerAntenna(a) || duplexerAntenna(a)) && diplexerBranch(b)
+                || (combinerAntenna(b) || duplexerAntenna(b)) && diplexerBranch(a);
     }
 
     private static boolean splitterOut(Resolved end) {
@@ -168,10 +173,7 @@ public final class Cabling {
     }
 
     private static boolean joinsDiplexers(RackModuleStore store, Resolved tuner, Resolved other) {
-        if (!AntennaTunerModule.isTuner(tuner.stack()) || !sharesTower(other.stack())
-                || Combiner.isCombiner(other.stack())) {
-            return false;
-        }
+        if (!AntennaTunerModule.isTuner(tuner.stack()) || !Diplexer.isDiplexer(other.stack())) return false;
         ModuleNode.Id node = tuner.plug().node();
         Port far = AntennaTunerModule.behaviour().output(tunerSide(tuner, AntennaTunerModule.LINE)
                 ? AntennaTunerModule.ANTENNA : AntennaTunerModule.LINE);
@@ -179,7 +181,7 @@ public final class Cabling {
             if (!onPort(wire, node, far)) return false;
             ModuleNode.Id beyond = Cables.otherEnd(wire, node, far, store::behaviourOf).node();
             ItemStack stack = beyond == null ? null : store.moduleAt(beyond);
-            return stack != null && sharesTower(stack) && !Combiner.isCombiner(stack);
+            return stack != null && Diplexer.isDiplexer(stack);
         });
     }
 
@@ -218,6 +220,14 @@ public final class Cabling {
     private static UUID siteOf(ServerLevel level, BlockPos rackAt) {
         if (level.getBlockEntity(rackAt) instanceof RackBlockEntity rack && rack.siteId() != null) return rack.siteId();
         return RackModuleStore.of(level).siteOf(rackAt);
+    }
+
+    public static boolean exists(ServerLevel level, Plug plug) {
+        return switch (plug) {
+            case ModulePort port -> resolve(level, port) != null;
+            case Base base -> level.getBlockEntity(base.at()) instanceof AntennaBaseBlockEntity;
+            case Station station -> level.getBlockEntity(station.at()) instanceof StationBlockEntity;
+        };
     }
 
     private static boolean onPort(Wire wire, ModuleNode.Id node, Port port) {
@@ -267,7 +277,7 @@ public final class Cabling {
                 && !carriesSound(a)) {
             return Result.SCRAMBLER_SIDES;
         }
-        if (sharesTower(a.stack()) && sharesTower(b.stack()) && !combinerOnBranch(a, b)) return Result.TWO_DIPLEXERS;
+        if (sharesTower(a.stack()) && sharesTower(b.stack()) && !onBranch(a, b)) return Result.TWO_DIPLEXERS;
         if (Duplexer.isDuplexer(a.stack()) && !duplexerFits(a, b)) return Result.DUPLEXER_SIDES;
         if (Duplexer.isDuplexer(b.stack()) && !duplexerFits(b, a)) return Result.DUPLEXER_SIDES;
         if (Combiner.isCombiner(a.stack()) && !combinerFits(a, b)) return Result.COMBINER_SIDES;

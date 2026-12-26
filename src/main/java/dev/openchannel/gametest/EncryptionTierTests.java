@@ -135,7 +135,7 @@ public final class EncryptionTierTests {
         check(helper, ModItems.CIPHER.get().size() == ModuleSize.HALF, "cipher is half a rack");
         check(helper, ModItems.RSA.get().size() == ModuleSize.HALF, "RSA is half a rack");
         check(helper, ModItems.INTERCEPTOR.get().size() == ModuleSize.HALF, "interceptor is half a rack");
-        check(helper, ModItems.CIPHER.get().behaviour().controls().size() == 5, "cipher has five wheels");
+        check(helper, ModItems.CIPHER.get().behaviour().controls().size() == 6, "cipher has five wheels and a switch");
         check(helper, ModItems.CIPHER.get().behaviour().watts() == 60.0, "cipher draws 60 W");
         check(helper, ModItems.RSA.get().behaviour().watts() == 250.0, "RSA draws 250 W");
         check(helper, ModItems.INTERCEPTOR.get().behaviour().watts() == 50.0, "interceptor draws 50 W");

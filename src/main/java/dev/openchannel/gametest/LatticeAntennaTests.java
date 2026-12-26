@@ -3,9 +3,11 @@ package dev.openchannel.gametest;
 import dev.openchannel.OpenChannel;
 import dev.openchannel.block.AntennaBaseBlockEntity;
 import dev.openchannel.block.AntennaMast;
+import dev.openchannel.block.AntennaUpkeep;
 import dev.openchannel.block.LatticeCable;
 import dev.openchannel.block.LatticeTower;
 import dev.openchannel.block.TestLatticeBlock;
+import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.radio.AntennaStore;
 import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.signal.Antenna;
@@ -17,6 +19,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -237,6 +240,34 @@ public final class LatticeAntennaTests {
                         helper.absolutePos(ABOVE_THE_FRAME)).held(), "and nothing is standing there for nothing");
                 helper.succeed();
             });
+        });
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
+    public static void withoutTheSupportRuleTheWholeTowerCounts(GameTestHelper helper) {
+        int tall = AntennaMast.FREE_RISE + 8;
+        build(helper, ABOVE_THE_FRAME, tall, LatticeCable.HARDLINE);
+        helper.runAfterDelay(2, () -> {
+            MinecraftServer server = helper.getLevel().getServer();
+            Antenna before = standingAt(helper, ABOVE_THE_FRAME);
+            check(helper, before != null && before.mastBlocks() == AntennaMast.FREE_RISE, "the rule is on by default");
+            Antenna off;
+            LatticeTower.Measure tower;
+            OpenChannelConfig.LATTICE_NEEDS_SUPPORT.set(false);
+            try {
+                AntennaUpkeep.measureTowers(server);
+                off = standingAt(helper, ABOVE_THE_FRAME);
+                tower = LatticeTower.measure(helper.getLevel(), helper.absolutePos(ABOVE_THE_FRAME));
+            } finally {
+                OpenChannelConfig.LATTICE_NEEDS_SUPPORT.set(true);
+                AntennaUpkeep.measureTowers(server);
+            }
+            check(helper, off != null && off.mastBlocks() == tall && tower.held(),
+                    "off, a standing tower counts to the top at once: " + (off == null ? "gone" : off.mastBlocks()));
+            Antenna after = standingAt(helper, ABOVE_THE_FRAME);
+            check(helper, after != null && after.mastBlocks() == AntennaMast.FREE_RISE,
+                    "on again, only the held part counts: " + (after == null ? "gone" : after.mastBlocks()));
+            helper.succeed();
         });
     }
 

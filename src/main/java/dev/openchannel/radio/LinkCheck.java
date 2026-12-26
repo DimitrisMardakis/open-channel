@@ -170,7 +170,7 @@ public final class LinkCheck {
     }
 
     private static double lineDb(Antenna tower, Frequency frequency) {
-        return tower.grossGainDb() - tower.gainDb() + tower.branchCombinerDb(frequency) + tower.matchLossDb(frequency);
+        return tower.grossGainDb() - tower.gainDb() + tower.branchSharingDb(frequency) + tower.matchLossDb(frequency);
     }
 
     private static Culprit culprit(Relay relay, Antenna from, Antenna to, Frequency frequency, double db) {

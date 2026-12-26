@@ -40,8 +40,8 @@ public final class Interceptor {
 
     public static ModuleBehaviour behaviour() {
         ModuleBehaviour.Builder panel = ModuleBehaviour.builder()
-                .jack("Audio In", 2.5f, 2f, 0, 1)
-                .jack("Audio Out", 13.5f, 2f, 1, 0)
+                .jack("Audio", 2.5f, 2f, 0, 1)
+                .jack("Audio", 13.5f, 2f, 1, 0)
                 .strip(8f, 2.1f, lines -> lines);
         for (int i = 0; i < PROGRESS_LAMPS; i++) {
             int lamp = i;

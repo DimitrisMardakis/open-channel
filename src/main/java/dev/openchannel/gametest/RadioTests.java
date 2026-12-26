@@ -109,11 +109,11 @@ public final class RadioTests {
     public static void radioWorksFromAnyInventorySlot(GameTestHelper helper) {
         Player player = player(helper, 0);
         player.getInventory().setItem(30, radio(9835, true));
-        player.getInventory().offhand.set(0, radio(1200, true));
+        player.getInventory().offhand.set(0, radio(12000, true));
         player.getInventory().setItem(3, radio(4000, false));
 
         Set<Frequency> active = frequenciesOf(player);
-        check(helper, active.equals(Set.of(Frequency.ofHundredths(9835), Frequency.ofHundredths(1200))),
+        check(helper, active.equals(Set.of(Frequency.ofHundredths(9835), Frequency.ofHundredths(12000))),
                 "switched-on radios in inventory and offhand count, switched-off ones do not: " + active);
         helper.succeed();
     }

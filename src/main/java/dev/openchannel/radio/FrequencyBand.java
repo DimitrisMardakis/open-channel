@@ -1,14 +1,40 @@
 package dev.openchannel.radio;
 
-public record FrequencyBand(Frequency minimum, Frequency maximum) {
+import java.util.ArrayList;
+import java.util.List;
+
+public record FrequencyBand(Frequency minimum, Frequency maximum, List<Part> parts) {
+    public record Part(int lowest, int highest) {
+        int channels() {
+            return highest - lowest + 1;
+        }
+    }
+
+    public FrequencyBand(Frequency minimum, Frequency maximum) {
+        this(minimum, maximum, List.of(new Part(minimum.hundredths(), maximum.hundredths())));
+    }
+
     public FrequencyBand {
         if (minimum.compareTo(maximum) > 0) {
             throw new IllegalArgumentException("Band minimum " + minimum + " is above maximum " + maximum);
         }
     }
 
+    public FrequencyBand only(BandPlan plan) {
+        List<Part> inside = new ArrayList<>();
+        for (BandPlan.Band band : plan.bands()) {
+            int lowest = Math.max(minimum.hundredths(), band.minimum().hundredths());
+            int highest = Math.min(maximum.hundredths(), band.maximum().hundredths());
+            if (lowest <= highest) inside.add(new Part(lowest, highest));
+        }
+        return inside.isEmpty() ? this : new FrequencyBand(Frequency.ofHundredths(inside.getFirst().lowest()),
+                Frequency.ofHundredths(inside.getLast().highest()), List.copyOf(inside));
+    }
+
     public int channelCount() {
-        return maximum.hundredths() - minimum.hundredths() + 1;
+        int channels = 0;
+        for (Part part : parts) channels += part.channels();
+        return channels;
     }
 
     public int wholeDigits() {
@@ -16,18 +42,33 @@ public record FrequencyBand(Frequency minimum, Frequency maximum) {
     }
 
     public boolean contains(Frequency frequency) {
-        return frequency.compareTo(minimum) >= 0 && frequency.compareTo(maximum) <= 0;
+        return clamp(frequency).equals(frequency);
     }
 
     public Frequency clamp(Frequency frequency) {
-        if (frequency.compareTo(minimum) < 0) return minimum;
-        if (frequency.compareTo(maximum) > 0) return maximum;
-        return frequency;
+        int wanted = frequency.hundredths(), nearest = minimum.hundredths();
+        for (Part part : parts) {
+            int here = Math.clamp(wanted, part.lowest(), part.highest());
+            if (here == wanted) return frequency;
+            if (Math.abs(here - wanted) < Math.abs(nearest - wanted)) nearest = here;
+        }
+        return Frequency.ofHundredths(nearest);
     }
 
     public Frequency step(Frequency from, int steps) {
-        int index = clamp(from).hundredths() - minimum.hundredths();
-        int wrapped = Math.floorMod(index + steps, channelCount());
-        return Frequency.ofHundredths(minimum.hundredths() + wrapped);
+        int start = clamp(from).hundredths(), before = 0;
+        for (Part part : parts) {
+            if (start <= part.highest()) {
+                before += start - part.lowest();
+                break;
+            }
+            before += part.channels();
+        }
+        int left = Math.floorMod(before + steps, channelCount());
+        for (Part part : parts) {
+            if (left < part.channels()) return Frequency.ofHundredths(part.lowest() + left);
+            left -= part.channels();
+        }
+        return maximum;
     }
 }

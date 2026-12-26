@@ -4,6 +4,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import de.maxhenkel.voicechat.api.VoicechatConnection;
 import de.maxhenkel.voicechat.api.VoicechatServerApi;
+import dev.openchannel.block.AntennaUpkeep;
 import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.network.SignalFilterPayload;
 import dev.openchannel.radio.RadioNetwork;
@@ -75,12 +76,33 @@ public final class SignalCommands {
                                 playTone(context.getSource(), EntityArgument.getPlayer(context, "player"), SoundMode.AM)))
                         .then(Commands.literal("fm").executes(context ->
                                 playTone(context.getSource(), EntityArgument.getPlayer(context, "player"), SoundMode.FM))));
+        LiteralArgumentBuilder<CommandSourceStack> support = Commands.literal("support")
+                .executes(context -> {
+                    say(context.getSource(), supportText(OpenChannelConfig.LATTICE_NEEDS_SUPPORT.get()));
+                    return 1;
+                })
+                .then(Commands.literal("on").executes(context -> setSupport(context.getSource(), true)))
+                .then(Commands.literal("off").executes(context -> setSupport(context.getSource(), false)));
         event.getDispatcher().register(Commands.literal("openchannel")
                 .requires(source -> source.hasPermission(2))
                 .then(ground)
                 .then(link)
                 .then(voice)
-                .then(tone));
+                .then(tone)
+                .then(support));
+    }
+
+    private static int setSupport(CommandSourceStack source, boolean needed) {
+        OpenChannelConfig.LATTICE_NEEDS_SUPPORT.set(needed);
+        OpenChannelConfig.LATTICE_NEEDS_SUPPORT.save();
+        AntennaUpkeep.measureTowers(source.getServer());
+        source.sendSuccess(() -> Component.literal(supportText(needed)), true);
+        return 1;
+    }
+
+    private static String supportText(boolean needed) {
+        return needed ? "Towers need support above " + OpenChannelConfig.latticeFreeRise() + " blocks"
+                : "Towers don't need support";
     }
 
     private static int report(CommandSourceStack source, int x, int z) {

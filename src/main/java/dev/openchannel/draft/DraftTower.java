@@ -69,7 +69,8 @@ public record DraftTower(Antenna antenna, List<Frequency> sends, List<Frequency>
 
     private static Antenna.Branch settled(Antenna.Branch branch) {
         return branch.match() != AntennaMatch.AUTO ? branch
-                : new Antenna.Branch(AntennaMatch.HIGH_Q, branch.tuned(), branch.combined(), branch.carries());
+                : new Antenna.Branch(AntennaMatch.HIGH_Q, branch.tuned(), branch.combined(), branch.carries(),
+                        branch.duplexed());
     }
 
     @Override
@@ -176,6 +177,7 @@ public record DraftTower(Antenna antenna, List<Frequency> sends, List<Frequency>
             FREQUENCIES.encode(buffer, branch.tuned() == null ? List.of() : List.of(branch.tuned()));
             ByteBufCodecs.VAR_INT.encode(buffer, branch.combined());
             FREQUENCIES.encode(buffer, List.copyOf(branch.carries()));
+            buffer.writeBoolean(branch.duplexed());
         }
         ByteBufCodecs.VAR_INT.encode(buffer, antenna.combined());
         FREQUENCIES.encode(buffer, tower.sends);
@@ -209,7 +211,7 @@ public record DraftTower(Antenna antenna, List<Frequency> sends, List<Frequency>
             List<Frequency> tuned = FREQUENCIES.decode(buffer);
             int combined = ByteBufCodecs.VAR_INT.decode(buffer);
             branches.add(new Antenna.Branch(own, tuned.isEmpty() ? null : tuned.getFirst(), combined,
-                    Set.copyOf(FREQUENCIES.decode(buffer))));
+                    Set.copyOf(FREQUENCIES.decode(buffer)), buffer.readBoolean()));
         }
         int combined = ByteBufCodecs.VAR_INT.decode(buffer);
         Antenna antenna = new Antenna(id, dimension, name, AntennaRole.NOTHING, foot, tip, mastBlocks, Set.of(), Set.of(),

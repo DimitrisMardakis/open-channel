@@ -121,7 +121,8 @@ public final class AntennaStore extends SavedData {
                 CompoundTag branch = (CompoundTag) saved;
                 branches.add(new Antenna.Branch(AntennaMatch.byId(branch.getString(TAG_MATCH)),
                         branch.contains(TAG_TUNED) ? Frequency.ofHundredths(Math.max(0, branch.getInt(TAG_TUNED))) : null,
-                        branch.getInt(TAG_COMBINED), Set.copyOf(frequenciesIn(branch, TAG_BANDS))));
+                        branch.getInt(TAG_COMBINED), Set.copyOf(frequenciesIn(branch, TAG_BANDS)),
+                        branch.getBoolean(TAG_DUPLEXER)));
             }
             if (branches.size() == 2) store.branchesAt.put(at, List.copyOf(branches));
             if (one.getInt(TAG_COMBINED) > 0) store.combinedAt.put(at, one.getInt(TAG_COMBINED));
@@ -176,6 +177,7 @@ public final class AntennaStore extends SavedData {
                 saved.putString(TAG_MATCH, branch.match().id());
                 if (branch.tuned() != null) saved.putInt(TAG_TUNED, branch.tuned().hundredths());
                 if (branch.combined() > 0) saved.putInt(TAG_COMBINED, branch.combined());
+                if (branch.duplexed()) saved.putBoolean(TAG_DUPLEXER, true);
                 if (!branch.carries().isEmpty()) {
                     saved.putIntArray(TAG_BANDS, branch.carries().stream().mapToInt(Frequency::hundredths).sorted().toArray());
                 }

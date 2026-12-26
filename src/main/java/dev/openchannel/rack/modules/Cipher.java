@@ -35,12 +35,13 @@ public final class Cipher {
 
     public static ModuleBehaviour behaviour() {
         ModuleBehaviour.Builder panel = ModuleBehaviour.builder();
-        panel.jack("Audio In", 2.5f, 2f, 0, 1);
-        panel.jack("Audio Out", 13.5f, 2f, 1, 0);
+        panel.jack("Audio", 2.5f, 2f, 0, 1);
+        panel.jack("Audio", 13.5f, 2f, 1, 0);
         for (int wheel = 0; wheel < ScrambleCode.CIPHER_WHEELS; wheel++) {
             panel.wheel("Letter " + (wheel + 1), FIRST_WHEEL + wheel * WHEEL_SPACING, 3.5f, new Wheel(wheel));
         }
-        return panel.lamp("Code", 13.55f, 3.5f, (stack, status) -> (status & Scrambler.GOOD) != 0
+        return panel.toggle("Relay", 13.55f, 4.05f, Scrambler.RELAY_SWITCH)
+                .lamp("Code", 13.55f, 2.17f, (stack, status) -> (status & Scrambler.GOOD) != 0
                         ? Lamp.Color.GREEN : (status & Scrambler.WRONG) != 0 ? Lamp.Color.RED : null)
                 .surplus()
                 .status(Scrambler::statusOf)

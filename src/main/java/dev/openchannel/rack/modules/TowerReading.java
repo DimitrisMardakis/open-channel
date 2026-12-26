@@ -30,7 +30,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 public record TowerReading(@Nullable BlockPos bound, @Nullable AntennaStore.Snapshot tower, AntennaRole role,
-                           int combined, List<Integer> branchCombined, TowerClash clash, FmDipole dipole,
+                           int combined, List<Antenna.Branch> branches, TowerClash clash, FmDipole dipole,
                            boolean onSite, boolean leftOff, boolean powered) {
     public static final int PAGES = 2;
     private static final int MOST_AIMS = 4;
@@ -48,7 +48,7 @@ public record TowerReading(@Nullable BlockPos bound, @Nullable AntennaStore.Snap
         UUID site = racks.siteOf(id.rack());
         boolean onSite = tower.cabled() != null && tower.cabled().siteId().equals(site);
         return new TowerReading(bound, tower, racks.roles().getOrDefault(bound, AntennaRole.NOTHING),
-                store.combinedAt(bound), store.branchesAt(bound).stream().map(Antenna.Branch::combined).toList(),
+                store.combinedAt(bound), store.branchesAt(bound),
                 racks.clashes().getOrDefault(bound, TowerClash.NONE), dipoleOf(level, id, tower), onSite,
                 onSite && store.leftOffSite(level, bound), store.powered(bound));
     }
@@ -128,21 +128,37 @@ public record TowerReading(@Nullable BlockPos bound, @Nullable AntennaStore.Snap
 
     private Component roleLine() {
         Component doing = Component.translatable(role.translationKey());
-        if (branchCombined.size() == 2 && branchCombined.getFirst() + branchCombined.getLast() > 0) {
-            return branchLine(doing, branchCombined.getFirst(), branchCombined.getLast());
+        if (branches.stream().anyMatch(branch -> branch.combined() > 0 || branch.duplexed())) {
+            return branchLine(doing, branches.getFirst(), branches.getLast());
         }
         if (combined == 0) return doing;
         return Component.translatable(KEY + (combined == 1 ? "combiner_one" : "combiner"), doing, Integer.toString(combined),
                 lost(combined));
     }
 
-    private static Component branchLine(Component doing, int a, int b) {
+    public List<Integer> branchCombined() {
+        return branches.stream().map(Antenna.Branch::combined).toList();
+    }
+
+    private static Component branchLine(Component doing, Antenna.Branch first, Antenna.Branch last) {
+        if (first.duplexed() || last.duplexed()) {
+            String a = decibels(first.sharingLossDb()), b = decibels(last.sharingLossDb());
+            if (first.duplexed() && last.duplexed()) return Component.translatable(KEY + "duplexer_branches", doing, a);
+            if (first.combined() + last.combined() > 0) return Component.translatable(KEY + "shared_branches", doing, a, b);
+            return Component.translatable(KEY + "duplexer_branch", doing, first.duplexed() ? "A" : "B",
+                    first.duplexed() ? a : b);
+        }
+        int a = first.combined(), b = last.combined();
         if (a > 0 && b > 0) {
             return Component.translatable(KEY + "combiner_branches", doing, lost(a), lost(b));
         }
         int inputs = Math.max(a, b);
         return Component.translatable(KEY + (inputs == 1 ? "combiner_branch_one" : "combiner_branch"), doing,
                 a > 0 ? "A" : "B", Integer.toString(inputs), lost(inputs));
+    }
+
+    private static String decibels(double db) {
+        return db == Math.rint(db) ? Long.toString(Math.round(db)) : Double.toString(db);
     }
 
     private static String lost(int inputs) {

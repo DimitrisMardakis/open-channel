@@ -38,6 +38,7 @@ import dev.openchannel.radio.RadioNetwork.Snapshot;
 import dev.openchannel.radio.RadioTarget;
 import dev.openchannel.radio.ScrambleCode;
 import dev.openchannel.radio.ScrambleSeal;
+import dev.openchannel.radio.ScrambleStep;
 import dev.openchannel.registry.ModBlocks;
 import dev.openchannel.registry.ModDataComponents;
 import dev.openchannel.registry.ModItems;
@@ -102,6 +103,11 @@ public final class ScramblerTests {
 
     private static Cabling.ModulePort port(GameTestHelper helper, BlockPos rack, int bay, String name) {
         return Checks.port(helper, rack, bay, name);
+    }
+
+    private static Cabling.ModulePort side(GameTestHelper helper, BlockPos rack, int bay, int side) {
+        Cabling.ModulePort first = port(helper, rack, bay, "Audio");
+        return new Cabling.ModulePort(first.node(), first.port() + side);
     }
 
     private static RadioDevice radio(UUID holder, double x, Frequency frequency, ScrambleCode code) {
@@ -292,6 +298,94 @@ public final class ScramblerTests {
     }
 
     @GameTest(template = "empty")
+    public static void aRelayLocksWhatComesIn(GameTestHelper helper) {
+        ScrambleStep open = ScrambleStep.open(OURS), lock = ScrambleStep.lock(OURS), other = ScrambleStep.lock(THEIRS);
+        ScrambleCode none = ScrambleCode.NONE, both = ScrambleCode.chained(List.of(OURS, THEIRS));
+        check(helper, ScrambleStep.through(List.of(open), none).isNone(), "OPEN never adds a code");
+        check(helper, ScrambleStep.through(List.of(lock), none).equals(OURS), "LOCK does");
+        for (ScrambleCode in : List.of(none, OURS)) {
+            check(helper, ScrambleStep.through(List.of(open, lock), in).equals(OURS), "OPEN and LOCK leave one code: " + in);
+            check(helper, ScrambleStep.through(List.of(open, other), in).equals(THEIRS), "or change it: " + in);
+        }
+        check(helper, ScrambleStep.through(List.of(lock), OURS).chain().size() == 2, "only LOCK locks a second time");
+        check(helper, ScrambleStep.through(List.of(other), OURS).equals(both)
+                && ScrambleStep.through(List.of(open, ScrambleStep.open(THEIRS)), both).isNone()
+                && ScrambleStep.through(List.of(ScrambleStep.open(THEIRS), open), both).equals(both)
+                && ScrambleStep.through(List.of(open), both).equals(both), "and only both, in that order, open it");
+        ScrambleCode longest = none;
+        for (int i = 0; i < ScrambleCode.MOST_CHAINED + 5; i++) longest = OURS.lock(longest);
+        check(helper, longest.chain().size() == ScrambleCode.MOST_CHAINED, "a chain stops growing: " + longest.chain().size());
+        check(helper, Scrambler.locking(none) == (Lamp.WORKING | Scrambler.GOOD)
+                && Scrambler.locking(OURS) == (Lamp.WORKING | Scrambler.WRONG), "red if it was locked already");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void lockedRelaysHandOnOneCode(GameTestHelper helper) {
+        Frequency last = Frequency.ofHundredths(10_400);
+        Antenna ear = mast(0, AntennaRole.RECEIVES), mouth = mast(1_500, AntennaRole.TRANSMITS);
+        Antenna nextEar = mast(1_540, AntennaRole.RECEIVES), nextMouth = mast(3_000, AntennaRole.TRANSMITS);
+        UUID talker = UUID.randomUUID(), near = UUID.randomUUID(), far = UUID.randomUUID(), none = UUID.randomUUID();
+        for (ScrambleCode spoken : List.of(ScrambleCode.NONE, OURS)) {
+            List<RadioDevice> radios = List.of(radio(talker, -40, A, spoken), radio(near, 1_545, B, OURS),
+                    radio(far, 3_040, last, THEIRS), radio(none, 3_041, last, ScrambleCode.NONE));
+            SiteCircuits.Translator first = relay(ear, mouth, A, B, 0,
+                    List.of(ScrambleStep.open(OURS), ScrambleStep.lock(OURS)));
+            SiteCircuits.Translator second = relay(nextEar, nextMouth, B, last, 10,
+                    List.of(ScrambleStep.open(OURS), ScrambleStep.lock(THEIRS)));
+            Relay relay = new Relay(List.of(ear, mouth, nextEar, nextMouth), Level.OVERWORLD, MODEL, PathLosses.NONE,
+                    Relay.Settings.DEFAULTS).withCircuits(new SiteCircuits(Map.of(), Map.of(), List.of(first, second)));
+            Snapshot snapshot = Snapshot.of(radios, List.of(), MODEL).withRelays(Map.of(Level.OVERWORLD, relay));
+            Map<UUID, List<byte[]>> sent = sent(talker, AudioRouting.plan(snapshot, talker, 48), VOICE, GARBLE);
+            hears(helper, sent, near, VOICE, "the code of the first relay, spoken " + spoken);
+            hears(helper, sent, far, VOICE, "the code of the second relay, spoken " + spoken);
+            hears(helper, sent, none, GARBLE, "no code, spoken " + spoken);
+        }
+        helper.succeed();
+    }
+
+    private static SiteCircuits.Translator relay(Antenna ear, Antenna mouth, Frequency hears, Frequency sends, int at,
+                                                 List<ScrambleStep> steps) {
+        BlockPos rack = new BlockPos(at, 0, 0);
+        return new SiteCircuits.Translator(mouth.cabled().siteId(), new ModuleNode.Id(rack, 2), hears, ear.id(),
+                new ModuleNode.Id(rack, 0), sends, mouth.id(), 1f, List.of(), steps, List.of());
+    }
+
+    @GameTest(template = "empty")
+    public static void allThreeLockWithTheirSwitch(GameTestHelper helper) {
+        BlockPos at = new BlockPos(1, 2, 2);
+        helper.setBlock(at, ModBlocks.EQUIPMENT_RACK.get().defaultBlockState().setValue(RackBlock.FACING, Direction.NORTH));
+        RackBlockEntity rack = (RackBlockEntity) helper.getBlockEntity(at);
+        rack.insert(0, new ItemStack(ModItems.CIPHER.get()));
+        rack.insert(2, new ItemStack(ModItems.SCRAMBLER.get()));
+        ScrambleCode cipher = ScrambleCode.cipher(77), rsa = ScrambleCode.rsa(UUID.randomUUID());
+        dev.openchannel.rack.modules.Cipher.setCode(rack, 0, cipher);
+        Scrambler.setCode(rack, 2, OURS);
+        flips(helper, rack, 0, cipher);
+        flips(helper, rack, 2, OURS);
+        rack.removeAt(0);
+        rack.insert(0, new ItemStack(ModItems.RSA.get()));
+        dev.openchannel.rack.modules.Rsa.setKey(rack, 0, rsa);
+        flips(helper, rack, 0, rsa);
+        helper.succeed();
+    }
+
+    private static void flips(GameTestHelper helper, RackBlockEntity rack, int bay, ScrambleCode code) {
+        var controls = ((dev.openchannel.rack.RackModuleItem) rack.moduleAt(bay).getItem()).behaviour().controls();
+        int relay = 0;
+        while (!controls.get(relay).name().equals("Relay")) relay++;
+        Controls.Place place = new Controls.Place(rack.getBlockPos(), bay, relay);
+        for (boolean locks : new boolean[]{false, true, false}) {
+            check(helper, Scrambler.stepsOf(helper.getLevel(), List.of(rack.moduleAt(bay)))
+                    .equals(List.of(new ScrambleStep(code, locks))), rack.moduleAt(bay) + " in the line, locks " + locks);
+            check(helper, Controls.describe(rack.moduleAt(bay), controls.get(relay)).getString()
+                    .equals("Relay: " + (locks ? "ENCRYPT" : "DECRYPT")), "the switch says it");
+            check(helper, Controls.use(helper.getLevel(), place, 1, null), "it can be flipped");
+        }
+        Controls.use(helper.getLevel(), place, 1, null);
+    }
+
+    @GameTest(template = "empty")
     public static void onlyTheScramblerUsesTheRealVoice(GameTestHelper helper) {
         int[] opened = {0, 0};
         short[] sound = new short[Garble.FRAME];
@@ -398,8 +492,8 @@ public final class ScramblerTests {
             ModuleRadio.stateOf(lower, 0).setFrequency(A);
             ModuleRadio.stateOf(upper, 0).setFrequency(B);
             cable(helper, port(helper, NEAR_LINE, 0, "RF"), port(helper, LOWER, 0, "RF"), "tower to receiver");
-            cable(helper, port(helper, LOWER, 0, "Audio"), port(helper, TOP, 0, "Audio In"), "receiver to interceptor");
-            cable(helper, port(helper, TOP, 0, "Audio Out"), port(helper, UPPER, 0, "Audio"), "interceptor to transmitter");
+            cable(helper, port(helper, LOWER, 0, "Audio"), side(helper, TOP, 0, 0), "receiver to interceptor");
+            cable(helper, side(helper, TOP, 0, 1), port(helper, UPPER, 0, "Audio"), "interceptor to transmitter");
             cable(helper, port(helper, UPPER, 0, "RF"), port(helper, FAR_LINE, 0, "RF"), "transmitter to tower");
             ModuleNode.Id id = new ModuleNode.Id(helper.absolutePos(TOP), 0);
             RackModuleStore store = RackModuleStore.of(helper.getLevel());
@@ -500,9 +594,9 @@ public final class ScramblerTests {
             studio.apply("Jazz", A, "jazz.mp3", true);
             turn(helper, UPPER, 0, "1234");
             lamp(helper, UPPER, 0, null, "nothing plugged in");
-            cable(helper, new Cabling.Station(helper.absolutePos(STUDIO)), port(helper, UPPER, 0, "Audio Out"),
+            cable(helper, new Cabling.Station(helper.absolutePos(STUDIO)), side(helper, UPPER, 0, 1),
                     "the station into either jack");
-            cable(helper, port(helper, UPPER, 0, "Audio In"), port(helper, LOWER, 0, "Audio"), "on to the transmitter");
+            cable(helper, side(helper, UPPER, 0, 0), port(helper, LOWER, 0, "Audio"), "on to the transmitter");
             cable(helper, port(helper, LOWER, 0, "RF"), port(helper, NEAR_LINE, 0, "RF"), "and the tower");
             lamp(helper, UPPER, 0, Lamp.Color.GREEN, "scrambling");
             check(helper, garbledOnAir(helper, studio, ScrambleCode.NONE), "no code: garble");
@@ -520,9 +614,9 @@ public final class ScramblerTests {
             lamp(helper, UPPER, 0, null, "0000 is off");
             check(helper, !garbledOnAir(helper, studio, ScrambleCode.NONE), "and everybody hears the station");
 
-            Cabling.unplug(helper.getLevel(), port(helper, UPPER, 0, "Audio In"));
-            cable(helper, port(helper, UPPER, 0, "Audio In"), port(helper, UPPER, 1, "Audio In"), "a second one in the line");
-            cable(helper, port(helper, UPPER, 1, "Audio Out"), port(helper, LOWER, 0, "Audio"), "before the transmitter");
+            Cabling.unplug(helper.getLevel(), side(helper, UPPER, 0, 0));
+            cable(helper, side(helper, UPPER, 0, 0), side(helper, UPPER, 1, 0), "a second one in the line");
+            cable(helper, side(helper, UPPER, 1, 1), port(helper, LOWER, 0, "Audio"), "before the transmitter");
             turn(helper, UPPER, 0, "1234");
             turn(helper, UPPER, 1, "0987");
             lamp(helper, UPPER, 0, Lamp.Color.GREEN, "the first");
@@ -552,18 +646,24 @@ public final class ScramblerTests {
             ModuleRadio.stateOf(upper, 0).setFrequency(B);
             turn(helper, TOP, 0, "1234");
             cable(helper, port(helper, NEAR_LINE, 0, "RF"), port(helper, LOWER, 0, "RF"), "tower to receiver");
-            cable(helper, port(helper, LOWER, 0, "Audio"), port(helper, TOP, 0, "Audio In"), "receiver to scrambler");
+            cable(helper, port(helper, LOWER, 0, "Audio"), side(helper, TOP, 0, 0), "receiver to scrambler");
             ModuleNode.Id scrambler = new ModuleNode.Id(helper.absolutePos(TOP), 0);
             RackModuleStore.SoundLine line = RackModuleStore.of(helper.getLevel()).soundInto(scrambler);
             check(helper, line != null && new ModuleNode.Id(helper.absolutePos(LOWER), 0).equals(line.receiver())
                     && line.before().isEmpty(), "its sound comes from the receiver: " + line);
-            cable(helper, port(helper, TOP, 0, "Audio Out"), port(helper, UPPER, 0, "Audio"), "scrambler to transmitter");
+            cable(helper, side(helper, TOP, 0, 1), port(helper, UPPER, 0, "Audio"), "scrambler to transmitter");
             cable(helper, port(helper, UPPER, 0, "RF"), port(helper, FAR_LINE, 0, "RF"), "transmitter to tower");
             List<SiteCircuits.Translator> found = RebroadcastTests.translatorsHere(helper);
             check(helper, found.size() == 1 && found.getFirst().unlocks().equals(List.of(OURS))
                     && found.getFirst().audio().isEmpty(), "the repeater carries the code to try: " + found);
             check(helper, RebroadcastTests.repeats(helper), "a voice that isn't scrambled still gets through");
             lamp(helper, TOP, 0, null, "nobody is talking");
+            Cabling.unplug(helper.getLevel(), side(helper, TOP, 0, 0));
+            Cabling.unplug(helper.getLevel(), side(helper, TOP, 0, 1));
+            check(helper, RebroadcastTests.translatorsHere(helper).isEmpty(), "both cables are out");
+            cable(helper, port(helper, LOWER, 0, "Audio"), side(helper, TOP, 0, 1), "receiver into the other socket");
+            cable(helper, side(helper, TOP, 0, 0), port(helper, UPPER, 0, "Audio"), "and out of the first");
+            check(helper, RebroadcastTests.translatorsHere(helper).equals(found), "it works the same the other way round");
             check(helper, Scrambler.receiving(OURS, OURS) == (Lamp.WORKING | Scrambler.GOOD)
                     && Scrambler.receiving(OURS, THEIRS) == (Lamp.WORKING | Scrambler.WRONG)
                     && Scrambler.receiving(OURS, ScrambleCode.NONE) == Lamp.WORKING,
@@ -586,7 +686,7 @@ public final class ScramblerTests {
         top.insert(2, new ItemStack(ModItems.FULL_BLOCK_RACK.get()));
         RebroadcastTests.nearLine(helper);
         helper.runAfterDelay(10, () -> {
-            Cabling.ModulePort ours = port(helper, UPPER, 0, "Audio In");
+            Cabling.ModulePort ours = side(helper, UPPER, 0, 0);
             List<Cabling.ModulePort> wrong = List.of(port(helper, LOWER, 0, "RF"), port(helper, LOWER, 2, "RF"),
                     port(helper, NEAR_LINE, 0, "RF"), port(helper, UPPER, 2, "Line"), port(helper, UPPER, 2, "Antenna"),
                     port(helper, TOP, 0, "A"), port(helper, TOP, 0, "Common"));

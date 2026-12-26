@@ -143,21 +143,29 @@ public final class DuplexerTests {
                 refuses(helper, duplexer(helper, jack), tuner(helper, 0, "Line"), sides, jack + " takes no tuner's Line");
             }
             refuses(helper, duplexer(helper, "Antenna"), tuner(helper, 0, "Antenna"), sides, "a tuner goes Line first");
-            for (String branch : List.of("A", "B", "Common")) {
-                refuses(helper, duplexer(helper, "Antenna"), port(helper, SPARE, 0, diplexer, branch), two,
-                        "a duplexer doesn't go on a diplexer's " + branch);
+            refuses(helper, duplexer(helper, "Antenna"), port(helper, SPARE, 0, diplexer, "Common"), two,
+                    "a duplexer doesn't go on a diplexer's Common");
+            for (String jack : List.of("TX", "RX")) {
+                for (String other : List.of("A", "B", "Common")) {
+                    refuses(helper, duplexer(helper, jack), port(helper, SPARE, 0, diplexer, other), two,
+                            "a diplexer's " + other + " doesn't go into " + jack);
+                }
+            }
+            for (String branch : List.of("A", "B")) {
+                cable(helper, duplexer(helper, "Antenna"), port(helper, SPARE, 0, diplexer, branch), "a duplexer on " + branch);
+                check(helper, Cabling.unplug(helper.getLevel(), duplexer(helper, "Antenna")) == 1, "and off again");
             }
             refuses(helper, duplexer(helper, "Antenna"), port(helper, secondAt, 0, Duplexer.behaviour(), "TX"), two,
                     "nor on another duplexer");
 
             cable(helper, tuner(helper, 0, "Antenna"), port(helper, SPARE, 0, diplexer, "A"), "a tuner on a branch");
-            refuses(helper, duplexer(helper, "Antenna"), tuner(helper, 0, "Line"), two,
-                    "a duplexer doesn't go behind a branch tuner");
+            refuses(helper, port(helper, SPARE, 0, diplexer, "Common"), tuner(helper, 0, "Line"), two,
+                    "a diplexer doesn't go behind its own branch tuner");
+            cable(helper, duplexer(helper, "Antenna"), tuner(helper, 0, "Line"), "a duplexer behind a branch tuner");
             check(helper, Cabling.unplug(helper.getLevel(), tuner(helper, 0, "Antenna")) == 1, "the tuner comes off");
-            cable(helper, duplexer(helper, "Antenna"), tuner(helper, 0, "Line"), "a tuner on the duplexer");
-            refuses(helper, tuner(helper, 0, "Antenna"), port(helper, SPARE, 0, diplexer, "A"), two,
-                    "and that tuner doesn't go on a branch either");
-            cable(helper, tuner(helper, 0, "Antenna"), landlineRack(helper), "only to the landline rack");
+            cable(helper, tuner(helper, 0, "Antenna"), port(helper, SPARE, 0, diplexer, "A"), "and on, duplexer first");
+            check(helper, Cabling.unplug(helper.getLevel(), tuner(helper, 0, "Antenna")) == 1, "off once more");
+            cable(helper, tuner(helper, 0, "Antenna"), landlineRack(helper), "or to the landline rack");
             helper.succeed();
         });
     }

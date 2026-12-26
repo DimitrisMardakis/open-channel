@@ -46,6 +46,7 @@ public final class RsaKeyCardItem extends Item {
         UUID key = keyOf(stack);
         tooltip.add(Component.translatable(key == null
                 ? "tooltip.openchannel.rsa_key_none" : "tooltip.openchannel.rsa_key",
-                key == null ? "" : key.toString().replace("-", "").toUpperCase(java.util.Locale.ROOT)));
+                key == null ? "" : key.toString().replace("-", "").substring(0, 8).toUpperCase(java.util.Locale.ROOT))
+                .withStyle(net.minecraft.ChatFormatting.GRAY));
     }
 }

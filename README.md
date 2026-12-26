@@ -20,10 +20,7 @@ While you talk, the radio also picks up players and placed radios close to you. 
 There is also a radio block that plays its frequency to everybody nearby, handy for a base or a shop.
 
 ## Build towers to reach further
-Stack a lattice tower, run cable down it and connect it to a rack. The modules you plug in decide what the tower does:
-- **Transmitter:** sends, for example your own station.
-- **Receiver:** listens.
-- **Receiver cabled into a transmitter:** repeats. A row of repeaters carries a voice across the map.
+Stack a lattice tower, run cable down it and connect it to a rack. The modules you plug in decide what the tower does. A transmitter sends, for example your own station, and a receiver listens. Cable a receiver into a transmitter and the tower repeats. A row of repeaters carries a voice across the map.
 
 More modules let one tower send and listen at the same time, or carry several stations at once.
 
@@ -37,26 +34,23 @@ More modules let one tower send and listen at the same time, or carry several st
 - Send on up to 4 frequencies at once, for example on FM and AM.
 
 ## Choose between AM and FM
-- **FM** sounds full and clear, but travels in straight lines. Hills and the curve of the world stop it.
-- **AM** sounds narrow and crackly, but follows the ground and can be heard thousands of blocks away. The height of the tower has to fit the frequency, and handhelds can practically only listen.
+FM sounds full and clear, but travels in straight lines. Hills and the curve of the world stop it.
+
+AM sounds narrow and crackly, but follows the ground and can be heard thousands of blocks away. The height of the tower has to fit the frequency, and handhelds can practically only listen.
 
 There are aviation and marine bands too.
 
 ## Keep it private, or listen in
-Anybody on your frequency can hear you, unless you use a code:
-- **Scrambler:** four digits, quick to set up and quick to break.
-- **Cipher:** five letters, takes hours to break.
-- **RSA:** uses a key card and can't be broken.
+Anybody on your frequency can hear you, unless you use a code. The Scrambler has four digits and is quick to set up, but also quick to break. The Cipher has five letters and takes hours to break. RSA uses a key card and can't be broken.
 
 An **Interceptor** breaks Scrambler and Cipher codes, so change yours now and then.
 
 ## Signals follow the world
-- **Terrain:** hills and mountains weaken signals or block them.
-- **Buildings:** glass, wood, stone, water and metal each block a different amount. A closed box of iron blocks is a Faraday cage.
-- **Reflections:** signals bounce off the ground and buildings and reach places a straight line can't.
-- **Static:** a weak signal hisses, crackles and breaks up instead of just cutting out.
-- **Doppler:** the sound shifts in pitch when a radio moves fast.
-- **Lightning:** a strike can take down your whole tower, so put a surge protector on it.
+Hills and mountains weaken signals or block them. Glass, wood, stone, water and metal each block a different amount, and a closed box of iron blocks is a Faraday cage. Signals also bounce off the ground and buildings and reach places a straight line can't.
+
+A weak signal hisses, crackles and breaks up instead of just cutting out. The sound shifts in pitch when a radio moves fast.
+
+Lightning can take down your whole tower, so put a surge protector on it.
 
 ## Hands-on equipment
 Radios, racks and stations have real knobs, buttons, lamps and meters that you use right on the block. You plug in the cables yourself, and can hang them over anchors and colour-code them using carpets.
@@ -70,9 +64,9 @@ Only the parts of the network that changed are worked out again, and expensive c
 ---
 
 ## Planned
-- **Bigger AM antennas**, with ground radials and several towers dictating shape and where the signal goes.
-- **In-game guide**, showcasing each block's function and featuring ready-made examples for everyday use.
-- **Alternative models and textures** to fit a variety of different builds and settings.
+- Bigger AM antennas, with ground radials and several towers dictating shape and where the signal goes.
+- In-game guide, showcasing each block's function and featuring ready-made examples for everyday use.
+- Alternative models and textures to fit a variety of different builds and settings.
 
 ---
 

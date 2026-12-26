@@ -26,8 +26,8 @@ public final class ModuleRadio {
 
     public static Frequency frequencyOf(ItemStack stack) {
         Frequency set = stack.get(ModDataComponents.FREQUENCY.get());
-        Frequency lowest = OpenChannelConfig.bandOrDefault().minimum();
-        return set == null || set.compareTo(lowest) < 0 ? lowest : set;
+        FrequencyBand band = OpenChannelConfig.bandOrDefault();
+        return set == null ? band.minimum() : band.clamp(set);
     }
 
     public static boolean isOn(ItemStack stack) {

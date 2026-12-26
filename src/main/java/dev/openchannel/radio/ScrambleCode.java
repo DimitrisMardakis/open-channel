@@ -130,6 +130,14 @@ public record ScrambleCode(int value, int tier, @Nullable UUID key, List<Scrambl
         return opens(sound) ? NONE : sound;
     }
 
+    public ScrambleCode lock(ScrambleCode sound) {
+        if (isNone()) return sound;
+        if (sound.isNone()) return this;
+        List<ScrambleCode> codes = new ArrayList<>(sound.isChain() ? sound.chain() : List.of(sound));
+        codes.addAll(isChain() ? chain : List.of(this));
+        return codes.size() > MOST_CHAINED ? sound : chained(codes);
+    }
+
     public ScrambleCode pass(ScrambleCode sound) {
         return sound.isNone() ? this : unlock(sound);
     }

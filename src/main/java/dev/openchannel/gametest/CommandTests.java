@@ -24,6 +24,9 @@ public final class CommandTests {
         CommandNode<CommandSourceStack> tone = root == null ? null : root.getChild("tone");
         CommandNode<CommandSourceStack> tonePlayer = tone == null ? null : tone.getChild("player");
         check(helper, root != null, "openchannel command is registered");
+        CommandNode<CommandSourceStack> support = root == null ? null : root.getChild("support");
+        check(helper, support != null && support.getChild("on") != null && support.getChild("off") != null,
+                "support can be turned on and off");
         check(helper, voice != null, "voice command is registered");
         check(helper, voice != null && voice.getChild("player") != null, "voice takes a player");
         check(helper, tone != null, "tone command is registered");

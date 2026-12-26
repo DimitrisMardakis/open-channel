@@ -89,7 +89,7 @@ public final class Repeaters {
             List<AudioStep> audio = new ArrayList<>(offer.audio());
             audio.addAll(repeater.audio());
             Carry<S> carry = new Carry<>(offer.source(), repeater, offer.heard(), offer.pitch() * repeater.pitch(),
-                    audio, ScrambleCode.unlockAll(repeater.unlocks(), offer.code()), offer.before());
+                    audio, ScrambleStep.through(repeater.steps(), offer.code()), offer.before());
             out.add(carry);
             List<Relay.Ear> next = relay.earsOn(repeater.sends());
             if (next.isEmpty()) continue;

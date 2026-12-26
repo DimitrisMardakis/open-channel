@@ -6,7 +6,6 @@ import dev.openchannel.item.HandheldRadioItem;
 import dev.openchannel.rack.Control;
 import dev.openchannel.rack.Controls;
 import dev.openchannel.radio.CommandRateLimiter;
-import dev.openchannel.radio.BandPlan;
 import dev.openchannel.radio.Frequency;
 import dev.openchannel.radio.FrequencyBand;
 import dev.openchannel.radio.HandheldFront;
@@ -54,7 +53,7 @@ public final class RadioPayloads {
                 player.displayClientMessage(Component.translatable("message.openchannel.tuned",
                         HandheldRadioItem.shown(RadioCommands.findCarried(player, payload.target().radioId()))).withStyle(ChatFormatting.AQUA), true);
             } else {
-                report(player, result, band);
+                report(player, result);
             }
         }
     }
@@ -73,7 +72,7 @@ public final class RadioPayloads {
             Player player = context.player();
             if (!allowed(player)) return;
             FrequencyBand band = OpenChannelConfig.band();
-            report(player, RadioCommands.step(player, payload.target(), payload.steps(), band), band);
+            report(player, RadioCommands.step(player, payload.target(), payload.steps(), band));
         }
     }
 
@@ -103,7 +102,7 @@ public final class RadioPayloads {
                         .orElse(Component.translatable("message.openchannel.preset_cleared", payload.slot() + 1))
                         .withStyle(ChatFormatting.AQUA), true);
             } else {
-                report(player, result, band);
+                report(player, result);
             }
         }
     }
@@ -120,7 +119,7 @@ public final class RadioPayloads {
             Player player = context.player();
             if (!allowed(player)) return;
             FrequencyBand band = OpenChannelConfig.band();
-            report(player, RadioCommands.nextPreset(player, payload.target(), band), band);
+            report(player, RadioCommands.nextPreset(player, payload.target(), band));
         }
     }
 
@@ -143,7 +142,7 @@ public final class RadioPayloads {
                         ? Component.translatable("message.openchannel.radio_on_plain").withStyle(ChatFormatting.GREEN)
                         : Component.translatable("message.openchannel.radio_off").withStyle(ChatFormatting.GRAY), true);
             } else {
-                report(player, result, OpenChannelConfig.band());
+                report(player, result);
             }
         }
     }
@@ -182,7 +181,7 @@ public final class RadioPayloads {
         static void handle(SetCode payload, IPayloadContext context) {
             Player player = context.player();
             if (!allowed(player)) return;
-            report(player, RadioCommands.setCode(player, payload.target(), payload.code()), OpenChannelConfig.band());
+            report(player, RadioCommands.setCode(player, payload.target(), payload.code()));
         }
     }
 
@@ -234,7 +233,7 @@ public final class RadioPayloads {
                 RadioCommands.codeOf(player, payload.target()).ifPresent(code ->
                         context.reply(new ShowCode(payload.target().radioId(), code)));
             } else {
-                report(player, result, OpenChannelConfig.band());
+                report(player, result);
             }
         }
     }
@@ -243,10 +242,9 @@ public final class RadioPayloads {
         return RATE_LIMITER.tryAcquire(player.getUUID(), player.level().getGameTime());
     }
 
-    private static void report(Player player, Result result, FrequencyBand band) {
+    private static void report(Player player, Result result) {
         Component message = switch (result) {
-            case OUT_OF_BAND -> Component.translatable("message.openchannel.out_of_band",
-                    BandPlan.DEFAULT.format(band.minimum()), BandPlan.DEFAULT.format(band.maximum()));
+            case OUT_OF_BAND -> Component.translatable("message.openchannel.out_of_band");
             case NO_PRESETS -> Component.translatable("message.openchannel.no_presets");
             case INVALID -> Component.translatable("message.openchannel.invalid");
             case NO_RSA_KEY -> Component.translatable("message.openchannel.no_rsa_key");

@@ -77,7 +77,8 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
         }
     }
 
-    public record Branch(AntennaMatch match, @Nullable Frequency tuned, int combined, Set<Frequency> carries) {
+    public record Branch(AntennaMatch match, @Nullable Frequency tuned, int combined, Set<Frequency> carries,
+                         boolean duplexed) {
         public Branch {
             match = match == null ? AntennaMatch.NONE : match;
             combined = Math.max(0, combined);
@@ -86,6 +87,14 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
 
         public Branch(AntennaMatch match, @Nullable Frequency tuned) {
             this(match, tuned, 0, Set.of());
+        }
+
+        public Branch(AntennaMatch match, @Nullable Frequency tuned, int combined, Set<Frequency> carries) {
+            this(match, tuned, combined, carries, false);
+        }
+
+        public double sharingLossDb() {
+            return CombinerLoss.lossDb(combined) + (duplexed ? DUPLEXER_DB : 0.0);
         }
 
         private double centerHertz() {
@@ -232,14 +241,14 @@ public record Antenna(UUID id, ResourceKey<Level> dimension, String name, Antenn
     }
 
     public double gainDb(Vec3 toward, SignalModel signal, @Nullable Frequency frequency) {
-        return Math.min(gainDb() + topElementDb(toward, frequency) - branchCombinerDb(frequency),
+        return Math.min(gainDb() + topElementDb(toward, frequency) - branchSharingDb(frequency),
                 signal.mostGainPerEndDb());
     }
 
-    public double branchCombinerDb(@Nullable Frequency frequency) {
+    public double branchSharingDb(@Nullable Frequency frequency) {
         if (!diplexed || frequency == null) return 0.0;
         for (Branch branch : branches) {
-            if (branch.carries().contains(frequency)) return CombinerLoss.lossDb(branch.combined());
+            if (branch.carries().contains(frequency)) return branch.sharingLossDb();
         }
         return 0.0;
     }

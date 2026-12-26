@@ -109,7 +109,7 @@ public record DraftPin(UUID id, String name, int x, int z, DraftAntenna antenna,
 
     public DraftPin checked(FrequencyBand band) {
         String clean = StringUtil.filterText(name);
-        Frequency kept = antenna.fits(frequency) && band.contains(frequency) ? frequency : antenna.usualFrequency();
+        Frequency near = band.clamp(frequency), kept = antenna.fits(near) ? near : antenna.usualFrequency();
         return new DraftPin(id, clean, x, z, antenna, kept, height, aim, cable);
     }
 

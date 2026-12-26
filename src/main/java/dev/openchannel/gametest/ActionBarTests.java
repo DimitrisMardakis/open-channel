@@ -8,6 +8,7 @@ import dev.openchannel.block.LatticeTower;
 import dev.openchannel.block.LogPeriodicBlock;
 import dev.openchannel.rack.Cabling;
 import dev.openchannel.registry.ModBlocks;
+import dev.openchannel.registry.ModItems;
 import dev.openchannel.signal.Collinear;
 import dev.openchannel.station.Station;
 import net.minecraft.gametest.framework.GameTest;
@@ -104,6 +105,18 @@ public final class ActionBarTests {
             List<Component> lines = new ArrayList<>();
             item.appendHoverText(new ItemStack(item), Item.TooltipContext.EMPTY, lines, TooltipFlag.NORMAL);
             check(helper, lines.size() == 3, item + " has its lines: " + lines);
+            lines.forEach(line -> fits(helper, line));
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void everyCableSaysHowToUseIt(GameTestHelper helper) {
+        for (Item item : List.of(ModItems.PATCH_CABLE.get(), ModItems.TEST_CABLE_THIN.get(),
+                ModItems.TEST_CABLE_SHIELDED.get(), ModItems.TEST_CABLE_HARDLINE.get())) {
+            List<Component> lines = new ArrayList<>();
+            item.appendHoverText(new ItemStack(item), Item.TooltipContext.EMPTY, lines, TooltipFlag.NORMAL);
+            check(helper, lines.size() == 4, item + " has its lines: " + lines);
             lines.forEach(line -> fits(helper, line));
         }
         helper.succeed();

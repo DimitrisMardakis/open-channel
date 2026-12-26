@@ -23,6 +23,7 @@ public final class OpenChannelConfig {
 
     public static final ModConfigSpec.DoubleValue FREQUENCY_MINIMUM;
     public static final ModConfigSpec.DoubleValue FREQUENCY_MAXIMUM;
+    public static final ModConfigSpec.BooleanValue NAMED_BANDS_ONLY;
     public static final ModConfigSpec.IntValue HANDHELD_RANGE_BLOCKS;
     public static final ModConfigSpec.DoubleValue CLEAR_MARGIN_DB;
     public static final ModConfigSpec.DoubleValue OBSTRUCTION_RANGE_DB;
@@ -77,6 +78,7 @@ public final class OpenChannelConfig {
     public static final ModConfigSpec.DoubleValue MAINFRAME_WATTS_PER_RACK;
     public static final ModConfigSpec.DoubleValue ANTENNA_WATTS;
     public static final ModConfigSpec.BooleanValue ANTENNAS_NEED_POWER;
+    public static final ModConfigSpec.BooleanValue LATTICE_NEEDS_SUPPORT;
     public static final ModConfigSpec.IntValue LATTICE_FREE_RISE;
     public static final ModConfigSpec.IntValue RACK_CAPACITY;
     public static final ModConfigSpec.IntValue PATCH_CABLE_BLOCKS;
@@ -120,6 +122,11 @@ public final class OpenChannelConfig {
         FREQUENCY_MAXIMUM = builder
                 .comment("Highest frequency")
                 .defineInRange("maximum", 162.02, LOWEST_MEGAHERTZ, 9999.99);
+        NAMED_BANDS_ONLY = builder
+                .comment("Only the AM (0.53 to 1.7), FM (88 to 108), aviation (118 to 136.97) and marine (156 to 162.02) bands can",
+                        "be tuned. Off opens everything between minimum and maximum. From 3 to 20 MHz a tower then reaches",
+                        "across the whole world. Does nothing if none of the bands is between minimum and maximum.")
+                .define("namedBandsOnly", true);
         builder.pop();
 
         builder.push("handheld");
@@ -350,6 +357,10 @@ public final class OpenChannelConfig {
         builder.pop();
 
         builder.comment("Antenna masts and the racks a mainframe can serve").push("hardware");
+        LATTICE_NEEDS_SUPPORT = builder
+                .comment("Whether a lattice tower needs solid blocks beside it to count above latticeFreeRise. Off, the whole",
+                        "tower counts. Can be changed in game with /openchannel support on or off.")
+                .define("latticeNeedsSupport", true);
         LATTICE_FREE_RISE = builder
                 .comment("How far a lattice tower may rise above the last block it is braced to and still count as",
                         "mast, in blocks. Braced means a solid block beside it: a taller unbraced tower does not count.")
@@ -414,7 +425,7 @@ public final class OpenChannelConfig {
     private OpenChannelConfig() {}
 
     public static final FrequencyBand DEFAULT_BAND =
-            new FrequencyBand(Frequency.ofHundredths(53), Frequency.ofHundredths(16202));
+            new FrequencyBand(Frequency.ofHundredths(53), Frequency.ofHundredths(16202)).only(BandPlan.DEFAULT);
 
     public static FrequencyBand bandOrDefault() {
         return SPEC.isLoaded() ? band() : DEFAULT_BAND;
@@ -450,7 +461,23 @@ public final class OpenChannelConfig {
         return Integer.highestOneBit(TERRAIN_CELL_BLOCKS.get());
     }
 
+    private record Tunable(double minimum, double maximum, boolean named, FrequencyBand band) {}
+
+    private static volatile Tunable tunable = new Tunable(0, 0, false, DEFAULT_BAND);
+
     public static FrequencyBand band() {
+        double minimum = FREQUENCY_MINIMUM.get(), maximum = FREQUENCY_MAXIMUM.get();
+        boolean named = NAMED_BANDS_ONLY.get();
+        Tunable now = tunable;
+        if (now.minimum() != minimum || now.maximum() != maximum || now.named() != named) {
+            FrequencyBand whole = wholeBand();
+            now = new Tunable(minimum, maximum, named, named ? whole.only(BandPlan.DEFAULT) : whole);
+            tunable = now;
+        }
+        return now.band();
+    }
+
+    private static FrequencyBand wholeBand() {
         Frequency a = Frequency.ofHundredths((int) Math.round(FREQUENCY_MINIMUM.get() * 100));
         Frequency b = Frequency.ofHundredths((int) Math.round(FREQUENCY_MAXIMUM.get() * 100));
         if (a.compareTo(b) > 0) {
@@ -535,7 +562,8 @@ public final class OpenChannelConfig {
     }
 
     public static int latticeFreeRise() {
-        return SPEC.isLoaded() ? LATTICE_FREE_RISE.get() : AntennaMast.FREE_RISE;
+        if (!SPEC.isLoaded()) return AntennaMast.FREE_RISE;
+        return LATTICE_NEEDS_SUPPORT.get() ? LATTICE_FREE_RISE.get() : AntennaMast.MOST_BLOCKS;
     }
 
     public static int rackCapacity() {

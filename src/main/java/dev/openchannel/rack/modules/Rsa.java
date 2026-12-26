@@ -29,11 +29,12 @@ public final class Rsa {
 
     public static ModuleBehaviour behaviour() {
         return ModuleBehaviour.builder()
-                .jack("Audio In", 2.5f, 2f, 0, 1)
-                .jack("Audio Out", 13.5f, 2f, 1, 0)
+                .jack("Audio", 2.5f, 2f, 0, 1)
+                .jack("Audio", 13.5f, 2f, 1, 0)
                 .slip(11.1f, 2.2f, Rsa::scrollingKey)
-                .lamp("Key", Lamp.Color.GREEN, 9.9f, 4.6f, (stack, status) -> hasKey(stack))
-                .lamp("Pair", 12.3f, 4.6f, (stack, status) -> (status & PAIRED) != 0
+                .toggle("Relay", 13.1f, 4.7f, Scrambler.RELAY_SWITCH)
+                .lamp("Key", Lamp.Color.GREEN, 9.2f, 4.7f, (stack, status) -> hasKey(stack))
+                .lamp("Pair", 10.9f, 4.7f, (stack, status) -> (status & PAIRED) != 0
                         ? Lamp.Color.GREEN : Lamp.Color.RED)
                 .surplus()
                 .status(Rsa::statusOf)

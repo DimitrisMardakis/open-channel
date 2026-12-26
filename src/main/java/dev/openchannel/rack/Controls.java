@@ -250,8 +250,11 @@ public final class Controls {
             case BUTTON -> control.link() == null ? Component.literal(control.name())
                     : Component.translatable("message.openchannel.control_value", control.name(), control.link().show(stack));
             case LABEL, SCREEN -> Component.translatable("message.openchannel.control_write", control.name());
-            case SWITCH, POWER -> Component.translatable("message.openchannel.control_value", control.name(),
-                    switched(isOn(stack, control)));
+            case SWITCH, POWER -> {
+                String shown = control.link() == null ? "" : control.link().show(stack);
+                yield Component.translatable("message.openchannel.control_value", control.name(),
+                        shown.isEmpty() ? switched(isOn(stack, control)) : Component.literal(shown));
+            }
             case KNOB, WHEEL, SLIDER, SELECTOR -> Component.translatable("message.openchannel.control_value", control.name(),
                     control.link() == null ? control.label().apply(valueOf(stack, control)) : control.link().show(stack));
         };

@@ -1,6 +1,7 @@
 package dev.openchannel.gametest;
 
 import dev.openchannel.OpenChannel;
+import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.block.RackBlockEntity;
 import dev.openchannel.rack.Cabling;
 import dev.openchannel.rack.ModuleBehaviour;
@@ -536,17 +537,22 @@ public final class CombinerTests {
             state(helper, 3).setOn(false);
             onAir(helper, "with A off", on, on, on, Transmitter.Status.SWITCHED_OFF);
 
-            unplug(helper, diplexer(helper, "A"));
-            ModuleRadio.stateOf((RackBlockEntity) helper.getBlockEntity(SPARE), 0).setFrequency(Frequency.ofHundredths(200));
-            cable(helper, port(helper, SPARE, 0, Receiver.behaviour(), "RF"), diplexer(helper, "A"), "a receiver on A");
-            check(helper, roleOf(helper, NEAR_FOOT) == AntennaRole.TRANSMITS, "1500 kHz deafens a receiver on 2000");
-            state(helper, 0).setFrequency(Frequency.ofHundredths(9810));
-            state(helper, 1).setFrequency(Frequency.ofHundredths(9795));
-            state(helper, 2).setFrequency(Frequency.ofHundredths(10100));
-            ModuleRadio.stateOf((RackBlockEntity) helper.getBlockEntity(SPARE), 0).setFrequency(Frequency.ofHundredths(4900));
-            onAir(helper, "98.10 and 97.95 with a receiver on 49.00", on, off, on);
-            check(helper, roleOf(helper, NEAR_FOOT) == AntennaRole.BOTH,
-                    "a transmitter that is off air deafens nobody: " + roleOf(helper, NEAR_FOOT));
+            OpenChannelConfig.NAMED_BANDS_ONLY.set(false);
+            try {
+                unplug(helper, diplexer(helper, "A"));
+                ModuleRadio.stateOf((RackBlockEntity) helper.getBlockEntity(SPARE), 0).setFrequency(Frequency.ofHundredths(200));
+                cable(helper, port(helper, SPARE, 0, Receiver.behaviour(), "RF"), diplexer(helper, "A"), "a receiver on A");
+                check(helper, roleOf(helper, NEAR_FOOT) == AntennaRole.TRANSMITS, "1500 kHz deafens a receiver on 2000");
+                state(helper, 0).setFrequency(Frequency.ofHundredths(9810));
+                state(helper, 1).setFrequency(Frequency.ofHundredths(9795));
+                state(helper, 2).setFrequency(Frequency.ofHundredths(10100));
+                ModuleRadio.stateOf((RackBlockEntity) helper.getBlockEntity(SPARE), 0).setFrequency(Frequency.ofHundredths(4900));
+                onAir(helper, "98.10 and 97.95 with a receiver on 49.00", on, off, on);
+                check(helper, roleOf(helper, NEAR_FOOT) == AntennaRole.BOTH,
+                        "a transmitter that is off air deafens nobody: " + roleOf(helper, NEAR_FOOT));
+            } finally {
+                OpenChannelConfig.NAMED_BANDS_ONLY.set(true);
+            }
             helper.succeed();
         });
     }

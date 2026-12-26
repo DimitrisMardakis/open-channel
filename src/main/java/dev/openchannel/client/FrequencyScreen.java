@@ -341,8 +341,8 @@ public class FrequencyScreen extends Screen {
         Component info = good
                 ? Component.translatable("screen.openchannel.current",
                         radio == null ? "-" : BandPlan.DEFAULT.display(currentFrequency(radio, field)))
-                : Component.translatable("screen.openchannel.band", BandPlan.DEFAULT.format(band.minimum()),
-                BandPlan.DEFAULT.format(band.maximum()));
+                : Component.translatable("screen.openchannel.band",
+                        BandPlan.DEFAULT.format(band.clamp(inputs[field].frequency())));
         graphics.drawString(font, info, centerX - font.width(info) / 2, y + below() + DISPLAY_TOP + DISPLAY_HEIGHT + 4,
                 good ? COLOR_LABEL : COLOR_LABEL_INVALID, false);
     }

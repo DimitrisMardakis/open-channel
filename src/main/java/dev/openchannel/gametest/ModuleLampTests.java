@@ -197,6 +197,30 @@ public final class ModuleLampTests {
     }
 
     @GameTest(template = "tall", timeoutTicks = 100)
+    public static void aDuplexerOnABranchKeepsItsFaultToItself(GameTestHelper helper) {
+        station(helper, ModItems.DUPLEXER.get(), ModItems.TRANSMITTER.get(), ModItems.RECEIVER.get(), ModItems.TRANSMITTER.get());
+        rack(helper, SPARE).insert(0, new ItemStack(ModItems.DIPLEXER.get()));
+        helper.runAfterDelay(10, () -> {
+            set(helper, 0, FM, true);
+            set(helper, 1, FM, true);
+            set(helper, 2, AM, true);
+            cable(helper, rf(helper, 0), port(helper, UPPER, 0, "TX"), "the relay's transmitter");
+            cable(helper, rf(helper, 1), port(helper, UPPER, 0, "RX"), "and its receiver");
+            cable(helper, port(helper, UPPER, 0, "Antenna"), port(helper, SPARE, 0, "B"), "the duplexer on B");
+            cable(helper, rf(helper, 2), port(helper, SPARE, 0, "A"), "an AM transmitter on A");
+            shows(helper, UPPER, "Fault RED", "one frequency for both is the duplexer's fault");
+            shows(helper, SPARE, "", "and not the diplexer's");
+            set(helper, 1, FM_NEXT, true);
+            shows(helper, UPPER, "", "three channels apart is fine");
+            shows(helper, SPARE, "", "for both");
+            set(helper, 2, FM_FOURTH, true);
+            shows(helper, UPPER, "", "FM on both branches is no fault of the duplexer");
+            shows(helper, SPARE, "B RED", "but of the diplexer");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "tall", timeoutTicks = 100)
     public static void aRackWithoutAMainframeKeepsItsLamps(GameTestHelper helper) {
         ItemLike radio = ModItems.TRANSMITTER.get();
         station(helper, ModItems.COMBINER.get(), radio, radio);

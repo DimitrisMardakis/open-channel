@@ -55,7 +55,7 @@ public class TestCableItem extends PatchCableItem {
     }
 
     @Override
-    protected String hint() {
-        return "tooltip.openchannel.coax_hint";
+    protected List<String> hints() {
+        return List.of("coax_tower", "coax_ends", "cable_anchors", "cable_unplug");
     }
 }

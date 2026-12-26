@@ -609,7 +609,7 @@ public final class RackModuleStore extends SavedData {
             List<Antenna.Branch> branches = List.of(branchOf(wires, shared, Diplexer.BRANCH_A),
                     branchOf(wires, shared, Diplexer.BRANCH_B));
             boolean plain = branches.stream().noneMatch(branch -> branch.match() != AntennaMatch.NONE
-                    || branch.combined() > 0);
+                    || branch.combined() > 0 || branch.duplexed());
             return new Feed(site, landlineRack, tuner, match, true, false, 0, bandsOf(branches),
                     plain ? List.of() : branches, tuning);
         }
@@ -653,7 +653,7 @@ public final class RackModuleStore extends SavedData {
         for (RadioBehind radio : combined(wires, combiner)) {
             if (!ModuleRadio.isOn(radio.stack())) continue;
             if (onAir.stream().anyMatch(lower -> FrequencySplit.sameChannel(lower.frequency(), radio.frequency()))) {
-                out.add(new Silenced(radio.id(), TowerClash.SAME_CHANNEL));
+                out.add(new Silenced(combiner, radio.id(), TowerClash.SAME_CHANNEL));
             } else {
                 onAir.add(radio);
             }
@@ -717,7 +717,7 @@ public final class RackModuleStore extends SavedData {
                 .map(RadioBehind::frequency).toList();
     }
 
-    private record Silenced(ModuleNode.Id radio, TowerClash why) {}
+    private record Silenced(ModuleNode.Id by, ModuleNode.Id radio, TowerClash why) {}
 
     private List<Silenced> silencedAt(List<Wire> wires, ModuleNode.Id shared) {
         ItemStack stack = moduleAt(shared);
@@ -728,8 +728,8 @@ public final class RackModuleStore extends SavedData {
         List<Silenced> out = new ArrayList<>();
         if (!duplexer) {
             for (int branch : new int[]{Diplexer.BRANCH_A, Diplexer.BRANCH_B}) {
-                ModuleNode.Id combiner = combinerOnBranch(wires, shared, branch);
-                if (combiner != null) out.addAll(silencedOnCombiner(wires, combiner));
+                ModuleNode.Id behind = sharedOnBranch(wires, shared, branch);
+                if (behind != null) out.addAll(silencedAt(wires, behind));
             }
         }
         Set<ModuleNode.Id> quiet = out.stream().map(Silenced::radio).collect(java.util.stream.Collectors.toSet());
@@ -744,9 +744,9 @@ public final class RackModuleStore extends SavedData {
                 Frequency a = one.frequency(), b = other.frequency();
                 if (duplexer ? FrequencySplit.fitsDuplexer(a, b) : FrequencySplit.fitsDiplexer(a, b)) continue;
                 if (one.sends() && other.sends()) {
-                    out.add(new Silenced(other.id(), TowerClash.TWO_TRANSMITTERS));
+                    out.add(new Silenced(shared, other.id(), TowerClash.TWO_TRANSMITTERS));
                 } else {
-                    out.add(new Silenced(one.sends() ? other.id() : one.id(),
+                    out.add(new Silenced(shared, one.sends() ? other.id() : one.id(),
                             !FrequencySplit.channelsApart(a, b) ? TowerClash.TOO_CLOSE
                                     : duplexer ? TowerClash.NEEDS_DIPLEXER : TowerClash.NEEDS_DUPLEXER));
                 }
@@ -777,7 +777,7 @@ public final class RackModuleStore extends SavedData {
         List<Wire> wires = wiresOf(site);
         Set<ModuleNode.Id> refused = new HashSet<>();
         for (Silenced one : silencedAt(wires, shared)) {
-            if (combiner == (one.why() == TowerClash.SAME_CHANNEL)) refused.add(one.radio());
+            if (one.by().equals(shared)) refused.add(one.radio());
         }
         List<JackState> out = new ArrayList<>();
         for (int jack = 0; jack < (combiner ? Combiner.INPUTS : 2); jack++) {
@@ -824,11 +824,13 @@ public final class RackModuleStore extends SavedData {
     }
 
     @Nullable
-    private ModuleNode.Id combinerOn(List<Wire> wires, ModuleNode.Id node, Port port) {
+    private ModuleNode.Id branchShareOn(List<Wire> wires, ModuleNode.Id node, Port port) {
         for (Cables.Plug plug : across(wires, node, port)) {
             ItemStack stack = moduleOf(plug);
-            if (stack != null && Combiner.isCombiner(stack)
-                    && plug.is(plug.node(), Combiner.behaviour().output(Combiner.ANTENNA))) {
+            if (stack == null) continue;
+            if (Combiner.isCombiner(stack) && plug.is(plug.node(), Combiner.behaviour().output(Combiner.ANTENNA))
+                    || Duplexer.isDuplexer(stack)
+                    && plug.is(plug.node(), Duplexer.behaviour().output(Duplexer.ANTENNA))) {
                 return plug.node();
             }
         }
@@ -836,15 +838,15 @@ public final class RackModuleStore extends SavedData {
     }
 
     @Nullable
-    private ModuleNode.Id combinerOnBranch(List<Wire> wires, ModuleNode.Id diplexer, int branch) {
+    private ModuleNode.Id sharedOnBranch(List<Wire> wires, ModuleNode.Id diplexer, int branch) {
         Port port = Diplexer.behaviour().output(branch);
         for (Cables.Plug plug : across(wires, diplexer, port)) {
             ItemStack stack = moduleOf(plug);
             if (stack != null && AntennaTunerModule.isTuner(stack)) {
-                return combinerOn(wires, plug.node(), AntennaTunerModule.behaviour().output(AntennaTunerModule.LINE));
+                return branchShareOn(wires, plug.node(), AntennaTunerModule.behaviour().output(AntennaTunerModule.LINE));
             }
         }
-        return combinerOn(wires, diplexer, port);
+        return branchShareOn(wires, diplexer, port);
     }
 
     private Antenna.Branch branchOf(List<Wire> wires, ModuleNode.Id diplexer, int branch) {
@@ -857,14 +859,18 @@ public final class RackModuleStore extends SavedData {
             if (match.holdsItsTuning()) tuning = AntennaTunerModule.tuningOf(stack);
         }
         Frequency tuned = tuning.isEmpty() ? null : tuning.getFirst();
-        ModuleNode.Id combiner = combinerOnBranch(wires, diplexer, branch);
-        if (combiner == null && !match.holdsItsTuning()) return new Antenna.Branch(match, tuned);
-        return new Antenna.Branch(match, tuned, combiner == null ? 0 : inputsUsed(wires, combiner), Set.copyOf(bands));
+        ModuleNode.Id shared = sharedOnBranch(wires, diplexer, branch);
+        if (shared == null && !match.holdsItsTuning()) return new Antenna.Branch(match, tuned);
+        boolean duplexed = shared != null && Duplexer.isDuplexer(moduleAt(shared));
+        return new Antenna.Branch(match, tuned, shared == null || duplexed ? 0 : inputsUsed(wires, shared),
+                Set.copyOf(bands), duplexed);
     }
 
     private List<Frequency> branchBands(List<Wire> wires, ModuleNode.Id diplexer, int branch) {
-        ModuleNode.Id combiner = combinerOnBranch(wires, diplexer, branch);
-        if (combiner != null) return combinerBands(wires, combiner);
+        ModuleNode.Id shared = sharedOnBranch(wires, diplexer, branch);
+        if (shared != null) {
+            return Duplexer.isDuplexer(moduleAt(shared)) ? duplexerBands(wires, shared) : combinerBands(wires, shared);
+        }
         for (Cables.Plug plug : across(wires, diplexer, Diplexer.behaviour().output(branch))) {
             ItemStack stack = moduleOf(plug);
             if (stack == null) continue;
@@ -992,7 +998,7 @@ public final class RackModuleStore extends SavedData {
         List<dev.openchannel.rack.circuit.AudioStep> audio = new ArrayList<>(Transmitter.audioOf(path.before()));
         audio.addAll(route.audio());
         return new SiteCircuits.Translator(site, receiver, hears, listensOn, path.transmitter(), sends, sendsFrom,
-                shaped.pitch() * leaving.pitch(), audio, Scrambler.codesOf(level, path.before()), interceptorsOn(path));
+                shaped.pitch() * leaving.pitch(), audio, Scrambler.stepsOf(level, path.before()), interceptorsOn(path));
     }
 
     private List<Decoding.Place> interceptorsOn(StationPath path) {

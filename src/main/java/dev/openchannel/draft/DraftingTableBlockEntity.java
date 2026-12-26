@@ -1,5 +1,6 @@
 package dev.openchannel.draft;
 
+import dev.openchannel.config.OpenChannelConfig;
 import dev.openchannel.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -59,7 +60,8 @@ public class DraftingTableBlockEntity extends BlockEntity {
         pins.clear();
         for (Tag one : tag.getList(PINS, Tag.TAG_COMPOUND)) {
             if (pins.size() >= MOST_PINS) break;
-            DraftPin.CODEC.parse(NbtOps.INSTANCE, one).result().ifPresent(pin -> pins.put(pin.id(), pin));
+            DraftPin.CODEC.parse(NbtOps.INSTANCE, one).result()
+                    .ifPresent(pin -> pins.put(pin.id(), pin.checked(OpenChannelConfig.bandOrDefault())));
         }
     }
 }

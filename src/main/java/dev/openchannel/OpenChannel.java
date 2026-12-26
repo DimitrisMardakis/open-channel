@@ -45,6 +45,7 @@ public final class OpenChannel {
         dev.openchannel.station.StationBroadcaster.register();
         dev.openchannel.station.StationBlock.init();
         dev.openchannel.block.RackBlock.init();
+        dev.openchannel.block.SneakClicks.register();
         SableSupport.install();
 
         LOGGER.info("Open Channel {} loading", container.getModInfo().getVersion());
